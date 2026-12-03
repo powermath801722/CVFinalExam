@@ -17,3 +17,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 9 | B | Atlas → Sable (ui-designer-apple-liquid-glass) | routes §6 | css/app.css | launched (parallel) |
 | 10 | B | Atlas → Lumen (microscopy-segmentation-expert) | docs/21 | advisor.js, algorithm-decisions.md, frozen configs | launched (parallel) |
 | 11 | B | Atlas → Scribe (docs-writer) | docs/ | in-app pages + resources | launched (parallel) |
+| 12 | B | Harbor → Atlas | netlify.toml, tools/serve.mjs, tools/check-headers.mjs | Deploy config | Accepted pending review: 61 PASS / 5 WARN (app files absent) / 0 FAIL. Open: Netlify `*` scope and header merging unspecified in docs [U] → avoided by non-overlapping rules |
+| 13 | B | Atlas → Forge | Harbor's config | Peer review (Forge reviews Harbor) | queued after Forge's build task |

@@ -1,0 +1,80 @@
+# MicroScope Research Lab — Netlify configuration (owner: Harbor).
+# Static, build-free site: Netlify uploads the repository root as-is. No functions, no env vars, no redirects.
+# Sources: [D] https://docs.netlify.com/configure-builds/file-based-configuration/
+#          [D] https://docs.netlify.com/routing/headers/   (now served at /manage/routing/headers/)
+# Decisions: docs/decision-log.md D1 (SINGLE_FILE OpenCV.js, Wasm embedded), D2 (CSP split page/worker).
+# Local emulation: `node tools/serve.mjs` parses THIS file; `node tools/check-headers.mjs` asserts the result.
+#
+# DESIGN RULE [R]: no two rules that can match the same path may set the same header name.
+# Netlify's headers doc does not define how overlapping rules that set one header are merged [U], so:
+#   "/*"                       -> generic security headers only (no Cache-Control, no CSP, no Content-Type)
+#   "/" , "/*.html", "/js/*", "/css/*" -> Cache-Control (revalidate) + strict page CSP
+#   "/workers/*"               -> Cache-Control (revalidate) + worker CSP (D2)
+#   "/vendor/*"                -> Cache-Control (immutable) only
+#   "/*.wasm"                  -> Content-Type only
+# tools/check-headers.mjs audits every file in the repo for overlaps under the emulator's matcher.
+# Caveat [U]: the emulator treats `*` as "any characters, including /"; Netlify documents `*` as matching any
+# character inside a path segment, so "/*.html" and "/*.wasm" may only match root-level files on Netlify.
+# Today the only HTML file is /index.html and no .wasm file exists (D1), so either reading gives the same result.
+
+[build]
+  publish = "."
+  command = ""
+
+# ---- 1. Every response: generic security headers ----
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# ---- 2. Vendored, version-pinned libraries: cache one year, never revalidate ----
+# Safe ONLY because a file never changes under the same URL. Updating OpenCV.js = new folder
+# (e.g. vendor/opencv-4.13.0/) + new importScripts path + decision-log entry.
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# ---- 3. Documents and app code: always revalidate + strict page CSP (no eval of any kind) ----
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+[[headers]]
+  for = "/css/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+# ---- 4. Worker scripts: the worker's OWN response CSP governs it and everything it importScripts (D2) ----
+# MEASURED (Chromium, knowledge/netlify-deploy/examples/02 --browser): the vendored OpenCV.js 4.12.0 Embind glue
+# calls `new Function`, so 'wasm-unsafe-eval' alone -> EvalError; adding 'unsafe-eval' on the worker response
+# only -> ready 4.12.0 while the document stays strict. The worker never evaluates user-supplied code.
+[[headers]]
+  for = "/workers/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'"
+
+# ---- 5. Defensive MIME type for a future split (non-SINGLE_FILE) Wasm build ----
+# WebAssembly.instantiateStreaming()/compileStreaming() reject a Content-Type other than application/wasm.
+[[headers]]
+  for = "/*.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"

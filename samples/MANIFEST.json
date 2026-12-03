@@ -1,0 +1,532 @@
+{
+  "description": "SYNTHETIC nuclei images with exact instance ground truth (SIMCEP-style, simplified). Not real cells.",
+  "directory": "synthetic",
+  "generator": {
+    "command": "python3 tests/fixtures/generate.py",
+    "numpy": "2.5.3",
+    "opencv": "5.1.0",
+    "python": "3.13.18",
+    "script": "tests/fixtures/generate.py",
+    "version": "1.0.0"
+  },
+  "images": [
+    {
+      "bg_mean": 24.59,
+      "bg_sd": 6.62,
+      "condition": "baseline",
+      "fg_mean": 175.21,
+      "file": "baseline_s1.png",
+      "height": 512,
+      "labels": "baseline_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "3855f908eda64e770e1b7504975d18c55d86cce9fad9362d9ed5ecb948ce7164",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 25.45,
+      "bg_sd": 8.86,
+      "condition": "dense",
+      "fg_mean": 177.45,
+      "file": "dense_s1.png",
+      "height": 512,
+      "labels": "dense_s1_labels.png",
+      "labels_sha256": "b55ee1fac4a41bc956356d5d2f91457f7e4bf10d062494e18b0f9cd6db5ea1bc",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 90,
+      "n_requested": 90,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 90,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "50bbda4fca84f13edef30f138b28078602ecee1f55f50ce9278af4f4377770d5",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 24.21,
+      "bg_sd": 5.36,
+      "condition": "sparse",
+      "fg_mean": 174.04,
+      "file": "sparse_s1.png",
+      "height": 512,
+      "labels": "sparse_s1_labels.png",
+      "labels_sha256": "f3622a2f12a6316c2aa59fc77709fe375a0a1041a61096e7c006a488c6842afc",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 15,
+      "n_requested": 15,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 15,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "fb15df538c8f97793abe9f267b11e04e53ad0cce1756ad30b145e9eab27a7f80",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 24.61,
+      "bg_sd": 12.28,
+      "condition": "noisy",
+      "fg_mean": 175.21,
+      "file": "noisy_s1.png",
+      "height": 512,
+      "labels": "noisy_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 50,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "e35798e5309df37989ad419c22dc0f2a446dbaa328546db595f28f686c68287c",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 28.12,
+      "bg_sd": 25.82,
+      "condition": "very-noisy",
+      "fg_mean": 172.23,
+      "file": "very-noisy_s1.png",
+      "height": 512,
+      "labels": "very-noisy_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 15,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "5cb6dbcf0df73cc2e974279847640ffea279dbdf726caba981c9a9f81a0a2b6d",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 21.25,
+      "bg_sd": 6.13,
+      "condition": "uneven-illumination",
+      "fg_mean": 144.36,
+      "file": "uneven-illumination_s1.png",
+      "height": 512,
+      "labels": "uneven-illumination_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.6,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "f765c89a56f5b32cb3ad78fd24b65f6fc7e55148fecd26d4758139f6a39b57f9",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 24.55,
+      "bg_sd": 6.6,
+      "condition": "touching",
+      "fg_mean": 174.57,
+      "file": "touching_s1.png",
+      "height": 512,
+      "labels": "touching_s1_labels.png",
+      "labels_sha256": "c0648d91f4f58dab09122b26d290cb6a145bb5c005c211bd105cf9a037e31892",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 28,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.6
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "235c3153bd5f152f975cdc7a0ac1c72e6eab739c2b477b4b5fabfba96dbb9c28",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 26.36,
+      "bg_sd": 10.58,
+      "condition": "blurred",
+      "fg_mean": 149.85,
+      "file": "blurred_s1.png",
+      "height": 512,
+      "labels": "blurred_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 3.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "69424e9708cac1feed62dcdcd451508e8562c33450776a8fa60b0f4c64b1f164",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 177.74,
+      "bg_sd": 13.42,
+      "condition": "brightfield-like",
+      "fg_mean": 101.06,
+      "file": "brightfield-like_s1.png",
+      "height": 512,
+      "labels": "brightfield-like_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC brightfield-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "modality": "brightfield-like",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "dark-on-bright",
+      "seed": 1,
+      "sha256": "beae487fa032c36c074145a71fe442904fc66ff08e9e874732b234c36c80f3bf",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    },
+    {
+      "bg_mean": 24.59,
+      "bg_sd": 6.62,
+      "condition": "jpeg-artifact",
+      "fg_mean": 175.21,
+      "file": "jpeg-artifact_s1.jpg",
+      "height": 512,
+      "labels": "jpeg-artifact_s1_labels.png",
+      "labels_sha256": "b2200924a7a7eaa9b2123289d27adb5b314ec48d37ef6ea8c43c347ca52160f5",
+      "licence": "MIT (generated)",
+      "modality": "SYNTHETIC fluorescence-like",
+      "n_objects": 40,
+      "n_requested": 40,
+      "n_touching": 0,
+      "params": {
+        "background": 0.08,
+        "blur": 0.0,
+        "brightness": [
+          0.75,
+          1.0
+        ],
+        "falloff": 0.0,
+        "gain": 200.0,
+        "gap": 3,
+        "jpeg_quality": 60,
+        "modality": "fluorescence",
+        "n": 40,
+        "offset": 8.0,
+        "photons": 200,
+        "psf_sigma": 0.8,
+        "read_sigma": 2.0,
+        "semi_major": [
+          10.0,
+          15.0
+        ],
+        "semi_minor": [
+          8.0,
+          12.0
+        ],
+        "shape_jitter": 0.04,
+        "size": 512,
+        "texture": 0.08,
+        "touch": 0.0
+      },
+      "polarity": "bright-on-dark",
+      "seed": 1,
+      "sha256": "5387da6f7214011f36da99ab72ed6250dd60a79939ef259eaac5a3a95a98daa9",
+      "split": "demo",
+      "synthetic": true,
+      "width": 512
+    }
+  ],
+  "labels_encoding": "RGBA PNG; id = R + 256*G + 65536*B; A = 255; 0 = background (docs/architecture.md section 4)",
+  "licence": "MIT (generated)",
+  "seeds": {
+    "demo": [
+      1
+    ],
+    "test": [
+      11,
+      12,
+      13
+    ],
+    "tuning": [
+      21,
+      22,
+      23
+    ]
+  }
+}
