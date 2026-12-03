@@ -6,9 +6,18 @@
  *                                                          ← {id, type:'progress', stage, pct}
  *                                                          ← {id, type:'result', result, heap}  (labels/processed buffers transferred)
  *   → {id, type:'qc', bitmap | imageData, config}          ← {id, type:'result', result: QC, heap}
- *   → {id, type:'memory'}                                  ← {id, type:'result', result: {heap}}
- *   any failure                                            ← {id, type:'error', message, stage}
+ *   → {id, type:'memory'}                                  ← {id, type:'result', result: {heap}, heap}
+ *   any failure                                            ← {id, type:'error', message, stage, heap, fatal?, code?}
  * Every request receives exactly one `result`/`ready` or `error`.
+ *
+ * D15 memory guard-rails:
+ *  - Pre-flight (before ANY Wasm call): refuse with code 'too-large' when width·height·4 > 768 MiB, or when the estimated
+ *    in-heap footprint 5·W·H (RGBA + grey copy at original size) + 22·w·h (analysis size w×h after maxSide) > 900 MB.
+ *    For images above maxSide the second term is ≤ maxSide²·22 B (D15 rule); the first term is an additional guard.
+ *  - `cv.exceptionFromPtr` is NEVER called (crashes the renderer on a garbage pointer, Probe B2); only a bounds-checked reader.
+ *  - Fatal errors (numeric throw that does not decode to "OpenCV(", WebAssembly.RuntimeError, abort, "null function",
+ *    out-of-bounds, OpenCV out-of-memory) reply with fatal:true and poison this worker: every later request is answered
+ *    with a fatal error without touching Wasm. The client terminates and respawns on fatal.
  *
  * OpenCV.js runs only here. Requests are processed strictly one at a time (serial queue). A running Wasm call cannot be
  * interrupted; hard cancel is `worker.terminate()` from js/worker-client.js.
@@ -26,8 +35,15 @@ try {
   loadError = e;
 }
 
+var MAX_RGBA_BYTES = 768 * 1024 * 1024;     // D15
+var MAX_FOOTPRINT_BYTES = 900 * 1000 * 1000; // D15 ("900 MB")
+var BYTES_PER_ANALYSIS_PX = 22;              // docs/15 peak estimate
+var BYTES_PER_ORIGINAL_PX = 5;               // RGBA Mat + grey channel at original size, before INTER_AREA downsampling
+var HINT = ' — try a smaller maxSide or downscale the image';
+
 var cvReadyPromise = null;
 var currentStage = 'idle';
+var poisoned = null;   // message of the fatal error that poisoned this worker's Wasm module
 
 /* ---------- OpenCV readiness ----------
  * The vendored 4.12.0 build returns an Emscripten Module that is a *thenable* (Module.then(func) calls func(Module)).
@@ -54,7 +70,10 @@ function whenCvReady() {
         m.then(function (mod) { done(mod); }, fail);
         return;
       }
-      m.onAbort = function (what) { fail(new Error('OpenCV runtime aborted: ' + what)); };
+      m.onAbort = function (what) {
+        if (!settled) fail(new Error('OpenCV runtime aborted: ' + what));
+        else poisoned = 'OpenCV runtime aborted: ' + what;
+      };
       if (typeof m.Mat === 'function') { done(m); return; }
       if (typeof m.then === 'function') { m.then(function () { done(m); }); return; }   // callback ignores the thenable
       var prev = m.onRuntimeInitialized;
@@ -83,23 +102,15 @@ function heapBytes() {
 }
 
 /* ---------- Errors ----------
- * OpenCV/Emscripten throw C++ exceptions as numbers (pointer to the exception object). This build has no
- * cv.exceptionFromPtr; we decode cv::Exception::msg (std::string at offset 4, libc++ layout, wasm32) and accept it only if
- * it looks like an OpenCV message. Measured on the vendored 4.12.0 build (arithm size mismatch → "OpenCV(4.12.0) ...").
- * Anything else (e.g. std::bad_alloc on heap exhaustion) gets a generic message. */
+ * OpenCV/Emscripten throw C++ exceptions as numbers (pointer to the exception object). We decode cv::Exception::msg
+ * (std::string at offset 4, libc++ layout, wasm32) with bounds checks and accept it only if it starts with "OpenCV(".
+ * Measured on the vendored 4.12.0 build (arithm size mismatch → "OpenCV(4.12.0) ...arithm.cpp:665: error: (-209:...)").
+ * cv.exceptionFromPtr is deliberately not used (D15). */
 function decodeCvException(ptr) {
   var cv = self.cv;
-  if (!cv) return null;
-  // Single source of truth: the decoder lives in js/vision/pipeline.js (shared with Node). Local copy kept as fallback
-  // in case the pipeline script failed to load.
-  if (self.MSRLPipeline && typeof self.MSRLPipeline.decodeCvException === 'function') {
-    try { return self.MSRLPipeline.decodeCvException(cv, ptr); } catch (_) { return null; }
-  }
-  if (typeof cv.exceptionFromPtr === 'function') {
-    try { var ex = cv.exceptionFromPtr(ptr); if (ex && ex.msg) return String(ex.msg); } catch (_) {}
-  }
+  if (!cv || typeof ptr !== 'number' || !isFinite(ptr) || ptr !== Math.floor(ptr)) return null;
   try {
-    var H = cv.HEAPU8;
+    var H = cv.HEAPU8;   // fresh view (the heap may have grown)
     if (!H || ptr <= 0 || ptr + 16 > H.length) return null;
     var p = ptr + 4;
     var dv = new DataView(H.buffer, H.byteOffset, H.byteLength);
@@ -113,19 +124,32 @@ function decodeCvException(ptr) {
   } catch (_) { return null; }
 }
 
-function errorMessage(e) {
+var OOM_RE = /Insufficient memory|Failed to allocate|out of memory|Cannot enlarge memory|bad_alloc/i;
+var FATAL_RE = /null function|function signature mismatch|memory access out of bounds|unreachable|^abort|Aborted\(|OpenCV runtime aborted|RuntimeError/i;
+
+/** Classify any thrown value → { message, fatal, code }. */
+function classify(e) {
   if (typeof e === 'number') {
     var msg = decodeCvException(e);
-    return msg || ('OpenCV error (exception pointer ' + e + '); possibly out of Wasm memory — try a smaller maxSide');
+    if (msg) return OOM_RE.test(msg) ? { message: msg + HINT, fatal: true, code: 'oom' } : { message: msg, fatal: false };
+    return { message: 'OpenCV failed with an undecodable exception (pointer ' + e + '), most likely out of Wasm memory' + HINT + '. The worker will be restarted.', fatal: true, code: 'wasm-exception' };
   }
-  if (e && typeof e.message === 'string' && e.message) {
-    // Older pipeline.js versions wrapped numeric exceptions as Error('OpenCV error <ptr>'); the current one decodes itself.
-    var m = /^OpenCV error (\d+)$/.exec(e.message);
-    if (m) { var decoded = decodeCvException(+m[1]); if (decoded) return decoded; }
-    return e.message;
+  var message = '';
+  if (e && typeof e.message === 'string') message = e.message;
+  else if (e && e.msg) message = String(e.msg);
+  else { try { message = String(e); } catch (_) { message = 'Unknown worker error'; } }
+  // pipeline.js wraps numeric throws as Error('OpenCV error ... <ptr> ...'); re-decode (no-op if it already decoded).
+  var wrapped = /^OpenCV error (?:\(exception pointer )?(-?\d+)/.exec(message);
+  if (wrapped) {
+    var dec = decodeCvException(+wrapped[1]);
+    if (dec) return OOM_RE.test(dec) ? { message: dec + HINT, fatal: true, code: 'oom' } : { message: dec, fatal: false };
+    return { message: 'OpenCV failed with an undecodable exception (pointer ' + wrapped[1] + '), most likely out of Wasm memory' + HINT + '. The worker will be restarted.', fatal: true, code: 'wasm-exception' };
   }
-  if (e && e.msg) return String(e.msg);
-  try { return String(e); } catch (_) { return 'Unknown worker error'; }
+  var isRuntime = (typeof WebAssembly !== 'undefined' && WebAssembly.RuntimeError && e instanceof WebAssembly.RuntimeError) || (e && e.name === 'RuntimeError');
+  if (isRuntime || FATAL_RE.test(message)) return { message: 'OpenCV runtime failure (' + (message || 'RuntimeError') + '). The worker will be restarted.', fatal: true, code: 'runtime' };
+  if (OOM_RE.test(message)) return { message: message + HINT, fatal: true, code: 'oom' };
+  if (e && e.code === 'too-large') return { message: message, fatal: false, code: 'too-large' };
+  return { message: message || 'Unknown worker error', fatal: false };
 }
 
 function post(msg, transfer) {
@@ -133,34 +157,64 @@ function post(msg, transfer) {
 }
 
 function postError(id, e, stage) {
-  post({ id: id, type: 'error', message: errorMessage(e), stage: stage || currentStage });
+  var c = classify(e);
+  if (c.fatal && !poisoned) poisoned = c.message;
+  var msg = { id: id, type: 'error', message: c.message, stage: stage || currentStage, heap: heapBytes() };
+  if (c.fatal) msg.fatal = true;
+  if (c.code) msg.code = c.code;
+  post(msg);
 }
 
-/* ---------- Image input ---------- */
-function toImageData(msg) {
+/* ---------- Image input + pre-flight (no Wasm before these checks pass) ---------- */
+function tooLarge(message) { var e = new Error(message); e.code = 'too-large'; e.stage = 'preflight'; return e; }
+
+function sourceDims(msg) {
   var src = msg.bitmap != null ? msg.bitmap : msg.imageData;
-  if (src == null) throw new Error('No image supplied (expected bitmap or imageData)');
+  if (src == null) throw Object.assign(new Error('No image supplied (expected bitmap or imageData)'), { stage: 'decode' });
   if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) {
-    try {
-      var w = src.width, h = src.height;
-      if (!w || !h) throw new Error('ImageBitmap is empty or was already closed/detached');
-      if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is not available in this browser worker');
-      var canvas = new OffscreenCanvas(w, h);
-      var ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
-      ctx.drawImage(src, 0, 0);
-      var id = ctx.getImageData(0, 0, w, h);
-      return { data: id.data, width: w, height: h };
-    } finally {
-      try { src.close(); } catch (_) {}
-    }
+    if (!src.width || !src.height) throw Object.assign(new Error('ImageBitmap is empty or was already closed/detached'), { stage: 'decode' });
+    return { width: src.width, height: src.height, bitmap: src };
   }
-  var width = src.width | 0, height = src.height | 0, data = src.data;
-  if (!(width > 0 && height > 0)) throw new Error('imageData must have positive integer width and height');
-  if (!data || typeof data.length !== 'number') throw new Error('imageData.data missing');
-  if (data.length !== width * height * 4) throw new Error('imageData.data length ' + data.length + ' != width*height*4 (' + (width * height * 4) + ')');
-  if (!(data instanceof Uint8ClampedArray)) data = new Uint8ClampedArray(data.buffer || data, data.byteOffset || 0, data.length);
-  return { data: data, width: width, height: height };
+  var data = src.data, width = src.width, height = src.height;
+  if (!(Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0))
+    throw Object.assign(new Error('imageData width and height must be positive safe integers'), { stage: 'decode' });
+  if (!(data instanceof Uint8ClampedArray || data instanceof Uint8Array))
+    throw Object.assign(new Error('imageData.data must be a Uint8ClampedArray or Uint8Array'), { stage: 'decode' });
+  if (data.length !== width * height * 4)
+    throw Object.assign(new Error('imageData.data length ' + data.length + ' != width*height*4 (' + (width * height * 4) + ')'), { stage: 'decode' });
+  return { width: width, height: height, data: data };
+}
+
+function preflight(width, height, maxSide) {
+  var rgba = width * height * 4;
+  if (rgba > MAX_RGBA_BYTES)
+    throw tooLarge('Image too large for in-browser analysis: ' + width + '×' + height + ' RGBA = ' + Math.round(rgba / 1048576) + ' MiB (limit 768 MiB). Downscale the image before importing it.');
+  var big = Math.max(width, height), f = big > maxSide ? maxSide / big : 1;
+  var aw = Math.max(1, Math.round(width * f)), ah = Math.max(1, Math.round(height * f));
+  var est = BYTES_PER_ORIGINAL_PX * width * height + BYTES_PER_ANALYSIS_PX * aw * ah;
+  if (est > MAX_FOOTPRINT_BYTES)
+    throw tooLarge('Estimated Wasm memory for this analysis is ' + Math.round(est / 1e6) + ' MB (' + width + '×' + height + ', analysed at ' + aw + '×' + ah + '; limit 900 MB)' + HINT + '.');
+}
+
+function toImageData(d) {
+  if (!d.bitmap) return { data: d.data instanceof Uint8ClampedArray ? d.data : new Uint8ClampedArray(d.data.buffer, d.data.byteOffset, d.data.length), width: d.width, height: d.height };
+  var src = d.bitmap;
+  try {
+    if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is not available in this browser worker');
+    var canvas = new OffscreenCanvas(d.width, d.height);
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
+    ctx.drawImage(src, 0, 0);
+    var id = ctx.getImageData(0, 0, d.width, d.height);
+    return { data: id.data, width: d.width, height: d.height };
+  } finally {
+    try { src.close(); } catch (_) {}
+  }
+}
+
+function closeSource(msg) {
+  var b = msg && msg.bitmap;
+  if (b && typeof ImageBitmap !== 'undefined' && b instanceof ImageBitmap) { try { b.close(); } catch (_) {} }
 }
 
 function collectTransfer(result) {
@@ -188,47 +242,67 @@ function onProgressFor(id) {
   };
 }
 
+function prepareImage(P, msg) {
+  currentStage = 'config';
+  var cfg = P.normalizeConfig(msg.config || {});       // pure JS; throws readable errors
+  currentStage = 'decode';
+  var dims = sourceDims(msg);
+  currentStage = 'preflight';
+  preflight(dims.width, dims.height, cfg.maxSide);
+  currentStage = 'decode';
+  return { cfg: cfg, img: toImageData(dims) };
+}
+
 function handle(msg) {
   var id = msg && msg.id;
   var type = msg && msg.type;
   currentStage = 'init';
   return whenCvReady().then(function () {
     var P = pipeline();
+    if (poisoned && type !== 'memory') {
+      closeSource(msg);
+      throw new Error('OpenCV runtime is unusable after an earlier fatal error (' + poisoned + ')');
+    }
     switch (type) {
       case 'init':
         post({ id: id, type: 'ready', opencv: opencvVersion(), pipelineVersion: P.VERSION, heap: heapBytes() });
         return;
       case 'analyze': {
-        currentStage = 'decode';
-        var img = toImageData(msg);
+        var a = prepareImage(P, msg);
         currentStage = 'analyze';
-        var result = P.analyze(self.cv, img, msg.config || {}, onProgressFor(id));
+        var result = P.analyze(self.cv, a.img, a.cfg, onProgressFor(id));
         currentStage = 'transfer';
         var transfer = collectTransfer(result);
         try {
           post({ id: id, type: 'result', result: result, heap: heapBytes() }, transfer);
         } catch (e) {
-          postError(id, new Error('Could not send result: ' + errorMessage(e)), 'transfer');
+          postError(id, new Error('Could not send result: ' + classify(e).message), 'transfer');
         }
         return;
       }
       case 'qc': {
-        currentStage = 'decode';
-        var img2 = toImageData(msg);
+        var q = prepareImage(P, msg);
         currentStage = 'qc';
-        var qc = P.qualityMetrics(self.cv, img2, msg.config || {});
+        var qc = P.qualityMetrics(self.cv, q.img, q.cfg);
         post({ id: id, type: 'result', result: qc, heap: heapBytes() });
         return;
       }
       case 'memory':
-        post({ id: id, type: 'result', result: { heap: heapBytes() }, heap: heapBytes() });
+        post({ id: id, type: 'result', result: { heap: heapBytes(), poisoned: !!poisoned }, heap: heapBytes() });
         return;
       default:
         throw new Error('Unknown request type: ' + type);
     }
   }).catch(function (e) {
+    closeSource(msg);
     var stage = e && typeof e.stage === 'string' && e.stage ? e.stage : currentStage;
     if (loadError && stage === 'init') stage = loadStage;
+    if (poisoned) {
+      // Anything after poisoning is fatal too, so the client restarts.
+      var m = classify(e).message;
+      post({ id: id, type: 'error', message: /unusable/.test(m) ? m : m + ' (OpenCV runtime unusable after an earlier fatal error)', stage: stage, heap: heapBytes(), fatal: true, code: 'poisoned' });
+      return;
+    }
     postError(id, e, stage);
   }).then(function () { currentStage = 'idle'; });
 }
@@ -237,5 +311,8 @@ var queue = Promise.resolve();
 self.onmessage = function (ev) {
   var msg = ev.data;
   if (!msg || typeof msg !== 'object') return;
-  queue = queue.then(function () { return handle(msg); });
+  queue = queue.then(function () { return handle(msg); }).catch(function (e) {
+    // Last resort (e.g. postMessage itself threw): still answer the request exactly once if we can.
+    try { post({ id: msg.id, type: 'error', message: 'Worker internal error: ' + (e && e.message || e), stage: 'internal', fatal: true, code: 'internal' }); } catch (_) {}
+  });
 };

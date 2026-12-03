@@ -1058,3 +1058,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { width: 18px; height: 
 .project-layout { align-items: start; }
 @media (max-width: 1023.98px) { .analyze-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 759.98px) { .breadcrumb__list li { max-width: 16ch; } .nav__sub { display: none; } }
+a.list__title { display: block; }
+.image-list > li, .image-list .list__main { min-width: 0; }
+.image-list .list__main { flex: 1 1 140px; }
+.image-list .list__meta { overflow-wrap: anywhere; }
