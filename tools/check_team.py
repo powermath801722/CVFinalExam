@@ -19,4 +19,22 @@ for a in T.AGENTS:
 for s in T.SKILLS:
     t=open(os.path.join(root,".claude/skills",s,"SKILL.md")).read()
     if f"name: {s}" not in t.split("---")[1]: print("bad skill name",s); ok=False
+
+# Reviewer sets: docs/responsibility-matrix.md is canonical (audit M10); team_data, agent files and roster must match it.
+names={a['id']:a['name'] for a in T.AGENTS}; by_name={v:k for k,v in names.items()}
+mat=open(os.path.join(root,"docs/responsibility-matrix.md")).read().split("## RACI")[0]
+matrix={}
+for row in re.findall(r"^\| (?!Subsystem|---)(.+) \|$",mat,re.M):
+    c=[x.strip() for x in row.split(" | ")]
+    owner=re.search(r"`([\w-]+)`",c[1]).group(1)
+    matrix[owner]=sorted(by_name[n.strip()] for n in c[3].split(","))
+for a in T.AGENTS:
+    exp=matrix.get(a['id'])
+    if exp is None: print("not in matrix",a['id']); ok=False; continue
+    if sorted(a['reviewers'])!=exp: print("reviewers differ from matrix",a['id'],sorted(a['reviewers']),"!=",exp); ok=False
+    af=open(os.path.join(root,".claude/agents",a['id']+".md")).read()
+    m=re.search(r"independently reviewed by: (.+?)\.",af)
+    got=sorted(x.strip() for x in m.group(1).split(",")) if m else None
+    if got!=sorted(a['reviewers']) and got!=sorted(names[r] for r in a['reviewers']) and got!=sorted(names[r]+" ("+r+")" for r in a['reviewers']): print("agent file reviewer line differs",a['id'],got); ok=False
+if len(matrix)!=len(T.AGENTS): print("matrix rows",len(matrix),"!= agents",len(T.AGENTS)); ok=False
 print("TEAM CHECK", "PASS" if ok else "FAIL"); sys.exit(0 if ok else 1)
