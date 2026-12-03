@@ -35,6 +35,7 @@ test('describe: hand-computed values; ci95 null for n < 2', () => {
   assert.equal(S.describe([3]).ci95, null); assert.ok(Number.isNaN(S.describe([3]).sd));
   assert.equal(S.describe([]).n, 0); assert.equal(S.describe([1, NaN, null, 3]).n, 2, 'non-finite ignored');
   close(S.mad([1, 2, 3, 4, 100], 1.4826), 1.4826, 1e-12, 'scaled MAD');
+  assert.equal(S.describe([1, '', false, true, '3', {}, ' ']).n, 2, 'only numbers and numeric strings count');
 });
 
 test('Welch t-test: hand-computed case', () => {
@@ -64,9 +65,35 @@ test('Mann–Whitney: exact small-sample p by enumeration', () => {
   close(S.mannWhitney([1, 2, 3], [1, 2, 3]).p, 1, 1e-15, 'identical');
   const tied = S.mannWhitney([1, 1, 2], [2, 3, 3]); // ranks 1.5,1.5,3.5 | 3.5,5.5,5.5 → U = 0.5
   assert.equal(tied.U, 0.5); assert.ok(tied.p > 0 && tied.p <= 1 && tied.method === 'exact');
-  // n = 9 per group → normal approximation; complete separation z = (0 − 40.5)/√(81·19/12).
-  const big = S.mannWhitney([1, 2, 3, 4, 5, 6, 7, 8, 9], [11, 12, 13, 14, 15, 16, 17, 18, 19]);
-  assert.equal(big.method, 'normal'); close(big.z, -40.5 / Math.sqrt(81 * 19 / 12), 1e-12, 'z'); close(big.p, 2 * (1 - S.phi(Math.abs(big.z))), 1e-15, 'p');
+  // Exact tied cases (Euler, hand-enumerated): conditional permutation distribution over mid-ranks.
+  close(tied.p, 0.2, 1e-15, 'tied p'); // [1,1,2] vs [2,3,3]
+  const tied2 = S.mannWhitney([1, 2, 2, 2], [2, 2, 3]);
+  assert.equal(tied2.method, 'exact'); close(tied2.p, 4 / 7, 1e-15, 'tied2 p');
+  // n = 20 per group: C(40,20) > 200 000 → normal approximation; complete separation z = (0 − 200)/√(400·41/12).
+  const big = S.mannWhitney(Array.from({ length: 20 }, (_, i) => i), Array.from({ length: 20 }, (_, i) => 100 + i));
+  assert.equal(big.method, 'normal'); close(big.z, -200 / Math.sqrt(400 * 41 / 12), 1e-12, 'z'); close(big.p, 2 * S.phi(-Math.abs(big.z)), 1e-25, 'p');
+});
+
+test('N4: exact Mann–Whitney whenever C(N, n1) ≤ 200 000 (unbalanced groups)', () => {
+  const m = S.mannWhitney([1, 2, 3], [4, 5, 6, 7, 8, 9, 10, 11, 12]); // C(12,3) = 220
+  assert.equal(m.method, 'exact'); close(m.p, 2 / 220, 1e-15, '2/220');
+  const nine = S.mannWhitney([1, 2, 3, 4, 5, 6, 7, 8, 9], [11, 12, 13, 14, 15, 16, 17, 18, 19]); // C(18,9) = 48 620
+  assert.equal(nine.method, 'exact'); close(nine.p, 2 / 48620, 1e-15, '2/48620');
+});
+
+test('N3: far-tail p-values do not round to 0', () => {
+  const w = S.welch([1, 1.1, 0.9, 1.05], [100, 100.1, 99.9, 100.05]);
+  assert.ok(w.p > 0 && w.p < 1e-8, `welch p = ${w.p}`);
+  const z = S.mannWhitney(Array.from({ length: 60 }, (_, i) => i), Array.from({ length: 60 }, (_, i) => 1000 + i));
+  assert.equal(z.method, 'normal'); assert.ok(z.p > 0 && z.p < 1e-15, `MW p = ${z.p}`);
+  assert.ok(S.phi(-10) > 0 && S.phi(-10) < 1e-22, 'phi lower tail');
+});
+
+test('N5: t CDF/quantile accurate near the centre', () => {
+  assert.equal(S.tcdf(0, 5), 0.5); assert.equal(S.tinv(0.5, 5), 0);
+  close(S.tcdf(1, 1), 0.75, 1e-14, 'Cauchy F(1) = 3/4');
+  close(S.tcdf(0.1, 1), 0.5 + Math.atan(0.1) / Math.PI, 1e-14, 'Cauchy F(0.1)');
+  close(S.tcdf(-0.3, 2), 0.5 - 0.3 / (2 * Math.sqrt(2 + 0.09)), 1e-14, 'df=2 closed form');
 });
 
 test('Holm step-down adjustment', () => {
@@ -98,6 +125,9 @@ test('fdBins and tukeyOutliers', () => {
   assert.equal(S.fdBins([1, 1, 1, 1, 1, 1, 1, 9]).method, 'sturges');
   assert.deepEqual(S.tukeyOutliers([1, 2, 3, 4, 5, 6, 7, 8, 100]), [8]); // Q1=3, Q3=7, fences −3, 13
   assert.deepEqual(S.tukeyOutliers([1, NaN, 2, 3]), []);
+  // N2: null / undefined / '' / booleans are missing, not 0.
+  assert.deepEqual(S.tukeyOutliers([10, 11, 12, 13, null]), []);
+  assert.deepEqual(S.tukeyOutliers([10, 11, 12, 13, undefined, '', false]), []);
 });
 
 // ---- replicate-aware layer: SYNTHETIC labelled dataset -----------------------------------------------------------
@@ -120,6 +150,9 @@ test('replicateSummary groups by group + bioReplicate (median default, mean opti
   const same = S.replicateSummary([{ group: 'a', bioReplicate: 'R1', v: 1 }, { group: 'b', bioReplicate: 'R1', v: 2 }], { valueKey: 'v' });
   assert.equal(same.length, 2);
   assert.throws(() => S.replicateSummary(DATA, {}));
+  // N1: '' and false are missing values, not 0.
+  const n1 = S.replicateSummary([10, '', 12, false, null, undefined, 'x'].map(v => ({ group: 'g', bioReplicate: 'R', v })), { valueKey: 'v' });
+  assert.equal(n1.length, 1); assert.equal(n1[0].nCells, 2); assert.equal(n1[0].value, 11);
 });
 
 test('compareGroups uses replicate summaries (unit = biological replicate)', () => {
@@ -168,6 +201,12 @@ test('compareGroups warnings', () => {
 
   const confounded = DATA.map(c => ({ ...c, batch: c.group === 'ctrl' ? 'day1' : 'day2' }));
   assert.ok(S.compareGroups(confounded, { valueKey: 'area', groupA: 'drug', groupB: 'ctrl' }).warnings.some(w => w.includes('confounded with batch')));
+
+  // N6: same replicate id in both groups → paired design warning.
+  const paired = DATA.map(c => ({ ...c, bioReplicate: c.bioReplicate.replace(/^[CD]/, 'R') }));
+  const rp = S.compareGroups(paired, { valueKey: 'area', groupA: 'drug', groupB: 'ctrl' });
+  assert.ok(rp.warnings.includes(S.MSG_SHARED_REPLICATE)); assert.equal(rp.nA, 3); assert.equal(rp.nB, 3);
+  assert.ok(!S.compareGroups(DATA, { valueKey: 'area', groupA: 'drug', groupB: 'ctrl' }).warnings.includes(S.MSG_SHARED_REPLICATE));
 
   const empty = S.compareGroups(DATA, { valueKey: 'area', groupA: 'drug', groupB: 'nope' });
   assert.equal(empty.nB, 0); assert.ok(empty.warnings.some(w => w.includes('no measurable data')));
