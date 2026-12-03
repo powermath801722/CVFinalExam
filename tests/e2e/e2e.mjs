@@ -254,7 +254,7 @@ await scenario('statistics refuse inference with 1 replicate per group, then run
   await page.getByText('Welch t-test').waitFor({ timeout: 15000 });
   text = await page.locator('#view').innerText();
   assert(/n = 2 biological replicates/.test(text) && /power is very low/.test(text), 'n = 2 biological replicates per group, with the low-power warning');
-  assert(text.indexOf('Hedges g') > text.indexOf('Difference of replicate') && text.indexOf('Welch t-test') > text.indexOf('Hedges g') && text.indexOf('Mann–Whitney') > text.indexOf('Welch t-test'), 'results in the fixed order: difference/CI, Hedges g, Welch, Mann–Whitney');
+  assert(text.indexOf('Hedges g') > text.indexOf('Difference of group means of replicate') && text.indexOf('Welch t-test') > text.indexOf('Hedges g') && text.indexOf('Mann–Whitney') > text.indexOf('Welch t-test'), 'results in the fixed order: difference/CI, Hedges g, Welch, Mann–Whitney');
   assert(text.includes('Confounding checklist') && text.includes('These intervals do not include segmentation uncertainty'), 'checklist and segmentation-uncertainty line shown');
   assert(text.includes('Hedges g') && text.includes('Mann–Whitney'), 'effect size and rank test shown');
   assert((await page.locator('figure svg').count()) >= 1, 'SuperPlot SVG present');

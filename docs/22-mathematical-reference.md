@@ -20,11 +20,18 @@
 * White top-hat `I − (I ∘ B)`.
 
 ## Distance transform
-`D(p) = min_{q ∈ background} ‖p − q‖₂` (exact Euclidean for mask 5 approximations, Borgefors 1986).
+`D(p) = min_{q ∈ background} ‖p − q‖₂`. The pipeline calls `cv.distanceTransform(bin, dist, DIST_L2, 5)`
+(`js/vision/pipeline.js`): mask 5 is a 5×5 **chamfer approximation** of this Euclidean distance (Borgefors 1986), not the exact
+value; `DIST_MASK_PRECISE` gives the exact Euclidean distance. Measured [measured, synthetic] (single background pixel at the centre
+of a 101×101 image, OpenCV.js 4.12.0, Node): at offset (10, 10) mask 5 gives 13.9999 vs exact 14.1421, at (7, 2) 7.3938 vs 7.2801;
+max absolute error over the image (distances up to ≈ 71 px) **0.979 px** for mask 5, 0 for `DIST_MASK_PRECISE`.
 
 ## Moments
-`m_pq = Σ x^p y^q I(x,y)`; centroid `(x̄,ȳ) = (m10/m00, m01/m00)`; central `μ_pq = Σ (x−x̄)^p (y−ȳ)^q I`;
-covariance `C = [[μ20, μ11],[μ11, μ02]] / μ00`; eigenvalues `λ1,2 = (a+c)/2 ± √(((a−c)/2)² + b²)`.
+`m_pq = Σ x^p y^q I(x,y)`; centroid `(x̄,ȳ) = (m10/m00, m01/m00)`; central `μ_pq = Σ (x−x̄)^p (y−ȳ)^q I`.
+General (intensity-weighted) definition; for shape descriptors I = 1 inside the label (binary mask, see "Implemented definitions").
+Normalised covariance `C = [[c20, c11],[c11, c02]]` with `c20 = μ20/μ00`, `c11 = μ11/μ00`, `c02 = μ02/μ00`;
+eigenvalues `λ1,2 = (c20+c02)/2 ± √(((c20−c02)/2)² + c11²)`, λ1 ≥ λ2. (The symbols a, b are reserved for the moment-ellipse
+semi-axes `a = 2√λ1`, `b = 2√λ2`, as in docs/07 §"Moment ellipse".)
 
 ## Shape descriptors
 Equivalent diameter `√(4A/π)`; circularity `4πA/P²`; solidity `A/A_hull`; extent `A/(w h)`;
@@ -109,7 +116,22 @@ Uniqueness: if IoU(g,p) > 0.5 and IoU(g,p') > 0.5 then |p∩p'| > 0 — impossib
 Mean `x̄`, sample SD `s = √(Σ(x−x̄)²/(n−1))`, SEM `s/√n`; CI `x̄ ± t_{1−α/2,n−1} s/√n`.
 Welch `t = (x̄1−x̄2)/√(s1²/n1 + s2²/n2)`, df (Welch–Satterthwaite) `(s1²/n1+s2²/n2)² / [(s1²/n1)²/(n1−1) + (s2²/n2)²/(n2−1)]`.
 Cohen's d `(x̄1−x̄2)/s_p`, `s_p = √(((n1−1)s1²+(n2−1)s2²)/(n1+n2−2))`; Hedges' g `d·(1 − 3/(4(n1+n2)−9))`.
-Mann–Whitney `U1 = R1 − n1(n1+1)/2`; normal approx `z = (U − n1n2/2)/√(n1n2(n1+n2+1)/12)`.
-Holm: sort p ascending, reject while `p_(i) ≤ α/(m−i+1)`.
+Mann–Whitney `U1 = R1 − n1(n1+1)/2`, R1 = sum of the mid-ranks of sample 1 in the pooled sample (N = n1+n2); two-sided
+`p = P(|U − n1n2/2| ≥ |U_obs − n1n2/2|)`.
+* **Exact** when `C(N, n1) ≤ 200 000` (`MW_EXACT_MAX_SPLITS`): full enumeration of all `C(N, n1)` assignments of the observed
+  mid-ranks to sample 1 (permutation distribution conditional on the ties). Without ties the smallest attainable p is
+  `2/C(N, n1)` (0.1 at 3 vs 3).
+* Otherwise **normal approximation with tie correction**, no continuity correction:
+  `z = (U − n1n2/2)/√Var(U)`, `Var(U) = (n1n2/12)·[(N+1) − Σ_k (t_k³ − t_k)/(N(N−1))]`, t_k = size of the k-th tie group;
+  `p = 2Φ(−|z|)`. Without ties this reduces to `n1n2(N+1)/12`.
+Holm (step-down): sort the m finite p-values ascending `p_(1) ≤ … ≤ p_(m)`; adjusted
+`p̃_(i) = max_{j ≤ i} min(1, (m − j + 1)·p_(j))`, returned in input order (non-finite p stay NaN and are not counted in m).
+Rejecting where `p̃_(i) ≤ α` is equivalent to the rule "reject while `p_(i) ≤ α/(m−i+1)`".
+Two-group comparison interval (`compareGroups`, unit = biological replicate): `Δ = x̄_A − x̄_B` of the replicate summaries,
+`Δ ± t_{0.975, ν}·√(s_A²/n_A + s_B²/n_B)` with ν = the Welch–Satterthwaite df above (non-integer ν allowed).
+Percentile bootstrap (`bootstrapCI`): draw B resamples of size n with replacement using the seeded PRNG mulberry32(seed),
+compute the statistic on each, and report the type-7 (linear-interpolation) quantiles at 0.025 and 0.975 of the B values.
+Defaults B = 2000, statistic = median, seed = 1; deterministic for a given seed. With n = 3 the interval equals [min, max]
+for practically every sample (P(resample all equal to the minimum) = 1/27 > 0.025), so it is not a 95 % interval.
 Freedman–Diaconis bin width `2·IQR·n^(−1/3)`. Robust σ `1.4826·MAD`.
 Clark–Evans `R = r̄_obs / (0.5/√ρ)`.

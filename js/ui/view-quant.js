@@ -146,13 +146,25 @@ export async function mount(ctx, route, root) {
   const copyBtn = actionButton('Copy summary', async () => { if (last) { const ok = await copyText(summaryText()); ctx.status.announce(ok ? 'Summary copied.' : 'Could not copy.'); } });
   copyBtn.disabled = true;
 
+  // Difference of the GROUP MEANS of the per-replicate summaries (stats.js compareGroups); the Welch CI is for this quantity.
+  const diffLabel = (summary, A, B) => `Difference of group means of replicate ${summary === 'mean' ? 'means' : 'medians'} (${A} − ${B})`;
+  // Smallest two-sided exact Mann–Whitney p for these n: 2 / C(n1+n2, n1). Returns null when it can reach 0.05.
+  function mwFloor(n1, n2) {
+    let c = 1; const k = Math.min(n1, n2), N = n1 + n2;
+    for (let i = 1; i <= k; i++) c = c * (N - k + i) / i;
+    c = Math.round(c);
+    const p = 2 / c;
+    return p > 0.05 ? { p, text: `With ${n1} vs ${n2} replicates the smallest possible exact Mann–Whitney p is ${Number(p.toPrecision(2))} (2/C(${N},${n1}) = 2/${c}), so it cannot reach 0.05.` } : null;
+  }
+
   function summaryText() {
     const { r, key, A, B, summary } = last, fl = featLabel(key), sw = summary === 'mean' ? 'means' : 'medians';
     const lines = [`Project: ${project.name}`, `Feature: ${fl.label} (${fl.unit}); replicate ${sw}`, `${A}: n = ${r.nA} biological replicates (${r.cellsA} objects)`, `${B}: n = ${r.nB} biological replicates (${r.cellsB} objects)`,
-      `Difference of replicate ${sw} (${A} − ${B}): ${fmt.f(r.diff, 3)} ${fl.unit}${r.diffCI ? ` [95% CI ${fmt.f(r.diffCI[0], 3)}, ${fmt.f(r.diffCI[1], 3)}]` : ''}`];
+      `${diffLabel(summary, A, B)}: ${fmt.f(r.diff, 3)} ${fl.unit}${r.diffCI ? ` [95% CI ${fmt.f(r.diffCI[0], 3)}, ${fmt.f(r.diffCI[1], 3)}]` : ''}`];
     if (r.hedges && Number.isFinite(r.hedges.g)) lines.push(`Hedges g = ${fmt.f(r.hedges.g, 2)}`);
     if (r.welch && Number.isFinite(r.welch.p)) lines.push(`Welch t-test: t = ${fmt.f(r.welch.t, 2)}, df = ${fmt.f(r.welch.df, 1)}, ${fmt.p(r.welch.p)}`);
     if (r.mannWhitney && Number.isFinite(r.mannWhitney.p)) lines.push(`Mann–Whitney U = ${fmt.f(r.mannWhitney.U, 1)}, ${fmt.p(r.mannWhitney.p)}`);
+    const fl2 = mwFloor(r.nA, r.nB); if (fl2) lines.push(fl2.text);
     lines.push('These intervals do not include segmentation uncertainty. Exploratory.');
     const nc = notConfirmed(); if (nc.length) lines.push(`Not confirmed: ${nc.join('; ')}`);
     return lines.join('\n');
@@ -165,12 +177,13 @@ export async function mount(ctx, route, root) {
     const stat = h('dl', { class: 'qc-list', 'aria-label': 'Test results' });
     const add = (k2, v) => stat.append(h('dt', { text: k2 }), h('dd', { class: 'tabular', text: v }));
     const ci = r.diffCI ? ` [95% CI ${fmt.f(r.diffCI[0], 3)}, ${fmt.f(r.diffCI[1], 3)}]` : ' (CI not computable)';
-    add(`Difference of replicate ${sw} (${A} − ${B}), ${fl.unit}`, `${Number.isFinite(r.diff) ? fmt.f(r.diff, 3) : '—'}${ci}`);
+    add(`${diffLabel(summary, A, B)}, ${fl.unit}`, `${Number.isFinite(r.diff) ? fmt.f(r.diff, 3) : '—'}${ci}`);
     add('Effect size: Hedges g', r.hedges && Number.isFinite(r.hedges.g) ? fmt.f(r.hedges.g, 2) : 'not computable');
     add('Welch t-test', r.welch && Number.isFinite(r.welch.p) ? `t = ${fmt.f(r.welch.t, 2)}, df = ${fmt.f(r.welch.df, 1)}, ${fmt.p(r.welch.p)}` : 'not computable');
     add(`Mann–Whitney U (${r.mannWhitney ? r.mannWhitney.method : 'none'})`, r.mannWhitney && Number.isFinite(r.mannWhitney.p) ? `U = ${fmt.f(r.mannWhitney.U, 1)}, ${fmt.p(r.mannWhitney.p)}` : 'not computable');
-    const nodes = [h('h2', { class: 'card__title', text: 'Results (exploratory: one pre-chosen comparison)' }), stat,
+    const nodes = [h('h2', { class: 'card__title', text: 'Exploratory comparison — choose your feature and groups before looking at results' }), stat,
       h('p', { class: 'text-small', text: `n = ${r.nA} vs ${r.nB} biological replicates (${fmt.int(r.cellsA)} vs ${fmt.int(r.cellsB)} objects)` })];
+    const floor = mwFloor(r.nA, r.nB); if (floor) nodes.push(h('p', { class: 'callout callout--info text-small', text: floor.text }));
     for (const w of r.warnings) nodes.push(h('p', { class: 'callout callout--info text-small', text: `Note: ${w}.` }));
     nodes.push(h('p', { class: 'text-small text-secondary', text: 'These intervals do not include segmentation uncertainty.' }));
     const nc = notConfirmed(); if (nc.length) nodes.push(h('p', { class: 'text-small', text: `Not confirmed in the checklist: ${nc.join('; ')}.` }));
@@ -186,12 +199,18 @@ export async function mount(ctx, route, root) {
     const why = blockReason(res[0].r, A, B);
     if (why) { out.replaceChildren(h('p', { class: 'callout callout--warning', role: 'alert', text: why }), h('a', { href: '#/learn/statistics', text: 'Learn about replicates' })); return; }
     const adj = holm(res.map(x => (x.r.welch ? x.r.welch.p : NaN)));
-    const rows = res.map((x, i) => ({ feature: x.f[2], unit: um ? x.f[4] : x.f[3], diff: x.r.diff, g: x.r.hedges ? x.r.hedges.g : NaN, p: x.r.welch ? x.r.welch.p : NaN, padj: adj[i] }));
+    const rows = res.map((x, i) => ({ feature: x.f[2], unit: um ? x.f[4] : x.f[3], diff: x.r.diff, lo: x.r.diffCI ? x.r.diffCI[0] : NaN, hi: x.r.diffCI ? x.r.diffCI[1] : NaN, g: x.r.hedges ? x.r.hedges.g : NaN, p: x.r.welch ? x.r.welch.p : NaN, padj: adj[i] }));
+    const warns = [...new Set(res.flatMap(x => x.r.warnings))];
+    const nc = notConfirmed();
     out.replaceChildren(
       h('p', { class: 'callout callout--info', text: `Exploratory: p-values adjusted by Holm–Bonferroni across ${FEATURES.length} tests. Treat these as hypothesis-generating, not confirmatory.` }),
       dataTable({ caption: `All features: ${A} vs ${B} (Welch, Holm-adjusted)`, label: 'All features', sortKey: 'padj', columns: [
-        { key: 'feature', label: 'Feature' }, { key: 'unit', label: 'Unit' }, { key: 'diff', label: `Difference of replicate ${summary === 'mean' ? 'means' : 'medians'} (${A} − ${B})`, num: true, fmt: v => fmt.f(v, 3) },
-        { key: 'g', label: 'Hedges g', num: true, fmt: v => fmt.f(v, 2) }, { key: 'p', label: 'Welch p (unadjusted)', num: true, fmt: v => fmt.pval(v) }, { key: 'padj', label: 'Holm-adjusted p', num: true, fmt: v => fmt.pval(v) }], rows }).el);
+        { key: 'feature', label: 'Feature' }, { key: 'unit', label: 'Unit' }, { key: 'diff', label: diffLabel(summary, A, B), num: true, fmt: v => fmt.f(v, 3) }, { key: 'lo', label: '95% CI lower', num: true, fmt: v => fmt.f(v, 3) }, { key: 'hi', label: '95% CI upper', num: true, fmt: v => fmt.f(v, 3) },
+        { key: 'g', label: 'Hedges g', num: true, fmt: v => fmt.f(v, 2) }, { key: 'p', label: 'Welch p (unadjusted)', num: true, fmt: v => fmt.pval(v) }, { key: 'padj', label: 'Holm-adjusted p', num: true, fmt: v => fmt.pval(v) }], rows }).el,
+      ...(mwFloor(res[0].r.nA, res[0].r.nB) ? [h('p', { class: 'callout callout--info text-small', text: mwFloor(res[0].r.nA, res[0].r.nB).text })] : []),
+      ...warns.map(w => h('p', { class: 'callout callout--info text-small', text: `Note: ${w}.` })),
+      h('p', { class: 'text-small text-secondary', text: 'These intervals do not include segmentation uncertainty.' }),
+      ...(nc.length ? [h('p', { class: 'text-small', text: `Not confirmed in the checklist: ${nc.join('; ')}.` })] : []));
     ctx.status.announce('Comparison of all features computed, Holm-adjusted.');
   }
 
