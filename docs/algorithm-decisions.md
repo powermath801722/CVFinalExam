@@ -1,7 +1,7 @@
 # Algorithm decisions — preprocessing, segmentation, instance separation, Method Advisor
 
 **Owner:** Lumen (microscopy & segmentation). **Reviewers:** Verity (validation), Iris (OpenCV).
-**Status:** v1.1 (after the pipeline.js peer review: decisions D11–D14 in docs/decision-log.md; advisor 1.1.0). v1.0 was written before any validation run. Every performance statement below is either cited, measured
+**Status:** v1.1 (after the pipeline.js peer review: decisions D11–D18 in docs/decision-log.md; advisor 1.2.0). v1.0 was written before any validation run. Every performance statement below is either cited, measured
 (command given) or labelled as a hypothesis. **No accuracy figure for our pipelines exists yet**; those come from
 `docs/validation-report.md` (Verity), run with the frozen configs in `benchmarks/configs.json`.
 
@@ -99,8 +99,8 @@ Estimating the opening on a Gaussian σ 2 copy (and subtracting it from the unsm
 
 The segmentation cost on this generator is small, because objects are high-contrast and Otsu tolerates 60% falloff.
 The finding matters for the *meaning* of the step: under noise the "background correction" silently does nothing.
-Proposal (open question 6, not yet decided): estimate the opening on a lightly smoothed copy. This is a pipeline change
-and would need a decision-log entry and a version bump. The QC warning "Possible clipping at zero" (> 0.5% of pixels at 0)
+Decided (D18, Iris implements): estimate the opening on a lightly smoothed copy, with a pipeline version bump and a validation
+run. The QC warning "Possible clipping at zero" (> 0.5% of pixels at 0)
 already flags the images concerned.
 
 ## 4. The ten pipelines
@@ -192,7 +192,7 @@ suppresses flat background regions after top-hat [R].
 * Otsu rather than Triangle by default [measured, synthetic]: after the top-hat the background peak sits near 0 and Triangle
   places T on its tail (T ≈ 17–19 on every fluorescence demo image), which dilates masks (Dice ≈ 0.83–0.84 vs 0.99 for
   Otsu) and merges blurred neighbours (blurred demo image, triangle+cc object F1 0.33). Otsu did not fail at any sparsity tried
-  (§8 c). Since advisor 1.1.0, the switch to Triangle for foreground < 5% applies **only without background correction** (§7, B1).
+  (§8 c). The advisor's former switch to Triangle for foreground < 5% (rule B1) was removed in advisor 1.2.0 (D16).
 * It is a **robust prior, not an optimum** [R]. Which pipeline is best per condition is an empirical question answered
   by the validation report; if another pipeline wins clearly on the baseline condition, the default is revisited via a
   decision-log entry — never by tuning on the test set.
@@ -219,9 +219,9 @@ Each fired rule adds a plain-language reason quoting the **measured value**; the
 | A2 | modality phase | warn "generally unsuitable"; adaptive Gaussian (block odd ≥ 2d+1 or 51) + hole fill; confidence low; sparse/background rules suppressed | [E] halos (docs/01) → [R] |
 | A3 | modality DIC | warn "thresholding inappropriate"; confidence low | [E] (docs/01) |
 | A4 | modality unknown / unrecognised / colour-stained | state assumption; confidence low | [R] |
-| B1 (v1.1) | `foregroundFraction < 0.05` **and** final `background.method === 'none'` (null → rule skipped, said so) | `threshold: triangle`; with a background correction: Otsu kept and the reason says why | [measured] §8 a, c. Within `advise()` this branch is currently unreachable (`none` is only proposed for dense images, C2); it is exported as `sparseThresholdRule()` for a user-edited config. Candidate for removal (§11 item 7) |
-| C1 | `backgroundCV > 0.15` | top-hat, radius ≈ `expectedDiameterPx` (= 2 × expected radius) or 25 | [R] docs/21 B; threshold value [H]. **Effectively inactive**: the estimator is offset-dependent and never exceeded 0.112 on 135 synthetic tuning images up to 60% falloff (§8 d). Replacement proposed in §8 d |
-| C2 | C1 **and** `foregroundFraction > 0.35` **and** not noisy | `background: none`, adaptive Gaussian (block odd ≥ 2d+1 or 51, C −5) | [H] dense fields leave the top-hat no background to open onto; docs/21 B marks adaptive ✘ under high noise, hence the noise guard |
+| ~~B1~~ | — | **Removed (D16, advisor 1.2.0).** No measured case in this pipeline where Triangle beat Otsu on sparse images (§8 c). Otsu is kept at every foreground fraction | [measured, synthetic] §8 a, c |
+| C1 (v1.2) | QC `nonUniformity > 0.35` **and** `nonUniformityF > 5` (M9, §8 d); either null/missing/non-finite → no warning | **Warning only**, config unchanged: intensities depend on position; flat-field correction is outside the app | [measured, synthetic] D17, §8 d. `backgroundCV` is no longer read |
+| C2 | C1 fired **and** `foregroundFraction > 0.35` **and** not noisy (σ̂ ≤ 8) | `background: none`, adaptive Gaussian (block odd ≥ 2d+1 or 51, C −5); reason says "untested hypothesis" | [H] dense fields leave the top-hat no background to open onto; docs/21 B marks adaptive ✘ under high noise, hence the noise guard. Not validated |
 | D1 | `noiseSigma > 8` grey levels | Gaussian σ 1.5; extra merge caution if expected diameter < 10 px | [R] docs/04, docs/21 B; threshold [H], see §8 |
 | E1 | `laplacianVar < median − 3·MAD` of the project (`metadata.focusReference = {median, mad}`, computed by the UI from the project's images) | blur warning, confidence low | [R] docs/08 (relative focus within a set) |
 | E2 | no project reference | **no blur verdict**; reason quotes the value and asks for project context | [measured] §8: single-image rules did not separate blurred from sharp images |
@@ -231,7 +231,7 @@ Each fired rule adds a plain-language reason quoting the **measured value**; the
 
 Focus measures are content- and noise-dependent and no universal threshold exists [E] (Pertuz 2013 [32];
 Pech-Pacheco 2000 [33]); E1 is worded as "possible blur", never as rejection. Unit tests: `node --test tests/advisor.test.mjs`
-(23 tests in advisor 1.1.0, at least one per rule plus boundaries, purity and wording).
+(22 tests in advisor 1.2.0, at least one per rule plus boundaries, null handling, purity and wording).
 
 ## 8. Measurements behind the thresholds (synthetic)
 
@@ -303,7 +303,7 @@ Finding: the Otsu failure in (a) occurs on the **raw, un-denoised** example-02 i
 correctly by Otsu (T 93), while Triangle enlarges every object. Otsu's sparse-foreground failure is real [E] (docs/05),
 but in this pipeline it needs both very sparse objects and a background noise distribution wide relative to the
 object/background gap after denoising. That did not occur on any synthetic condition tried. Consequence: rule B1 is gated
-on `background: none` (advisor 1.1.0) and is a candidate for removal (§11).
+on `background: none` in advisor 1.1.0 and **removed** in advisor 1.2.0 (D16).
 
 **(d) An offset-invariant illumination non-uniformity measure** (review follow-up N1 / open question 3) [measured, synthetic].
 *Problem.* The shipped `backgroundCV` = SD/mean of a smoothed opening. The mean includes the camera offset, so the value
@@ -362,15 +362,61 @@ Using M2 (tile median) instead of p90 reads low under blur (f 0.6 → 0.46): the
    integrated intensity are measured on the raw channel and depend on position. Neither top-hat nor adaptive thresholding
    corrects them; that needs flat-field correction (e.g. BaSiC [34], CIDRE [35]), outside the app.
 
-*Recommendation* (owner Lumen; implementation Iris; needs a decision-log entry):
-* Replace `backgroundCV` and its warning with M9 (`illuminationNU`, plus `illuminationF` and the tile count) in `qualityMetrics`.
-  Warning text: "Possible uneven illumination of the objects: fitted object-contrast surface varies by NU (F); mean and
-  integrated intensities depend on position. Segmentation may still be fine; flat-field correction is outside the app."
-* Advisor C1: **no config change** (the default already uses top-hat), a warning-only reason quoting NU. C2
-  (dense → adaptive) keeps its hypothesis status [H] and is re-triggered from M9 (NU > 0.35, F > 5 and FG > 0.35). It
-  is not validated; Verity's sweep decides.
-* If the team does not adopt M9: **remove** the `backgroundCV` warning and rule C1/C2. A rule that never fires on 60%
-  falloff, and whose value changes with the camera offset, gives false reassurance.
+*Decision* (D17; owner Lumen, implementation Iris): replace `backgroundCV` with M9 in `qualityMetrics` and the QC warnings.
+Advisor 1.2.0 already reads the new fields defensively (§7, C1/C2): a null, missing or non-finite value means no warning.
+If M9 is ever withdrawn, remove C1/C2 rather than restoring `backgroundCV`.
+
+#### M9 algorithm specification (normative for `qualityMetrics`, D17)
+
+Reference implementation: `m9Reference()` in `tests/adversarial/lumen/nu/m9_conformance.mjs`. It reproduces the
+`nu2.mjs` measurement above **bit-identically** on all 135 tuning images: max |ΔNU| = 0, max |ΔF| = 0. Command, from the scratch
+directory prepared by `gen_nu.py` + `decode_nu.py`: `M9_DUMP=ref.json node tests/adversarial/lumen/nu/m9_conformance.mjs`,
+then compare with `nu_rows.json` from `nu2.mjs`. The steps below are what that function does. Where the 512² measurement
+did not exercise a case, the step says so.
+
+**Input.** `raw`: the unprocessed analysis channel (8UC1, after channel selection and `maxSide` downsampling; no denoising,
+CLAHE or background correction), W × H. Polarity: objects must be **bright**, so if `config.invert` is true, apply
+`bitwise_not` to a copy first. Inverted brightfield was **not** part of the measurement [U]. `r` = `config.background.radius`
+(analysis px); the measurement used r = 25 on 512² images with nuclei of diameter ≤ 30 px.
+
+1. **Object contrast.** `op = open(raw, ellipse r)` via `cv.morphologyEx(MORPH_OPEN)` with
+   `getStructuringElement(MORPH_ELLIPSE, (2r+1, 2r+1))`, default border. `T = saturating raw − op` (`cv.subtract`, 8U).
+   The additive offset cancels here.
+2. **Provisional mask.** `S = GaussianBlur(T, ksize (0,0), σx = σy = 1, BORDER_REFLECT)`;
+   `M = threshold(S, 0, 255, THRESH_BINARY | THRESH_OTSU)`, i.e. mask = S > Otsu(S). No opening, hole filling or minimum area.
+3. **Tiles.** G = 8 per axis, 64 tiles. Tile (tx, ty), tx, ty ∈ 0..7, covers
+   x ∈ [⌊tx·W/8⌋, ⌊(tx+1)·W/8⌋), y ∈ [⌊ty·H/8⌋, ⌊(ty+1)·H/8⌋). At 512² these are 64 × 64 tiles. The floor rule for other
+   sizes is the generalisation, untested at other sizes [U]. In each tile collect the **unsmoothed** T values of the pixels
+   with M ≠ 0. A tile qualifies if it has **≥ 30** such pixels. Its value `y` is the 90th percentile by the rank rule
+   `sorted ascending, element at index ⌊0.9·(n − 1)⌋` (no interpolation). Its coordinates are the normalised tile centre
+   `u = 2·(tx + 0.5)/8 − 1`, `v = 2·(ty + 0.5)/8 − 1`, both in [−0.875, 0.875].
+4. **Minimum support.** If fewer than **16** tiles qualify → `nonUniformity = null`, `nonUniformityF = null` (not
+   assessable). In the measurement the minimum was exactly 16 tiles (15-nuclei images), so this rule was never triggered.
+   It is a guard for sparser images.
+5. **Quadratic surface.** Design row `f(u, v) = [1, u, v, u², u·v, v²]` (6 columns), unweighted ordinary least squares
+   over the n qualifying tiles: solve the normal equations `(FᵀF) c = Fᵀy` by Gaussian elimination with partial pivoting
+   in float64. If a pivot has |value| < 1e-12, return null/null. Fitted value `ŷ(u, v) = Σ c_k f_k(u, v)`.
+6. **F statistic** (quadratic surface vs a constant): `ȳ = mean(y)`, `SS_T = Σ(y − ȳ)²`, `SS_R = Σ(y − ŷ)²`,
+   `F = ((SS_T − SS_R)/5) / (SS_R / max(1, n − 6))`, with 5 = number of non-constant terms. If `SS_R = 0`, return null/null.
+   (`nu2.mjs` returned +∞ here; null keeps the value JSON- and IndexedDB-safe. The case never occurred.) F is used as a
+   **heuristic** gate: tile values are spatially correlated, so it is not a valid p-value [R].
+7. **Non-uniformity.** Evaluate ŷ on the 33 × 33 grid `u, v ∈ {−1 + i/16 : i = 0..32}`. This slightly extrapolates beyond
+   the outermost tile centres (±0.875) to the image edges. Let mn, mx be its min and max. If mx ≤ 0 → null/null; otherwise
+   `nonUniformity = 1 − max(mn, 0)/mx` (in [0, 1]; gain cancels) and `nonUniformityF = F`.
+8. **Warning and advisor threshold.** Fire if and only if `nonUniformity > 0.35` **and** `nonUniformityF > 5` (strict).
+   Warning text (QC; "possible", never a verdict): *"Possible uneven illumination of the objects: fitted object-contrast
+   surface varies by NU% (F f); mean and integrated intensities depend on position. Segmentation may still be fine;
+   flat-field correction is outside this app."* Recommended extra QC field: `nonUniformityTiles` (the n of step 4).
+9. **Hygiene.** Every Mat is deleted in `finally`. Copy `T` and `M` into JS arrays before any later allocation (heap-growth rule).
+   The result is deterministic.
+
+**Implementation latitude and acceptance.** The specification above is the measured one. Iris may substitute (a) the D13 octagon
+for the exact ellipse in step 1, needed for speed: an exact r 25 opening costs ≈ 5.5 s at 2048²; and/or (b) the D18
+smoothed opening, which likely helps zero-clipped noisy images. Either substitution is accepted only if
+`node tests/adversarial/lumen/nu/m9_conformance.mjs` (same scratch data) prints **`CONFORMANCE: PASS`**:
+no null mismatches and max |ΔNU| ≤ 0.02 against the reference on all 135 images. Separately, the rule counts must stay within one image per
+level of the reference (f 0: 0/27 false alarms; f 0.45: ≥ 23/27; f 0.6: ≥ 25/27). Any substitution and its measured
+numbers go into the decision log.
 
 ## 9. Synthetic generator specification (requirements for `tests/fixtures/generate.py`)
 
@@ -410,15 +456,14 @@ bound** for real data.
 ## 11. Open questions / to be measured
 1. Best pipeline per docs/23 condition and whether the default survives (Verity).
 2. Split success vs overlap for α ∈ {0.3, 0.4, 0.5} (touching-pair sweep).
-3. **Status (v1.1):** the shipped `backgroundCV` is still offset-dependent and inactive (max 0.112 on 135 synthetic tuning
-   images up to 60% falloff). The proposed background-spread measure (M1) failed. The object-contrast surface M9 works on
-   the generator (§8 d): 0 / 27 false alarms and 24–26 / 27 detections at ≥ 45% falloff. Decision needed: adopt M9, or remove the
-   warning and C1/C2. Either way, re-check on real data before trusting thresholds.
+3. **Status (v1.2):** decided (D17). `backgroundCV` is replaced by M9 (`nonUniformity`, `nonUniformityF`; spec in §8 d).
+   Advisor 1.2.0 reads the new fields defensively. Remaining: Iris's implementation must pass the conformance script,
+   and the thresholds must be re-checked on real data (the generator's quadratic shading favours the fit).
 4. Local-maxima (h-maxima-like) markers vs global α with rescue (D11) on mixed-size images (docs/06); small touching
    pairs (r ≈ 4 px) are not split by either rule tried (§4.3 item 5).
 5. A focus measure that is robust to noise (e.g. Laplacian variance after light denoising, or relative Tenengrad) so that
    rule E1 can detect σ 3 blur (§8 b, finding 2).
-6. Top-hat on noisy, zero-clipped images is a no-op (§3.1). Candidate fix: estimate the opening on a Gaussian σ ≈ 2 copy;
-   needs a decision-log entry, a version bump and a validation run.
-7. Advisor rule B1 (sparse → Triangle) has no supporting measurement inside this pipeline (§8 c); remove it unless a
-   condition is found where Otsu fails after denoising.
+6. Top-hat on noisy, zero-clipped images is a no-op (§3.1). Decided (D18): estimate the opening on a smoothed copy
+   (Iris implements; validation run pending).
+7. Advisor rule B1 (sparse → Triangle): **removed** (D16, advisor 1.2.0). Revisit only if a condition is found where Otsu
+   fails after the pipeline's denoising.
