@@ -71,7 +71,10 @@
   // N8: bilateral cost explodes for large windows with small sigmaSpace (2048², measured in Node: d=21 σ=1 2.1 s,
   // d=25 5.1 s, d=29 25.2 s, d=31 37.5 s; d=31 σ≥5 4.9 s). For method 'bilateral' denoise.ksize is clamped to this value.
   const BILATERAL_KSIZE_MAX = 21;
-  const QC_BG_SIDE = 128;            // background-uniformity estimate computed on a ≤128 px copy
+  const QC_BG_SIDE = 128;            // backgroundCV (diagnostic only) computed on a ≤128 px copy
+  const TOPHAT_EST_SIGMA = 2;        // D18: Gaussian σ of the copy on which the top-hat opening is estimated
+  // D17 / M9 object-contrast non-uniformity (docs/algorithm-decisions.md §8d)
+  const NU_GRID = 8, NU_MIN_TILE_PX = 30, NU_MIN_TILES = 16, NU_WARN = 0.35, NU_F_WARN = 5, NU_F_CAP = 1e6;
 
   // ---------------------------------------------------------------------------------------------- utilities
   function deepFreeze(o) {
@@ -236,7 +239,8 @@
 
   /**
    * White top-hat with an octagonal structuring element of radius r (D13): the opening is r erosions alternating 3×3 cross
-   * and 3×3 square, then r dilations in the mirrored order; result = I − opening (saturating). Cost is O(N·r) instead of the
+   * and 3×3 square, then r dilations in the mirrored order, computed on a Gaussian σ2 copy (D18); result = I − opening
+   * (saturating). Cost is O(N·r) instead of the
    * O(N·r²) of an exact ellipse (measured 6.9 s → ≈0.4 s at 2048², r = 25). The octagon approximates a disc (exact on the
    * axes, inscribed between square and diamond on the diagonals); Lumen measured mean area change 0.11 %, p95 0.45 % vs the
    * exact ellipse on 90 synthetic runs (docs/decision-log D13). Applied at every radius for consistency.
@@ -244,7 +248,11 @@
   function tophatOctagon(cv, t, src, r) {
     const kc = t(cv.getStructuringElement(cv.MORPH_CROSS, new cv.Size(3, 3)));
     const kr = t(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
-    const bg = deepCopy(cv, t, src);   // NOT src.clone(): that aliases src (see deepCopy)
+    // D18: the opening is estimated on a Gaussian σ=2 copy and subtracted from the UNSMOOTHED channel. On noisy images with
+    // zero-clipped pixels the min-filter of the raw channel collapses to the noise floor (top-hat ≈ identity); smoothing first
+    // keeps the background estimate. NOTE: never src.clone() here — it aliases src (see deepCopy).
+    const bg = t(new cv.Mat());
+    cv.GaussianBlur(src, bg, new cv.Size(0, 0), TOPHAT_EST_SIGMA, TOPHAT_EST_SIGMA, cv.BORDER_REFLECT);
     for (let i = 0; i < r; i++) cv.erode(bg, bg, i % 2 ? kr : kc);
     for (let i = 0; i < r; i++) cv.dilate(bg, bg, i % 2 ? kc : kr);
     const out = t(new cv.Mat());
@@ -542,6 +550,83 @@
     return hist.length - 1;
   }
 
+  /** Solve the n×n system A x = b by Gaussian elimination with partial pivoting; null if singular. */
+  function solveLinear(A, b) {
+    const n = b.length;
+    for (let i = 0; i < n; i++) {
+      let m = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r;
+      [A[i], A[m]] = [A[m], A[i]]; [b[i], b[m]] = [b[m], b[i]];
+      if (Math.abs(A[i][i]) < 1e-12) return null;
+      for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; }
+    }
+    const x = new Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c]; x[i] = s / A[i][i]; }
+    return x;
+  }
+
+  /**
+   * Least-squares quadratic surface z = c0 + c1u + c2v + c3u² + c4uv + c5v² through tile values (u, v ∈ [−1, 1]).
+   * NU = 1 − max(min, 0)/max of the fitted surface over a 33×33 grid on [−1, 1]²; F = ((SS_tot − SS_res)/5)/(SS_res/(n − 6))
+   * (quadratic vs constant). Same algorithm as Lumen's reference (tests/adversarial/lumen/nu/nu2.mjs, surfaceNU).
+   */
+  function quadraticSurfaceNU(pts) {
+    const feat = (u, v) => [1, u, v, u * u, u * v, v * v];
+    const A = Array.from({ length: 6 }, () => new Array(6).fill(0)), b = new Array(6).fill(0);
+    for (const [u, v, y] of pts) { const f = feat(u, v); for (let i = 0; i < 6; i++) { b[i] += f[i] * y; for (let j = 0; j < 6; j++) A[i][j] += f[i] * f[j]; } }
+    const c = solveLinear(A, b);
+    if (!c) return null;
+    let ym = 0; for (const p of pts) ym += p[2]; ym /= pts.length;
+    let ssT = 0, ssR = 0;
+    for (const [u, v, y] of pts) { const f = feat(u, v); let s = 0; for (let k = 0; k < 6; k++) s += c[k] * f[k]; ssT += (y - ym) ** 2; ssR += (y - s) ** 2; }
+    const F = ssR > 0 ? Math.min(NU_F_CAP, ((ssT - ssR) / 5) / (ssR / Math.max(1, pts.length - 6))) : NU_F_CAP;
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i <= 32; i++) for (let j = 0; j <= 32; j++) {
+      const f = feat(-1 + i / 16, -1 + j / 16); let s = 0; for (let k = 0; k < 6; k++) s += c[k] * f[k];
+      if (s < mn) mn = s; if (s > mx) mx = s;
+    }
+    return mx > 0 ? { nu: 1 - Math.max(mn, 0) / mx, F } : null;
+  }
+
+  /**
+   * D17 / M9 object-contrast non-uniformity (docs/algorithm-decisions.md §8d), on the analysis channel in the objects-bright
+   * polarity (inverted if cfg.invert): (i) T = top-hat with r = background.radius (the pipeline's octagon + σ2 estimate,
+   * D13/D18; the additive offset cancels); (ii) provisional object mask = Otsu on Gaussian σ1 of T; (iii) 8×8 tiles, each
+   * with ≥ 30 mask pixels contributes p90 of T over its mask pixels (value at sorted index ⌊0.9(n−1)⌋); (iv) quadratic
+   * surface + F; (v) NU = 1 − min/max (gain cancels). Returns {nu, F, tiles}; nu = F = null when < 16 tiles qualify or the
+   * image is constant. [measured on synthetic tuning data only; thresholds unvalidated on real data, K10]
+   */
+  function objectContrastNU(cv, raw, cfg) {
+    const t = scope();
+    try {
+      const W = raw.cols, H = raw.rows, N = W * H;
+      let src = raw;
+      if (cfg.invert) { const inv = t(new cv.Mat()); cv.bitwise_not(raw, inv); src = inv; }
+      const T = tophatOctagon(cv, t, src, cfg.background.radius);
+      const sm = t(new cv.Mat()); cv.GaussianBlur(T, sm, new cv.Size(0, 0), 1, 1, cv.BORDER_REFLECT);
+      const mm = cv.minMaxLoc(sm);
+      if (mm.minVal === mm.maxVal) return { nu: null, F: null, tiles: 0 };
+      const bin = t(new cv.Mat()); cv.threshold(sm, bin, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);   // last allocation
+      const td = T.data, bd = bin.data;   // views read after the last allocation
+      const pts = [], hist = new Int32Array(256);
+      for (let ty = 0; ty < NU_GRID; ty++) {
+        const y0 = Math.floor(ty * H / NU_GRID), y1 = Math.floor((ty + 1) * H / NU_GRID);
+        for (let tx = 0; tx < NU_GRID; tx++) {
+          const x0 = Math.floor(tx * W / NU_GRID), x1 = Math.floor((tx + 1) * W / NU_GRID);
+          hist.fill(0); let n = 0;
+          for (let y = y0; y < y1; y++) for (let x = x0, p = y * W + x0; x < x1; x++, p++) if (bd[p]) { hist[td[p]]++; n++; }
+          if (n < NU_MIN_TILE_PX) continue;
+          const k = Math.floor(0.9 * (n - 1)); let cum = 0, v = 0;
+          for (; v < 256; v++) { cum += hist[v]; if (cum > k) break; }
+          pts.push([((tx + 0.5) / NU_GRID) * 2 - 1, ((ty + 0.5) / NU_GRID) * 2 - 1, v]);
+        }
+      }
+      if (pts.length < NU_MIN_TILES) return { nu: null, F: null, tiles: pts.length };
+      const r = quadraticSurfaceNU(pts);
+      return r ? { nu: r.nu, F: r.F, tiles: pts.length } : { nu: null, F: null, tiles: pts.length };
+    } finally { t.free(); }
+  }
+
   /**
    * Image-level QC on the unprocessed analysis channel `raw` (docs/08). `mask` (Uint8/Int32 array, non-zero = object)
    * enables foregroundFraction and CNR. `cfg` gives polarity (invert) and background radius.
@@ -576,8 +661,11 @@
       const ah = new Float64Array(511);
       for (let v = 0; v < 511; v++) if (rh[v]) ah[Math.abs(v - 255 - rMed)] += rh[v];
       const noiseSigma = 1.4826 * percentileFromHist(ah, N, 0.5);
-      // Background uniformity: CV of a heavily smoothed background estimate on a ≤128 px copy. The estimate is an
-      // opening in the "objects bright" polarity (removes objects smaller than the background radius), then Gaussian σ=8.
+      // D17/M9 object-contrast non-uniformity (computed first: its own allocations precede every view it reads).
+      const nu = objectContrastNU(cv, raw, cfg);
+      // backgroundCV — DIAGNOSTIC ONLY since D17 (no warning): CV of a heavily smoothed background estimate on a ≤128 px
+      // copy (opening in the objects-bright polarity, then Gaussian σ=8). Offset-dependent (known issue K2); kept because
+      // existing consumers read it. Do not interpret it as illumination non-uniformity; use nonUniformity.
       const f = Math.min(1, QC_BG_SIDE / Math.max(W, H));
       const sw = Math.max(1, Math.round(W * f)), sh = Math.max(1, Math.round(H * f));
       const small = t(new cv.Mat());
@@ -613,6 +701,9 @@
         tenengrad: ten / N,
         noiseSigma,
         backgroundCV,
+        nonUniformity: nu.nu,
+        nonUniformityF: nu.F,
+        nonUniformityTiles: nu.tiles,
         foregroundFraction,
         cnr,
         warnings: [],
@@ -629,7 +720,8 @@
     if (qc.pctZero > 0.5) w.push(`Possible clipping at zero: ${f(qc.pctZero)}% of pixels at 0 (> 0.5%); check offset/exposure.`);
     if (qc.dynamicRange < 0.2) w.push(`Low dynamic range: ${f(qc.dynamicRange * 100)}% of the 8-bit range used (p0.1–p99.9); image may be under-exposed.`);
     if (qc.noiseSigma > 8) w.push(`High noise estimate: σ ≈ ${f(qc.noiseSigma)} grey levels; consider denoising.`);
-    if (qc.backgroundCV !== null && qc.backgroundCV > 0.15) w.push(`Possibly uneven illumination: background CV ${f(qc.backgroundCV)} (> 0.15); consider background correction or adaptive thresholding.`);
+    if (qc.nonUniformity !== null && qc.nonUniformityF !== null && qc.nonUniformity > NU_WARN && qc.nonUniformityF > NU_F_WARN)
+      w.push(`Possible uneven illumination of the objects: fitted object-contrast surface varies by ${f(qc.nonUniformity)} (F ${f(qc.nonUniformityF)}); mean and integrated intensities depend on position. Segmentation may still be fine; flat-field correction is outside the app.`);
     if (qc.foregroundFraction !== null) {
       if (qc.foregroundFraction < 0.05) w.push(`Sparse foreground: ${f(qc.foregroundFraction * 100)}% of pixels (< 5%); Otsu may set the threshold too low — consider Triangle.`);
       else if (qc.foregroundFraction > 0.6) w.push(`Large foreground fraction: ${f(qc.foregroundFraction * 100)}% (> 60%); check polarity (invert) and threshold.`);

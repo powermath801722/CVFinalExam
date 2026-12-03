@@ -54,7 +54,7 @@ async function runFresh(body) {
   const script = `const load = require('./knowledge/_shared/load-opencv.cjs'); const P = require('./js/vision/pipeline.js');
     load().then(cv => { ${body} }).catch(e => { console.error(e); process.exit(3); });`;
   const r = spawnSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8', timeout: 300000 });
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, `subprocess status ${r.status} signal ${r.signal} error ${r.error && r.error.code} stderr ${r.stderr}`);
   return JSON.parse(r.stdout.trim().split('\n').pop());
 }
 
@@ -126,7 +126,7 @@ test('all 10 pipelines run and return a contract-shaped result (synthetic)', () 
     if (['global', 'otsu', 'triangle'].includes(p.threshold)) assert.equal(typeof res.threshold, 'number');
     else assert.equal(res.threshold, null);
     for (const k of ['meanIntensity', 'medianIntensity', 'rmsContrast', 'michelson', 'pctSaturated', 'pctZero', 'dynamicRange',
-      'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV', 'foregroundFraction', 'cnr', 'warnings']) assert.ok(k in res.qc, 'qc.' + k);
+      'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV', 'nonUniformity', 'nonUniformityF', 'nonUniformityTiles', 'foregroundFraction', 'cnr', 'warnings']) assert.ok(k in res.qc, 'qc.' + k);
     const o = res.objects[0];
     for (const k of ['id', 'area', 'perimeter', 'eqDiameter', 'circularity', 'aspectRatio', 'eccentricity', 'solidity', 'extent',
       'cx', 'cy', 'orientation', 'bbox', 'meanIntensity', 'integratedIntensity', 'touchesBorder', 'small']) assert.ok(k in o, 'object.' + k);
@@ -279,7 +279,7 @@ test('qualityMetrics matches analyze().qc on image-level fields; focus decreases
   const img = makeImage(200, 200, grid(3, 3, 64, 12), { noise: 4, seed: 5 });
   const q = P.qualityMetrics(cv, img, {});
   const a = P.analyze(cv, img, {}).qc;
-  for (const k of ['meanIntensity', 'medianIntensity', 'rmsContrast', 'michelson', 'pctSaturated', 'pctZero', 'dynamicRange', 'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV'])
+  for (const k of ['meanIntensity', 'medianIntensity', 'rmsContrast', 'michelson', 'pctSaturated', 'pctZero', 'dynamicRange', 'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV', 'nonUniformity', 'nonUniformityF', 'nonUniformityTiles'])
     assert.equal(q[k], a[k], k);
   assert.equal(q.foregroundFraction, null); assert.equal(q.cnr, null);
   assert.ok(a.foregroundFraction > 0 && a.cnr > 3);
@@ -508,7 +508,9 @@ test('touching_s1 (samples/synthetic, SYNTHETIC) with frozen otsu+dtws: count �
   assert.ok(e.objF1 >= 0.9, 'objF1 ' + e.objF1);                     // 1.0.0: 0.725
 });
 
-test('D13 octagon top-hat agrees with the exact ellipse top-hat (synthetic, uneven background)', () => {
+// Reference = I − open_ellipse(G_σ2(I)): the same D18 estimator with the exact ellipse SE, so only the D13 octagon
+// approximation is tested (1.1.0 also changed the estimator, D18; that change is tested by Lumen's thnoise probe).
+test('D13 octagon top-hat agrees with the exact ellipse top-hat on the same σ2 estimate (synthetic, uneven background)', () => {
   const W = 384, H = 320, discs = grid(6, 5, 64, 6, 32), rnd = mulberry32(17), data = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let v = 20 + 60 * x / W + 30 * y / H;   // sloped illumination
@@ -523,7 +525,10 @@ test('D13 octagon top-hat agrees with the exact ellipse top-hat (synthetic, unev
   try {
     const rgba = t(cv.matFromImageData(img)), g = t(new cv.Mat()), th = t(new cv.Mat());
     cv.cvtColor(rgba, g, cv.COLOR_RGBA2GRAY);
-    cv.morphologyEx(g, th, cv.MORPH_TOPHAT, t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(2 * R + 1, 2 * R + 1))));
+    const sm = t(new cv.Mat()), op = t(new cv.Mat());
+    cv.GaussianBlur(g, sm, new cv.Size(0, 0), 2, 2, cv.BORDER_REFLECT);
+    cv.morphologyEx(sm, op, cv.MORPH_OPEN, t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(2 * R + 1, 2 * R + 1))));
+    cv.subtract(g, op, th);
     exact = Uint8Array.from(th.data);
   } finally { t.free(); }
   const seg = { denoise: { method: 'none' }, threshold: { method: 'otsu' }, instance: { method: 'cc' } };
@@ -538,4 +543,52 @@ test('D13 octagon top-hat agrees with the exact ellipse top-hat (synthetic, unev
   assert.ok(mad < 2, 'mean abs difference ' + mad);
   assert.equal(oct.count, 30); assert.equal(ex.count, 30);
   oct.objects.forEach((o, i) => assert.ok(Math.abs(o.area - ex.objects[i].area) / ex.objects[i].area < 0.03, `object ${i + 1}: ${o.area} vs ${ex.objects[i].area}`));
+});
+
+/**
+ * D17 / M9 object-contrast non-uniformity. SYNTHETIC shading generated here in JS (not the docs/23 generator): 64 nuclei
+ * (r 8–12, brightness 0.75–1.0), additive offset, radial quadratic falloff of the OBJECT signal
+ * gain·(1 − f·ρ²), ρ = distance from centre / half-diagonal, noise SD ≈ 3. PRNG seeds 21–23 (tuning range; test seeds
+ * 11–13 are never used). The python-generator evaluation (135 tuning images) is reported in the hand-back.
+ */
+function shadedNuclei(f, seed, { offset = 10, gain = 170, n = 64 } = {}) {
+  const W = 512, rnd = mulberry32(seed), sig = new Float64Array(W * W), nuclei = [];
+  for (let k = 0; k < n; k++) {
+    const gx = k % 8, gy = (k / 8) | 0;
+    nuclei.push([32 + gx * 64 + (rnd() - 0.5) * 16, 32 + gy * 64 + (rnd() - 0.5) * 16, 8 + rnd() * 4, 0.75 + 0.25 * rnd()]);
+  }
+  for (const [cx, cy, r, b] of nuclei) for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++)
+    if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) sig[y * W + x] = b;
+  const d = new Uint8ClampedArray(W * W * 4), h = Math.hypot(W / 2, W / 2);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const p = y * W + x, rho2 = ((x - W / 2) ** 2 + (y - W / 2) ** 2) / (h * h);
+    const v = offset + gain * (1 - f * rho2) * sig[p] + 3 * (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3);
+    d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = v; d[4 * p + 3] = 255;
+  }
+  return { data: d, width: W, height: W };
+}
+const warnsNU = q => q.warnings.some(w => /uneven illumination/.test(w));
+
+test('D17 nonUniformity (M9): 0 false alarms at f = 0, detection at f = 0.6, offset/gain invariant (synthetic)', () => {
+  const rows = [];
+  for (const seed of [21, 22, 23]) for (const f of [0, 0.6]) {
+    const q = P.qualityMetrics(cv, shadedNuclei(f, seed), {});
+    rows.push({ seed, f, nu: q.nonUniformity, F: q.nonUniformityF, tiles: q.nonUniformityTiles, warn: warnsNU(q) });
+    assert.ok(q.nonUniformityTiles >= 16 && q.nonUniformity !== null, `seed ${seed} f ${f} assessable`);
+    assert.ok(!q.warnings.some(w => /background CV/.test(w)), 'backgroundCV no longer warns (D17)');
+  }
+  console.log('# M9 (synthetic JS shading): ' + rows.map(r => `s${r.seed} f${r.f}: NU ${r.nu.toFixed(2)} F ${r.F.toFixed(1)} tiles ${r.tiles}${r.warn ? ' WARN' : ''}`).join(' | '));
+  for (const r of rows.filter(r => r.f === 0)) assert.equal(r.warn, false, `false alarm seed ${r.seed}: NU ${r.nu} F ${r.F}`);
+  for (const r of rows.filter(r => r.f === 0.6)) { assert.equal(r.warn, true, `missed seed ${r.seed}: NU ${r.nu} F ${r.F}`); assert.ok(r.nu > 0.35 && r.F > 5); }
+  // offset and gain cancel (top-hat removes the offset; NU is a ratio)
+  const base = P.qualityMetrics(cv, shadedNuclei(0.6, 21), {}).nonUniformity;
+  const off = P.qualityMetrics(cv, shadedNuclei(0.6, 21, { offset: 40 }), {}).nonUniformity;
+  const gain = P.qualityMetrics(cv, shadedNuclei(0.6, 21, { gain: 120 }), {}).nonUniformity;
+  assert.ok(Math.abs(off - base) < 0.03 && Math.abs(gain - base) < 0.03, `NU ${base} / offset ${off} / gain ${gain}`);
+  // not assessable without objects
+  const empty = P.qualityMetrics(cv, makeImage(256, 256, [], { bg: 30, noise: 3 }), {});
+  assert.equal(empty.nonUniformity, null); assert.equal(empty.nonUniformityF, null);
+  // analyze() reports the same values
+  const img = shadedNuclei(0.6, 22), a = P.analyze(cv, img, {}).qc, q = P.qualityMetrics(cv, img, {});
+  assert.equal(a.nonUniformity, q.nonUniformity); assert.equal(a.nonUniformityF, q.nonUniformityF);
 });
