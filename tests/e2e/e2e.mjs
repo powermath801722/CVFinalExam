@@ -178,6 +178,51 @@ await scenario('validation on a synthetic sample with its labels: Dice reported'
   console.log(`      Dice ${m[1]} on SYNTHETIC baseline_s1.png`);
 });
 
+await scenario('B1 polarity: validate baseline, touching and sparse (bright on dark) gives F1 well above 0; only brightfield-like gets the Invert hint', async () => {
+  const f1s = {};
+  for (const n of ['baseline_s1.png', 'touching_s1.png', 'sparse_s1.png']) {
+    const img = await imageByName(n);
+    const pol = await dbCall(async id => { const db = await import('/js/db.js'); return (await db.getImage(id)).metadata.polarity; }, img.id);
+    await route(`#/validate/${img.id}`); await waitReady();
+    // Use the same path a user takes: run the default analysis from Validate (it must not invert bright-on-dark images).
+    await page.getByRole('button', { name: 'Run default analysis now' }).click();
+    await page.locator('table:has(caption:has-text("Metrics:"))').waitFor({ timeout: 60000 });
+    const t = await page.locator('table:has(caption:has-text("Metrics:"))').innerText();
+    const m = /Object F1 \(IoU > 0\.5\)\s+(\d\.\d{3})/.exec(t);
+    assert(m, `${n}: object F1 shown`);
+    f1s[n] = Number(m[1]);
+    const ref = await dbCall(async id => { const db = await import('/js/db.js'); return (await db.listAnnotations(id)).length; }, img.id);
+    if (ref) assert(f1s[n] > 0.3, `${n} (polarity "${pol}"): object F1 ${m[1]} must be well above 0`);
+  }
+  console.log(`      object F1 (SYNTHETIC): ${JSON.stringify(f1s)}`);
+  // Analyze hint: only the dark-on-bright image shows it; Compare only claims Invert for that image.
+  const hint = async n => { const img = await imageByName(n); await route(`#/analyze/${img.id}`); return (await page.locator('#app-notices').innerText()).includes('Turn on Invert'); };
+  for (const n of ['baseline_s1.png', 'touching_s1.png', 'sparse_s1.png', 'dense_s1.png']) assert(!(await hint(n)), `${n}: no false Invert hint`);
+  assert(await hint('brightfield-like_s1.png'), 'brightfield-like_s1.png (dark on bright) shows the Invert hint');
+  const cmp = async n => { const img = await imageByName(n); await route(`#/compare/${img.id}`); return (await page.locator('#view').innerText()); };
+  await page.getByRole('button', { name: 'Run all 10 pipelines' }).count();
+  assert(!(await cmp('baseline_s1.png')).includes('Invert was applied'), 'Compare does not claim Invert for baseline');
+});
+
+await scenario('B2 compare: no star and no ranking when every pipeline scores 0 against the reference', async () => {
+  const img = await imageByName('baseline_s1.png');
+  const badId = await dbCall(async id => {
+    const db = await import('/js/db.js'); const blob = await (await fetch('/samples/synthetic/sparse_s1_labels.png')).blob();
+    const imgRec = await db.getImage(id);
+    const a = await db.saveAnnotation({ imageId: id, projectId: imgRec.projectId, labelsBlob: blob, width: 512, height: 512, source: 'imported', annotator: 'e2e', note: 'deliberately wrong reference (another image)' });
+    return a.id;
+  }, img.id);
+  await route(`#/compare/${img.id}`); await waitReady();
+  await page.getByRole('button', { name: 'Run all 10 pipelines' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Pipeline results"] > li').length >= 10, null, { timeout: 170000 });
+  assert((await page.locator('#view').innerText()).includes('Highest F1 on this image'), 'with the correct reference a best pipeline is starred');
+  await page.locator('#cmp-ref').selectOption(badId);
+  await page.getByText('No pipeline matched the reference').waitFor({ timeout: 10000 });
+  const text = await page.locator('#view').innerText();
+  assert(!text.includes('Highest F1 on this image'), 'no "Highest F1" star when the top F1 is 0');
+  assert(!text.includes('Ranked by object F1'), 'no ranking claim for an all-zero tie');
+});
+
 await scenario('statistics refuse inference with 1 replicate per group, then run with 2 (replicate-aware)', async () => {
   const ids = { 'baseline_s1.png': (await imageByName('baseline_s1.png')).id, 'dense_s1.png': (await imageByName('dense_s1.png')).id };
   await dbCall(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.c1, { group: 'Control', bioReplicate: 'C1' }); await db.updateImageMetadata(a.t1, { group: 'Treated', bioReplicate: 'T1' }); }, { c1: ids['baseline_s1.png'], t1: ids['dense_s1.png'] });

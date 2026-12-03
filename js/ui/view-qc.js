@@ -9,6 +9,7 @@ import { dataTable } from './tables.js';
 import { qcWarnings } from './qc-panel.js';
 import { presetConfig, DEFAULT_PRESET, P } from './presets.js';
 import { mountPicker } from './picker.js';
+import { needsInvert } from './polarity.js';
 
 export async function mount(ctx, route, root) {
   if (!route.id) return mountPicker(ctx, 'qc', root, false);
@@ -36,7 +37,7 @@ export async function mount(ctx, route, root) {
       i++; msg.textContent = `Measuring ${i} of ${images.length}…`;
       try {
         const cfg = presetConfig(DEFAULT_PRESET, { umPerPixel: img.metadata.umPerPixel || null });
-        if (/dark/i.test(String(img.metadata.polarity || ''))) cfg.invert = true;
+        if (needsInvert(img.metadata)) cfg.invert = true;
         ctx.vc.timeoutMs = 60000;
         const qc = await ctx.vc.qc(img.blob, P().normalizeConfig(cfg));
         const v = { qc, source: 'measured now', fresh: true };

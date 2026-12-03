@@ -13,6 +13,7 @@ import { presetConfig, describeConfig, DEFAULT_PRESET, P } from './presets.js';
 import { composeThumb } from './overlay.js';
 import { blobToCanvas } from './images.js';
 import { mountPicker } from './picker.js';
+import { needsInvert } from './polarity.js';
 
 const METRICS = [
   ['dice', 'Dice (pixel overlap)', 3], ['iou', 'IoU (pixel overlap)', 3], ['objF1', 'Object F1 (IoU > 0.5)', 3], ['objPrecision', 'Object precision', 3], ['objRecall', 'Object recall', 3],
@@ -99,7 +100,7 @@ export async function mount(ctx, route, root) {
 
   async function runNow() {
     const cfg = presetConfig(DEFAULT_PRESET, { umPerPixel: image.metadata.umPerPixel || null });
-    if (/dark/i.test(String(image.metadata.polarity || ''))) cfg.invert = true;
+    if (needsInvert(image.metadata)) cfg.invert = true;
     ctx.acknowledge();
     const r = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow() });
     if (!r.result) { if (r.cancelled) { st.endJobSilently(); msg.textContent = 'Cancelled.'; } return; }

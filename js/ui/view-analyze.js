@@ -14,6 +14,7 @@ import { blobToCanvas } from './images.js';
 import { presetConfig, presetById, presetList, matchPreset, describeConfig, clone, DEFAULT_PRESET, P } from './presets.js';
 import { runAnalysis, saveResult, loadAnalysisLabels, reproduce } from './jobs.js';
 import { mountPicker } from './picker.js';
+import { needsInvert } from './polarity.js';
 
 const totalMs = t => (t && Number.isFinite(t.total) ? t.total : Object.values(t || {}).reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0));
 
@@ -57,8 +58,7 @@ export async function mount(ctx, route, root) {
   // ---- banners (view scoped)
   const st = ctx.status;
   if (!um) st.setBanner('view:uncal', { tone: 'info', title: 'Not calibrated', text: 'Not calibrated: lengths are in px and areas in px². Add the pixel size in the image metadata to report µm.', actions: [{ label: 'Edit metadata', onClick: () => ctx.navigate(`#/project/${image.projectId}#meta:${image.id}:umPerPixel`) }] });
-  const polarity = String(image.metadata.polarity || '').toLowerCase();
-  const darkOnBright = /dark/.test(polarity);
+  const darkOnBright = needsInvert(image.metadata);
   function updatePolarityHint() {
     const cfg = params.getConfig();
     st.setBanner('view:polarity', darkOnBright && !cfg.invert ? { tone: 'info', title: 'Polarity', text: 'This image has dark objects on a bright background. Turn on Advanced › Invert.', actions: [{ label: 'Turn on Invert', onClick: () => { const c = params.getConfig(); c.invert = true; params.setConfig(c); updatePolarityHint(); if (result) { stale = true; renderResultHeader(); } } }] } : null);

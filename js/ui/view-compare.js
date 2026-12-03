@@ -10,6 +10,7 @@ import { dataTable } from './tables.js';
 import { openDialog } from './dialogs.js';
 import { loadReference, evaluateResult, refLabel } from './evaluate.js';
 import { mountPicker } from './picker.js';
+import { needsInvert } from './polarity.js';
 
 export async function mount(ctx, route, root) {
   if (!route.id) return mountPicker(ctx, 'compare', root, false);
@@ -17,7 +18,7 @@ export async function mount(ctx, route, root) {
   if (!image) return mountPicker(ctx, 'compare', root, true);
   ctx.setCurrentImage(image);
   const name = cleanText(image.name, 60), um = image.metadata.umPerPixel || null, st = ctx.status;
-  const darkOnBright = /dark/i.test(String(image.metadata.polarity || ''));
+  const darkOnBright = needsInvert(image.metadata);
   const anns = await db.listAnnotations(image.id).catch(() => []);
   let refAnn = anns.find(a => a.source === 'synthetic-ground-truth') || anns[anns.length - 1] || null;
   let refData = null, baseCanvas = null, running = false, cancelled = false;
@@ -71,7 +72,8 @@ export async function mount(ctx, route, root) {
     }
     const hasRef = !!refData;
     let bestId = null;
-    if (hasRef) { let best = -1; for (const [id, e] of done) if (e.metrics && e.metrics.objF1 > best) { best = e.metrics.objF1; bestId = id; } }
+    let noMatch = false;
+    if (hasRef) { let best = 0; for (const [id, e] of done) if (e.metrics && e.metrics.objF1 > best) { best = e.metrics.objF1; bestId = id; } noMatch = bestId === null && done.some(([, e]) => e.metrics); }
     const cards = h('ul', { class: 'viewer-grid', 'aria-label': 'Pipeline results' }, presets.filter(p => entries.get(p.id) && entries.get(p.id).state === 'done').map(p => {
       const e = entries.get(p.id), m = e.metrics;
       const canvasEl = e.thumb; canvasEl.setAttribute('role', 'img'); canvasEl.setAttribute('aria-label', `${p.short}: ${e.result.count} objects`); canvasEl.classList.add('compare-thumb');
@@ -93,7 +95,7 @@ export async function mount(ctx, route, root) {
     const colTitle = hasRef ? null : 'Needs a reference mask';
     const mf = d => (v => (v === null || v === undefined ? '—' : fmt.fixed(v, d)));
     const table = dataTable({
-      caption: 'Pipeline comparison (one image)', label: 'Pipeline comparison', sortKey: hasRef ? 'objF1' : 'count', dir: hasRef ? -1 : 1,
+      caption: 'Pipeline comparison (one image)', label: 'Pipeline comparison', sortKey: hasRef && !noMatch ? 'objF1' : 'count', dir: hasRef && !noMatch ? -1 : 1,
       columns: [
         { key: 'name', label: 'Pipeline' }, { key: 'count', label: 'Objects', num: true, fmt: v => fmt.int(v) },
         { key: 'countError', label: hasRef ? 'Count error' : 'Count error (needs a reference mask)', num: true, title: colTitle, fmt: v => (v === null ? '—' : (v > 0 ? '+' : '') + v) },
@@ -103,7 +105,7 @@ export async function mount(ctx, route, root) {
       ], rows,
     });
     resultsHost.replaceChildren(
-      hasRef ? h('p', { class: 'text-small', text: 'Ranked by object F1 on this one image. One image is not a validation — see Validate and docs/23.' })
+      hasRef ? (noMatch ? h('p', { class: 'callout callout--warning', role: 'status', text: 'No pipeline matched the reference (object F1 is 0 for every pipeline). Check that the reference belongs to this image and that polarity is set correctly in the image metadata.' }) : h('p', { class: 'text-small', text: 'Ranked by object F1 on this one image. One image is not a validation — see Validate and docs/23.' }))
         : h('div', { class: 'callout callout--info' }, h('span', { class: 'callout__icon', 'aria-hidden': 'true' }), h('div', { class: 'callout__body' }, h('p', { text: 'No reference mask for this image. Counts can be compared, but accuracy cannot. Import or draw a reference in Validate.' }), linkButton('Go to Validate', `#/validate/${encodeURIComponent(image.id)}`, 'btn btn--sm'))),
       h('p', { class: 'text-small text-secondary', text: `Counts are algorithm counts. Units: ${unitNote(image)}.${darkOnBright ? ' Polarity is dark-on-bright, so Invert was applied to all ten pipelines.' : ''}${isSynthetic(image) ? ' Reference and image are SYNTHETIC; results do not show real-data accuracy.' : ''}` }),
       cards, table.el);

@@ -1095,4 +1095,4 @@ a.card .text-secondary { color: var(--text-secondary); }
 /* (3) WCAG 2.5.8 target size >= 24 x 24 CSS px. */
 .breadcrumb__list a { display: inline-flex; align-items: center; min-height: 24px; }
 .table th[aria-sort] button { min-height: 24px; min-width: 24px; }
-input[type="checkbox"]:not(.switch), input[type="radio"] { width: 24px; height: 24px; }
+input[type="checkbox"]:not(.switch), input[type="radio"] { width: 24px; height: 24px; flex: none; }

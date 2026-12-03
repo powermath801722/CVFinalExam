@@ -9,6 +9,7 @@ import { histogram } from './charts.js';
 import { presetConfig, describeConfig, DEFAULT_PRESET, P } from './presets.js';
 import { runAnalysis } from './jobs.js';
 import { mountPicker } from './picker.js';
+import { needsInvert } from './polarity.js';
 
 const FEATURES = (um) => [
   ['area', um ? 'areaUm2' : 'area', 'Area', um ? 'µm²' : 'px²'], ['perimeter', um ? 'perimeterUm' : 'perimeter', 'Perimeter', um ? 'µm' : 'px'],
@@ -54,7 +55,7 @@ export async function mount(ctx, route, root) {
 
   async function runNow() {
     const cfg = presetConfig(DEFAULT_PRESET, { umPerPixel: image.metadata.umPerPixel || null });
-    if (/dark/i.test(String(image.metadata.polarity || ''))) cfg.invert = true;
+    if (needsInvert(image.metadata)) cfg.invert = true;
     ctx.acknowledge();
     const out = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow() });
     if (out.result) {
