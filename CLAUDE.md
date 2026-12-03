@@ -48,3 +48,8 @@ All data stays in the browser. No analytics or third-party requests. Export pack
 
 ## Git
 Work on the session's feature branch; the final submission must be merged to `main`. Commit per step with clear messages.
+
+## User instructions on deployment (standing)
+* Push every commit to both the session branch and `main`.
+* **Do not deploy to Netlify until everything is complete.** Then first ask the user whether anything needs to be addressed and offer an
+  instruction-by-instruction compliance checklist before they import the repo into Netlify.
