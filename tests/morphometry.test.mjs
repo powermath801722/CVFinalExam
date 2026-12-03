@@ -52,7 +52,7 @@ const close = (actual, expected, tol, msg) => assert.ok(Math.abs(actual - expect
 const WHITE = () => new cv.Scalar(255);
 
 // ------------------------------------------------------------------ area, perimeter, circularity: discs
-test('disc perimeter: 8-connected centre-contour bias +4.95% for r ≥ 5 (synthetic)', () => {
+test('disc perimeter: 8-connected centre-contour bias +4.95% measured at r = 5, 10, 20, 50 (synthetic)', () => {
   for (const r of [5, 10, 20, 50]) {
     const S = 2 * r + 21, o = one(fromCv(S, S, m => cv.circle(m, new cv.Point(S >> 1, S >> 1), r, WHITE(), -1)));
     close(o.perimeter / (2 * Math.PI * r) - 1, 0.0495, 0.001, `perimeter bias r=${r}`);

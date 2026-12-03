@@ -56,10 +56,15 @@ measured from +x toward +y with y pointing down (image coordinates).
   minArea 244 → 1 object and 243 mask pixels left unlabelled. removeBorder runs once, per instance.
 * **Perimeter on a grid** [R: general digital-geometry result; magnitudes below are measured, synthetic]**:** polygon perimeter of a digitised disc overestimates (staircase) or underestimates
   (chain approximation) the true perimeter; with `CHAIN_APPROX_NONE` a digital circle's 8-connected boundary length
-  is biased. Circularity of small objects (< ~50 px²) is therefore unreliable; the app flags objects below a
-  minimum area. Tests in `tests/morphometry` measure the bias on rendered discs of known radius.
+  is biased. Circularity is therefore size-dependent and should be **compared only between objects of similar size**:
+  it is grid-dominated below about 200 px², where values above 1 were measured, and it stays biased above that
+  (≈ 0.91 for large discs, 0.80–0.97 for squares). The `small` flag (< 30 analysis px, `SMALL_AREA_PX`) marks only the
+  objects too small for any shape descriptor. It does **not** mark the larger range where circularity can still
+  exceed 1. Tests in `tests/morphometry.test.mjs` measure the bias on rendered discs of known radius.
 * **Area of a digitised disc** converges to πr² quickly (error < 1% for r ≥ 10 px in our tests; r = 8 gives −2.0 %,
-  so a ±2 % tolerance only holds for r ≥ 10). Measured perimeter bias on discs: +4.95 % for r ≥ 5 (`CHAIN_APPROX_NONE`).
+  so a ±2 % tolerance only holds for r ≥ 10). Measured perimeter bias on integer-centred discs
+  (`CHAIN_APPROX_NONE`): +4.95 % at r = 5, 10, 20 and 50 (the radii tested), +4.0 % at r = 8, +2.5 % at r = 3. Half-pixel-centred
+  discs give −0.3 % to +4.3 % (r = 5–40). The bias depends on radius and grid position, so +4.95 % is not a constant.
 * **Border objects** are truncated — their size is biased low.
 
 ## Spatial features
