@@ -14,6 +14,8 @@ function niceTicks(lo, hi, n = 5) {
   const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
   const start = Math.floor(lo / step) * step, ticks = [];
   for (let v = start; v <= hi + step * 0.5; v += step) ticks.push(Number(v.toPrecision(12)));
+  // the axis must extend to a labelled "nice" value at or above the data maximum (bars never overrun the top tick)
+  while (ticks[ticks.length - 1] < hi - 1e-9) ticks.push(Number((ticks[ticks.length - 1] + step).toPrecision(12)));
   return ticks;
 }
 const tickFmt = v => (Math.abs(v) >= 1000 ? fmt.int(v) : Number(v.toPrecision(4)).toString());
@@ -64,7 +66,7 @@ export function histogram(values, { title, feature, unit, subtitle, nReplicates 
   g.append(svg('text', { class: 'chart__axis-label', x: (M.l + W - M.r) / 2, y: H - 10, 'text-anchor': 'middle' }, xAxisLabel));
   g.append(svg('text', { class: 'chart__axis-label', transform: `translate(16 ${(M.t + ys(0)) / 2}) rotate(-90)`, 'text-anchor': 'middle' }, 'Objects (count)'));
   root.append(g);
-  fig.append(root);
+  fig.append(h('div', { class: 'chart__scroll' }, root));
   fig.append(h('p', { class: 'chart__caption', text: `n = ${fmt.int(v.length)} objects${nReplicates ? ` pooled from ${nReplicates} replicate${nReplicates === 1 ? '' : 's'}` : ''}; bin width ${tickFmt(width)} ${unit} (Freedman–Diaconis). The y axis starts at 0. A histogram of pooled objects does not show replicate structure.` }));
   fig.append(dataTable(`Histogram bins of ${feature}`, [{ label: `Bin start (${unit})`, num: true }, { label: `Bin end (${unit})`, num: true }, { label: 'Objects (count)', num: true }],
     counts.map((c, i) => [tickFmt(edges[i]), tickFmt(edges[i + 1]), String(c)])));
@@ -146,12 +148,12 @@ export function superPlot({ groups, feature, unit, summary = 'median', title }) 
     repIdx += reps.length;
     g.append(svg('text', { x: cx, y: H - M.b + 20, 'text-anchor': 'middle' }, grp.name),
       svg('text', { class: 'chart__annotation', x: cx, y: H - M.b + 36, 'text-anchor': 'middle' }, `n = ${vals.length} replicate${vals.length === 1 ? '' : 's'}`));
-    rows.push([`${grp.name} (group)`, 'mean of replicates', '', Number.isFinite(m) ? fmt.f(m, 3) : '—']);
-    rows.push([`${grp.name} (95% CI)`, ci ? 'of the mean' : 'needs ≥ 2 replicates', '', ci ? `${fmt.f(ci[0], 3)} to ${fmt.f(ci[1], 3)}` : '—']);
+    rows.push([`${grp.name} (group)`, `mean of replicate ${summary}s`, '', Number.isFinite(m) ? fmt.f(m, 3) : '—']);
+    rows.push([`${grp.name} (95% CI)`, ci ? `of the mean of replicate ${summary}s` : 'needs ≥ 2 replicates', '', ci ? `${fmt.f(ci[0], 3)} to ${fmt.f(ci[1], 3)}` : '—']);
   });
   g.append(svg('text', { class: 'chart__axis-label', transform: `translate(16 ${(M.t + H - M.b) / 2}) rotate(-90)`, 'text-anchor': 'middle' }, `${feature} (${unit})`));
   root.append(g);
-  fig.append(root);
+  fig.append(h('div', { class: 'chart__scroll' }, root));
   const legend = h('ul', { class: 'legend', 'aria-label': 'Replicates' });
   for (const { st, label } of legendMap.values()) {
     const sw = { circle: '', square: 'legend__swatch--square', diamond: 'legend__swatch--diamond', triangle: 'legend__swatch--triangle' }[st.shape] ?? 'legend__swatch--square';

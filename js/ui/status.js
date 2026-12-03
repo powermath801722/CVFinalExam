@@ -7,6 +7,19 @@ export const STAGE_LABELS = {
   clahe: 'Enhancing contrast', threshold: 'Thresholding', morphology: 'Cleaning mask', instance: 'Separating objects',
   measure: 'Measuring objects', qc: 'Checking image quality', preview: 'Preparing preview', done: 'Finishing', queued: 'Queued',
 };
+/** Notices rendered inside a view, directly below its page header (not in the global banner region). */
+export function noticeHost() {
+  const el = h('div', { class: 'stack stack--sm', role: 'group', 'aria-label': 'Notices' }), map = new Map();
+  const render = () => {
+    el.hidden = map.size === 0; clear(el);
+    for (const [id, b] of map) el.append(h('div', { class: `callout callout--${b.tone || 'info'}`, 'data-banner': id },
+      h('span', { class: 'callout__icon', 'aria-hidden': 'true' }),
+      h('div', { class: 'callout__body' }, h('div', { class: 'callout__title', text: b.title }), h('p', { text: b.text }),
+        b.actions && b.actions.length ? h('div', { class: 'cluster' }, b.actions.map(a => h('button', { type: 'button', class: 'btn btn--sm', text: a.label, on: { click: a.onClick } }))) : null)));
+  };
+  render();
+  return { el, set(id, spec) { if (spec) map.set(id, spec); else map.delete(id); render(); } };
+}
 export const stageLabel = k => STAGE_LABELS[k] || (k ? String(k).charAt(0).toUpperCase() + String(k).slice(1) : 'Working');
 
 /** Stages enabled by a config, in pipeline order (for "stage k of n"). */
@@ -115,19 +128,19 @@ export class StatusController {
   clearError() { if (this.error) { this.error = null; this.copiedNote = ''; this.render(); } }
 
   _template(code, v = {}, ctx = {}) {
-    const msg = String(v.message ?? '');
+    const raw = String(v.message ?? ''), msg = raw.replace(/[.\s]+$/, '');   // msg: no trailing period (templates add their own)
     const T = {
-      'init-failed': [`The image engine could not start: ${msg}. Browsing and the archive still work.`, ['restart', 'troubleshoot']],
+      'init-failed': [`The image engine could not start: ${msg}. Browsing and the archive still work.`, ['restart', 'copy', 'troubleshoot']],
       timeout: [`The analysis stopped responding after ${v.timeoutS ?? 60} s and was stopped. Your stored data is unchanged.`, ['retry1024', 'retry', 'copy']],
       oom: [`The image engine ran out of memory while ${v.stage ? stageLabel(v.stage).toLowerCase() : 'working'}${v.width ? ` (${v.width} × ${v.height} px)` : ''}. Your stored data is unchanged.`, ['retry1024', 'restart', 'copy']],
-      decode: [`“${cleanText(v.name, 60)}” could not be read as an image. Supported: 8-bit PNG and JPEG.`, ['dismiss']],
+      decode: [`“${cleanText(v.name, 60)}” could not be read as an image. The file may be damaged or not a real PNG/JPEG. Check that it opens in another program, or export it again as an 8-bit PNG, then import it again.`, ['troubleshoot', 'dismiss']],
       unsupported: [`“${cleanText(v.name, 60)}” was not imported: ${v.what || 'this format is'} not supported in this version. Convert it to an 8-bit PNG and import it again.`, ['learn-limits']],
       quota: ['Could not save: browser storage is full. Export projects and delete old analyses, then save again. The result is still on screen.', ['export', 'storage']],
       db: [`Could not ${v.verb || 'save'} in the browser archive: ${msg}. Nothing was changed.`, ['retry', 'troubleshoot']],
-      'import-integrity': [`Import stopped: ${msg}`, ['dismiss']],
+      'import-integrity': [`Import stopped: ${raw}`, ['dismiss']],
       worker: [`The image engine stopped unexpectedly${v.stage ? ` during ${stageLabel(v.stage).toLowerCase()}` : ''}${msg ? ` (${msg})` : ''}. Your stored data is unchanged.`, ['restart', 'copy']],
-      integrity: [`${msg} Run Verify archive to see which records are affected.`, ['verify', 'copy']],
-      named: [msg, ['copy', 'dismiss']],
+      integrity: [`${raw} Run Verify archive to see which records are affected.`, ['verify', 'copy']],
+      named: [raw, ['copy', 'dismiss']],
     };
     const [message, actions] = T[code] || T.named;
     return { code, message, stage: v.stage ?? null, actions, ctx, vars: v, time: new Date().toISOString() };
@@ -185,7 +198,9 @@ export class StatusController {
     }
     if (this.job) {
       const j = this.job, n = j.stageList.length;
-      const idx = j.stage === 'done' ? n : Math.max(0, j.stageList.indexOf(j.stage)) + 1;
+      const at = j.stageList.indexOf(j.stage);
+      if (at >= 0) j.k = at + 1;   // a stage that is switched off (e.g. clahe) keeps the previous k instead of resetting to 1
+      const idx = j.stage === 'done' ? n : (j.k || 1);
       const pctTxt = Number.isFinite(j.pct) ? `${Math.round(j.pct)}%` : '';
       const st = stageLabel(j.stage);
       const prog = { pct: Number.isFinite(j.pct) ? Math.round(j.pct) : null, text: `${st}, stage ${Math.min(idx, n)} of ${n}${pctTxt ? `, ${Math.round(j.pct)} percent` : ''}` };
@@ -229,6 +244,7 @@ export class StatusController {
     pill.replaceChildren(...parts);
     pill.setAttribute('aria-expanded', String(this.open));
     this._renderPopover(d);
+    this._syncErrorBanner();
     // announcements (§2.4)
     const stageChanged = d.key === 'processing' && d.stageKey !== this.lastStage;
     this.lastStage = d.key === 'processing' ? d.stageKey : null;
@@ -318,6 +334,18 @@ export class StatusController {
     };
   }
 
+  /** Engine errors also get a persistent banner (not only the pill popover); it carries the same next actions. */
+  _syncErrorBanner() {
+    const e = this.error, engine = e && ['init-failed', 'worker', 'oom', 'timeout'].includes(e.code);
+    const had = this.banners.has('engine-error');
+    if (!engine) { if (had) this.setBanner('engine-error', null); return; }
+    const actions = e.actions.map(id => this._actionButton(id)).filter(Boolean).map(btn => ({ label: btn.textContent, onClick: () => btn.click() }));
+    const text = e.message + (this.copiedNote ? ` ${this.copiedNote}` : '');
+    const prev = this.banners.get('engine-error');
+    if (prev && prev.text === text && prev.title === 'Image engine problem') return;
+    this.setBanner('engine-error', { tone: 'danger', title: 'Image engine problem', text, actions });
+  }
+
   _renderPopover(d) {
     const pop = this.els.popover;
     if (pop.hidden) return;
@@ -350,7 +378,7 @@ export class StatusController {
     clear(root);
     for (const [id, b] of this.banners) {
       const acts = (b.actions || []).map(a => h('button', { type: 'button', class: 'btn btn--sm', text: a.label, on: { click: a.onClick } }));
-      if (b.dismissible) acts.push(h('button', { type: 'button', class: 'btn btn--sm btn--ghost', text: 'Dismiss', 'aria-label': `Dismiss: ${b.title}`, on: { click: () => { this.banners.delete(id); if (b.onDismiss) b.onDismiss(); this._renderBanners(); } } }));
+      if (b.dismissible) acts.push(h('button', { type: 'button', class: 'btn btn--sm btn--ghost', text: 'Dismiss', 'aria-label': `Dismiss: ${b.title}`, on: { click: () => { const keys = [...this.banners.keys()], at = keys.indexOf(id); this.banners.delete(id); if (b.onDismiss) b.onDismiss(); this._renderBanners(); const next = this.els.notices.children[Math.min(at, this.els.notices.children.length - 1)]; const target = next && next.querySelector('button, a'); (target || document.querySelector('#view h1') || document.getElementById('main')).focus(); } } }));
       root.append(h('div', { class: `callout callout--${b.tone || 'info'}`, 'data-banner': id },
         h('span', { class: 'callout__icon', 'aria-hidden': 'true' }),
         h('div', { class: 'callout__body' },

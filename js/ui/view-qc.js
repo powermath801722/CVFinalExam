@@ -60,19 +60,19 @@ export async function mount(ctx, route, root) {
     const canRule = laps.length >= 5;
     const rows = images.map(i => {
       const v = qcOf.get(i.id), q = v && v.qc;
-      return { id: i.id, name: i.name, img: i, lap: q ? q.laplacianVar : null, rank: q ? rank.get(i.id) : null, noise: q ? q.noiseSigma : null, sat: q ? q.pctSaturated : null, zero: q ? q.pctZero : null, dr: q ? q.dynamicRange : null, bg: q ? q.backgroundCV : null,
+      return { id: i.id, name: i.name, img: i, lap: q ? q.laplacianVar : null, rank: q ? rank.get(i.id) : null, noise: q ? q.noiseSigma : null, sat: q ? q.pctSaturated : null, zero: q ? q.pctZero : null, dr: q ? q.dynamicRange : null, nu: q ? (q.nonUniformity ?? null) : null,
         issues: q ? (q.warnings || []).length : null, outlier: q && canRule && Number.isFinite(q.laplacianVar) ? q.laplacianVar < med - 3 * m : null, src: v ? v.source : null };
     });
     const table = dataTable({
       caption: `Quality metrics (${have.length} of ${images.length} images measured)`, label: 'Quality metrics', sortKey: 'name',
       columns: [
         { key: 'name', label: 'Image', fmt: (v, r) => h('span', null, userText(v, 40), isSynthetic(r.img) ? [' ', syntheticBadge()] : null) },
-        { key: 'lap', label: 'Laplacian variance (relative)', num: true, fmt: v => fmt.f(v, 1), title: 'Focus measure; higher is sharper. Compare only within this project.' },
+        { key: 'lap', label: 'Laplacian variance (relative)', num: true, fmt: v => fmt.f(v, 1), title: 'Focus measure (Laplacian variance). Higher usually means sharper, but it depends on image content. Compare only within this project.' },
         { key: 'rank', label: `Focus rank (1 = sharpest of ${have.length})`, num: true, fmt: v => (v === null ? '—' : String(v)) },
-        { key: 'outlier', label: 'Focus vs project', fmt: v => (v === null ? (canRule ? '—' : 'needs ≥ 5 images') : v ? 'Possible issue: low outlier (median − 3·MAD)' : 'Within project range'), sort: r => (r.outlier === null ? null : r.outlier ? 1 : 0) },
+        { key: 'outlier', label: 'Focus vs project', fmt: v => (v === null ? (canRule ? '—' : 'needs ≥ 5 images') : v ? 'Possible issue: unusually low focus for this project (more than 3 MAD below the median)' : 'Within project range'), sort: r => (r.outlier === null ? null : r.outlier ? 1 : 0) },
         { key: 'noise', label: 'Noise σ (grey levels)', num: true, fmt: v => fmt.f(v, 2) },
         { key: 'sat', label: 'Saturated (% pixels at 255)', num: true, fmt: v => fmt.f(v, 2) }, { key: 'zero', label: 'At zero (% pixels at 0)', num: true, fmt: v => fmt.f(v, 2) },
-        { key: 'dr', label: 'Dynamic range used (fraction)', num: true, fmt: v => fmt.fixed(v, 3) }, { key: 'bg', label: 'Background CV', num: true, fmt: v => fmt.fixed(v, 3) },
+        { key: 'dr', label: 'Dynamic range used (fraction)', num: true, fmt: v => fmt.fixed(v, 3) }, { key: 'nu', label: 'Object-contrast non-uniformity (0–1)', num: true, fmt: v => (v === null ? '— (not enough objects)' : fmt.fixed(v, 3)), title: 'Null means there were not enough objects to estimate it.' },
         { key: 'issues', label: 'Possible issues (count)', num: true, fmt: v => (v === null ? '—' : String(v)) },
       ], rows,
     });

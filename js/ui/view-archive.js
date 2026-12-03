@@ -1,25 +1,27 @@
 // js/ui/view-archive.js — #/archive storage, export/import (.msrl.json), integrity verification, audit trail, reset.
 // IndexedDB is evictable: export is the only durable copy. Reset needs a typed RESET confirmation.
 import * as db from '../db.js';
-import { h, fmt, userText, cleanText, short8, uid } from './dom.js';
+import { h, fmt, userText, cleanText, short8, uid, mount as mountNodes, plural } from './dom.js';
 import { pageHeader, emptyState, actionButton, linkButton, loadingBlock, errorBlock } from './common.js';
 import { dataTable } from './tables.js';
 import { openDialog } from './dialogs.js';
-import { importFromFile } from './actions.js';
+import { importFromFile, exportToFile } from './actions.js';
+import { reproduce } from './jobs.js';
 import { exportDialog } from './view-projects.js';
 
 export async function mount(ctx, route, root) {
   const st = ctx.status, disposers = [];
   const ph = pageHeader('Archive', { subtitle: 'Back up, restore and verify what is stored in this browser. Nothing is uploaded.' });
-  const storageHost = h('section', { class: 'card stack', 'aria-labelledby': 'ar-storage-h' });
-  const exportHost = h('section', { class: 'card stack', 'aria-labelledby': 'ar-export-h' });
-  const verifyHost = h('section', { class: 'card stack', 'aria-labelledby': 'ar-verify-h' });
-  const histHost = h('section', { class: 'card stack', 'aria-labelledby': 'ar-hist-h' });
-  const resetHost = h('section', { class: 'card stack', 'aria-labelledby': 'ar-reset-h' });
+  const histHost = h('section', { class: 'card stack', id: 'history', 'aria-labelledby': 'ar-hist-h' });
+  const storageHost = h('section', { class: 'card stack', id: 'storage', 'aria-labelledby': 'ar-storage-h' });
+  const exportHost = h('section', { class: 'card stack', id: 'export', 'aria-labelledby': 'ar-export-h' });
+  const verifyHost = h('section', { class: 'card stack', id: 'verify', 'aria-labelledby': 'ar-verify-h' });
+  const recoveryHost = h('section', { class: 'card stack', id: 'recovery', 'aria-labelledby': 'ar-rec-h' });
+  const resetHost = h('section', { class: 'card stack', id: 'reset', 'aria-labelledby': 'ar-reset-h' });
   const msg = h('p', { class: 'text-small', role: 'status' });
   const fileInput = h('input', { type: 'file', class: 'visually-hidden', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true', id: uid('imp') });
   const heading = (id, text) => h('h2', { class: 'card__title', id, tabindex: '-1', text });
-  root.append(ph.el, fileInput, msg, storageHost, exportHost, verifyHost, histHost, resetHost);
+  root.append(ph.el, fileInput, msg, histHost, exportHost, verifyHost, storageHost, recoveryHost, resetHost);
 
   // ----- storage
   async function loadStorage() {
@@ -31,9 +33,9 @@ export async function mount(ctx, route, root) {
       msg.textContent = ok ? 'Persistent storage granted.' : 'The browser did not grant persistent storage. Export your projects regularly.';
       st.announce(msg.textContent); loadStorage(); ctx.refreshStorage();
     });
-    storageHost.replaceChildren(heading('ar-storage-h', 'Storage'),
+    mountNodes(storageHost, heading('ar-storage-h', 'Storage'),
       h('p', { class: 'text-small', text: `Used ${info.usage != null ? fmt.bytes(info.usage) : '—'} of ${info.quota != null ? fmt.bytes(info.quota) : '—'} (${pctTxt}).` }), bar,
-      h('p', { class: 'text-small', text: info.persisted ? 'Persistent storage is granted: the browser should not clear this data automatically.' : 'Storage is best-effort: the browser can evict this data under storage pressure or when site data is cleared. Export your projects.' }),
+      h('p', { class: 'text-small', text: info.persisted ? 'Persistent storage is granted. This makes automatic clearing less likely, but export regularly anyway.' : 'Storage is best-effort: the browser can evict this data under storage pressure or when site data is cleared. Export your projects.' }),
       info.warning ? h('p', { class: 'callout callout--warning', role: 'status', text: 'Storage is more than 80% full. Export and then delete projects you no longer need.' }) : null, persistBtn);
   }
 
@@ -72,47 +74,112 @@ export async function mount(ctx, route, root) {
   });
   verifyHost.append(heading('ar-verify-h', 'Verify archive'), h('p', { class: 'text-small', text: 'Re-computes the SHA-256 of every stored original and mask and re-checks analysis hashes. Originals are never modified.' }), h('div', { class: 'cluster' }, verifyBtn), verifyOut);
 
-  // ----- history
+  // ----- history (filter by action; Reproduce / Open per analysis)
+  let histFilter = 'all';
+  const histBody = h('div', { class: 'stack' }), histMsg = h('p', { class: 'text-small', role: 'status' });
+  const filterId = uid('hist-f');
+  const filterSel = h('select', { class: 'select', id: filterId }, h('option', { value: 'all', text: 'All actions' }));
+  filterSel.addEventListener('change', () => { histFilter = filterSel.value; renderHistory(); });
+  let histRows = [];
   async function loadHistory() {
-    let rows; try { rows = await db.listHistory(100); } catch (e) { histHost.replaceChildren(heading('ar-hist-h', 'Audit trail'), errorBlock('history', e, loadHistory, ctx)); return; }
-    histHost.replaceChildren(heading('ar-hist-h', 'Audit trail'), h('p', { class: 'text-small', text: `The ${rows.length} most recent actions (append-only, stored with the projects).` }),
-      rows.length ? dataTable({ caption: 'Recent actions', label: 'Audit trail', columns: [
-        { key: 'ts', label: 'Time', fmt: v => fmt.date(v) }, { key: 'action', label: 'Action', fmt: v => userText(v, 20) }, { key: 'entity', label: 'Item', fmt: v => userText(v, 20) },
-        { key: 'entityId', label: 'Id', fmt: v => (v ? short8(String(v)) : '—') }], rows }).el : h('p', { class: 'text-secondary', text: 'No actions recorded yet.' }));
+    try { histRows = await db.listHistory(200); } catch (e) { histHost.replaceChildren(heading('ar-hist-h', 'History'), errorBlock('history', e, loadHistory, ctx)); return; }
+    const actions = [...new Set(histRows.map(r => r.action))].sort();
+    filterSel.replaceChildren(h('option', { value: 'all', text: 'All actions' }), ...actions.map(a => h('option', { value: a, text: a })));
+    if (!actions.includes(histFilter)) histFilter = 'all';
+    filterSel.value = histFilter;
+    renderHistory();
+  }
+  async function reproduceRow(row, btn) {
+    btn.setAttribute('aria-busy', 'true');
+    try {
+      const rec = await db.getAnalysis(row.entityId).catch(() => null);
+      const img = rec && await db.getImage(rec.imageId).catch(() => null);
+      if (!rec || !img) { histMsg.textContent = 'This analysis or its image no longer exists, so it cannot be reproduced.'; return; }
+      if (st.blockReason()) { histMsg.textContent = st.blockReason(); return; }
+      ctx.acknowledge();
+      const r = await reproduce(ctx, rec, img);
+      histMsg.textContent = r && r.text ? r.text : 'Cancelled.';
+      if (!r || !r.text) st.endJobSilently();
+    } finally { btn.removeAttribute('aria-busy'); }
+  }
+  function renderHistory() {
+    const rows = histRows.filter(r => histFilter === 'all' || r.action === histFilter);
+    const table = rows.length ? dataTable({ caption: 'Recent actions', label: 'History', columns: [
+      { key: 'ts', label: 'Time', fmt: v => fmt.date(v) }, { key: 'action', label: 'Action', fmt: v => userText(v, 20) }, { key: 'entity', label: 'Item', fmt: v => userText(v, 20) },
+      { key: 'entityId', label: 'Details', fmt: (v, r) => (v ? short8(String(v)) : '—') },
+      { key: 'act', label: 'Analysis', sort: () => null, fmt: (v, r) => (r.entity === 'analysis' && r.action === 'analyse' && r.entityId ? h('span', { class: 'cluster' },
+        r.detail && r.detail.imageId ? h('a', { class: 'btn btn--sm', href: `#/analyze/${encodeURIComponent(r.detail.imageId)}`, 'aria-label': `Open analysis ${short8(r.entityId)} in Analyze`, text: 'Open' }) : null,
+        h('button', { type: 'button', class: 'btn btn--sm', 'aria-label': `Reproduce analysis ${short8(r.entityId)}`, text: 'Reproduce', on: { click: ev => reproduceRow(r, ev.currentTarget) } })) : '—') }], rows }).el
+      : h('p', { class: 'text-secondary', text: histFilter === 'all' ? 'No activity recorded yet. Imports, analyses, edits, exports and deletions will appear here.' : 'No recorded activity for this action.' });
+    mountNodes(histHost, heading('ar-hist-h', 'History'), h('p', { class: 'text-small', text: `The ${plural(rows.length, 'most recent action')} shown (append-only, stored with the projects).` }),
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: filterId, text: 'Filter by action' }), filterSel), table, histMsg);
   }
 
-  // ----- reset
-  resetHost.append(heading('ar-reset-h', 'Reset'), h('p', { class: 'text-small', text: 'Deletes the entire local database: every project, image, analysis, mask and validation in this browser. Export first; this cannot be undone.' }),
-    h('div', { class: 'cluster' }, actionButton('Reset all local data…', ev => resetDialog(ev.currentTarget), 'btn btn--destructive')));
-  function resetDialog(opener) {
-    const inputId = uid('reset'), descId = uid('reset-d');
-    const input = h('input', { type: 'text', class: 'input', id: inputId, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': descId });
-    const err = h('p', { class: 'field__error', role: 'alert' });
+  // ----- recovery
+  const recMsg = h('p', { class: 'text-small', role: 'status' });
+  function renderRecovery() {
+    const busy = st.busy, lr = ctx.lastRestart;
+    const cancelBtn = h('button', { type: 'button', class: 'btn', 'aria-disabled': busy ? 'false' : 'true', text: 'Cancel current job', on: { click: () => { if (!st.busy) { recMsg.textContent = 'No job is running.'; return; } ctx.cancelJob(); recMsg.textContent = 'Cancelling. The engine restarts; saved data is unchanged.'; } } });
+    const restartBtn = h('button', { type: 'button', class: 'btn', text: 'Restart image engine', on: { click: async () => { recMsg.textContent = 'Restarting the image engine…'; await ctx.restartEngine(); recMsg.textContent = 'Image engine restarted.'; renderRecovery(); } } });
+    mountNodes(recoveryHost, heading('ar-rec-h', 'Recovery'),
+      h('p', { class: 'text-small', text: 'If an analysis hangs or the engine misbehaves, cancel it or restart the engine. Your stored images and analyses are not affected.' }),
+      h('div', { class: 'cluster' }, cancelBtn, restartBtn), busy ? null : h('p', { class: 'field__hint', text: 'No job is running.' }),
+      h('p', { class: 'text-small', text: lr ? `Last engine restart: ${fmt.date(lr.time)} (${lr.reason}).` : 'Last engine restart: none in this session.' }), recMsg);
+  }
+  disposers.push(ctx.onStatus(() => renderRecovery()));
+
+  // ----- reset (docs/ux-flows.md §8.4)
+  const resetNote = h('p', { class: 'text-small', role: 'status' });
+  mountNodes(resetHost, heading('ar-reset-h', 'Danger zone'), h('p', { class: 'text-small', text: 'Deletes every project, image, analysis, annotation and setting stored by this app in this browser.' }),
+    h('div', { class: 'cluster' }, actionButton('Reset database…', ev => resetDialog(ev.currentTarget), 'btn btn--destructive')), resetNote);
+  async function resetDialog(opener) {
+    let counts;
+    try { const ps = await db.listProjects(); let i = 0, a = 0; for (const p of ps) { i += (await db.listImages(p.id)).length; a += (await db.listAnalyses({ projectId: p.id })).length; } counts = { p: ps.length, i, a, ps }; }
+    catch (e) { st.failFrom(e, { verb: 'read' }); return; }
+    const inputId = uid('reset'), descId = uid('reset-d'), hintId = uid('reset-h');
+    const input = h('input', { type: 'text', class: 'input', id: inputId, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': hintId });
+    const err = h('p', { class: 'field__error', role: 'alert', hidden: true });
+    const line = h('p', { class: 'text-small', role: 'status' });
+    const hint = h('p', { class: 'field__hint', id: hintId, text: 'Type RESET to enable this button.' });
+    let destroyed = false;
     const api = openDialog({
-      title: 'Reset all local data?', destructive: true, opener, describedBy: descId,
-      body: h('div', { class: 'stack' }, h('p', { id: descId, text: 'This permanently deletes every project, image, analysis, reference mask and validation stored in this browser. Export projects first if you may need them.' }),
-        h('div', { class: 'field' }, h('label', { class: 'field__label', for: inputId, text: 'Type RESET to confirm' }), input), err),
-      buttons: [{ label: 'Cancel', value: null, autofocus: true },
-        { label: 'Reset Everything', kind: 'destructive', value: 'reset', onClick: async () => {
-          if (input.value.trim() !== 'RESET') { err.textContent = 'Type RESET exactly (capital letters) to confirm.'; input.focus(); return false; }
-          try { await db.resetDatabase(); } catch (e) {
-            err.textContent = e && e.message === 'blocked' ? 'Another tab of this app is keeping the database open. Close other tabs of this app; the reset will complete once they are closed.' : `Reset failed: ${e && e.message ? e.message : e}`;
+      title: 'Reset database?', destructive: true, opener, describedBy: descId,
+      body: h('div', { class: 'stack' },
+        h('p', { id: descId, text: `This permanently deletes ${plural(counts.p, 'project')}, ${plural(counts.i, 'image')} and ${plural(counts.a, 'analysis', 'analyses')} stored in this browser. Files you exported are not affected.` }),
+        h('p', { text: 'Export all projects first if you may need them.' }), line,
+        h('div', { class: 'field' }, h('label', { class: 'field__label', for: inputId, text: 'Type RESET to confirm' }), input, hint), err),
+      buttons: [
+        { label: 'Export all projects', value: 'export', onClick: async () => {
+          if (!counts.ps.length) { line.textContent = 'There are no projects to export.'; return false; }
+          line.textContent = 'Exporting…';
+          try { for (const p of counts.ps) await exportToFile(p.id, p.name); line.textContent = `Exported ${plural(counts.ps.length, 'project')}. Check your downloads folder before deleting.`; } catch (e) { line.textContent = ''; st.failFrom(e, { verb: 'read' }); }
+          return false;
+        } },
+        { label: 'Cancel', value: null, autofocus: true },
+        { label: 'Delete Everything', kind: 'destructive', value: 'reset', disabled: true, describedBy: hintId, onClick: async () => {
+          if (input.value !== 'RESET') return false;
+          try { await db.resetDatabase(); destroyed = true; } catch (e) {
+            err.hidden = false;
+            err.textContent = e && e.message === 'blocked' ? 'Reset is waiting for other tabs of MicroScope Research Lab to close. Close them, then select Delete Everything again.' : `Reset failed: ${e && e.message ? e.message : e}`;
             return false;
           }
           return undefined;
         } }],
       onClose: v => {
-        if (v !== 'reset') return;
-        try { localStorage.removeItem('msrl.hadData'); } catch { /* storage unavailable */ }
-        st.announce('All local data deleted. Reloading.');
-        location.hash = '#/'; location.reload();
+        if (v === 'reset' && destroyed) {
+          try { localStorage.removeItem('msrl.hadData'); } catch { /* storage unavailable */ }
+          st.announce('All local data deleted. The app has been restored to its initial state.');
+          location.hash = '#/'; location.reload();
+        } else if (v !== 'export') { resetNote.textContent = 'Reset cancelled. Nothing was deleted.'; st.announce('Reset cancelled. Nothing was deleted.'); }
       },
     });
+    const del = api.button('reset');
+    // Exact, case-sensitive match, no trimming: the button stays disabled until the field equals RESET.
+    input.addEventListener('input', () => { del.disabled = input.value !== 'RESET'; hint.hidden = input.value === 'RESET'; });
     return api;
   }
 
+  renderRecovery();
   await Promise.all([loadStorage(), loadExport(), loadHistory()]);
-  const target = { export: exportHost, storage: storageHost, verify: verifyHost }[route.anchor];
-  if (target) target.scrollIntoView({ block: 'start' });
   return { title: 'Archive', crumbs: [{ label: 'Projects', href: '#/' }, { label: 'Archive' }], dispose() { disposers.forEach(f => f()); } };
 }

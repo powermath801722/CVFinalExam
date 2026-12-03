@@ -66,27 +66,30 @@ export async function mount(ctx, route, root) {
   }
 
   function update() {
-    if (!source) { chartHost.replaceChildren(emptyState({ icon: '◔', title: 'No analysis to measure', text: 'Save an analysis in Analyze, or run the default analysis here.' })); sumHost.replaceChildren(); table.setObjects([]); return; }
+    if (!source) { chartHost.replaceChildren(emptyState({ icon: '◔', title: 'No analysis to measure', text: 'Save an analysis in Analyze, or run the default analysis here.' })); sumHost.replaceChildren(); table.setObjects([]); objSection.hidden = true; return; }
     const all = source.objects;
     const objs = excl.checked ? all.filter(o => !o.touchesBorder && !o.small) : all;
     table.setObjects(objs, um ? 'µm' : 'px', unitNote(image));
+    objSection.hidden = objs.length === 0;
     const [, key, label, unit] = feats.find(f => f[0] === featSel.value);
     const vals = objs.map(o => o[key]).filter(Number.isFinite);
     const d = describe(vals);
     msg.textContent = `${source.label}: ${fmt.int(objs.length)} of ${fmt.int(all.length)} objects shown${excl.checked ? ' (border-touching and small objects excluded)' : ''}.`;
     const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'tabular', text: v })];
-    sumHost.replaceChildren(h('h3', { class: 'card__title', text: `${label} (${unit}) — descriptive summary of ${fmt.int(vals.length)} objects` }),
+    sumHost.replaceChildren(h('h2', { class: 'card__title', text: `${label} (${unit}) — descriptive summary of ${fmt.int(vals.length)} objects` }),
       h('dl', { class: 'qc-list' }, ...row('Mean', fmt.f(d.mean, 3)), ...row('SD', fmt.f(d.sd, 3)), ...row('Median', fmt.f(d.median, 3)), ...row('IQR', `${fmt.f(d.q1, 3)} to ${fmt.f(d.q3, 3)}`), ...row('Min – max', `${fmt.f(d.min, 3)} to ${fmt.f(d.max, 3)}`)),
+      featSel.value === 'circularity' ? h('p', { class: 'text-small', text: 'Circularity can exceed 1 for small objects and on pixel grids. That is a digitisation artefact, not “rounder than a circle”. See Learn › Morphometry.' }) : null,
       h('p', { class: 'text-caption text-secondary', text: 'These are statistics over objects within one image, shown to describe the image. They are not replicate-level statistics and must not be used for group inference (see Quantify).' }));
     chartHost.replaceChildren(histogram(vals, { feature: label, unit, title: `Distribution of ${label.toLowerCase()} — ${fmt.int(vals.length)} objects in one image`, subtitle: `Source: ${source.label}. Units: ${unitNote(image)}.` }));
   }
 
+  const objSection = h('section', { class: 'card' }, h('div', { class: 'card__header' }, h('h2', { class: 'card__title', text: 'Objects' })), h('div', { class: 'card__body' }, table.el));
   root.append(ph.el, h('div', { class: 'stack' },
     h('section', { class: 'card' }, h('div', { class: 'card__body stack' },
       h('div', { class: 'cluster' }, h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'mo-src', text: 'Analysis' }), srcSel), h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'mo-feat', text: 'Feature for the histogram' }), featSel),
         h('span', { class: 'check' }, excl, h('label', { for: exclId, text: 'Exclude objects touching the border or flagged Small' }))),
       h('div', { class: 'cluster' }, gate.btn, exportBtn), gate.note, msg)),
-    sumHost, chartHost, h('section', { class: 'card' }, h('div', { class: 'card__header' }, h('h2', { class: 'card__title', text: 'Objects' })), h('div', { class: 'card__body' }, table.el))));
+    sumHost, chartHost, objSection));
   await loadSources(); update();
   return { title: `Morphometry — ${name}`, crumbs: [{ label: 'Projects', href: '#/' }, { label: 'Project', href: `#/project/${image.projectId}` }, { label: name }, { label: 'Morphometry' }], dispose() { disposers.forEach(f => f()); } };
 }

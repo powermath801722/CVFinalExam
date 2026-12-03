@@ -15,3 +15,4 @@
 | K11 | Top-hat inactive on noisy images with zero-clipped pixels (opening collapses) | Lumen | Iris | Fixing (D18) |
 | K12 | No in-app annotation canvas (J5.4 optional): reference masks must be imported as PNG | Wren review | Atlas | Scoped out — documented limitation |
 | K13 | Polarity misread for bright-on-dark images (Validate/Compare/Morphometry/QC inverted) | Wren B1 | Juno | Fixing (BLOCKING) |
+| K14 | Fixed (global) threshold 100 after the top-hat collapses on inverted brightfield (objF1 0.000; 5–9 of 40 nuclei) and loses objects under uneven illumination (0.82) — top-hat amplitudes fall below the absolute threshold | Verity validation, tuning + test sets [measured, synthetic] | Lumen | Documented; global configs are manual choices only — prefer Otsu/adaptive |

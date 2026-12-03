@@ -11,6 +11,7 @@ import { openDialog } from './dialogs.js';
 import { loadReference, evaluateResult, refLabel } from './evaluate.js';
 import { mountPicker } from './picker.js';
 import { needsInvert } from './polarity.js';
+import { noticeHost } from './status.js';
 
 export async function mount(ctx, route, root) {
   if (!route.id) return mountPicker(ctx, 'compare', root, false);
@@ -26,7 +27,8 @@ export async function mount(ctx, route, root) {
   const presets = presetList();
   const disposers = [];
 
-  if (!um) st.setBanner('view:uncal', { tone: 'info', title: 'Not calibrated', text: 'Not calibrated: lengths are in px and areas in px². Add the pixel size in the image metadata to report µm.', actions: [{ label: 'Edit metadata', onClick: () => ctx.navigate(`#/project/${image.projectId}#meta:${image.id}:umPerPixel`) }] });
+  const notes = noticeHost();
+  if (!um) notes.set('uncal', { tone: 'info', title: 'Not calibrated', text: 'Not calibrated: lengths are in px and areas in px². Add the pixel size in the image metadata to report µm.', actions: [{ label: 'Edit metadata', onClick: () => ctx.navigate(`#/project/${image.projectId}#meta:${image.id}:umPerPixel`) }] });
 
   const cancelBtn = actionButton('Cancel', () => { cancelled = true; ctx.cancelJob(); }, 'btn');
   cancelBtn.hidden = true;
@@ -147,7 +149,7 @@ export async function mount(ctx, route, root) {
   }
   ctx.runAgain = () => runAll();
 
-  root.append(ph.el, gateNote, h('div', { class: 'stack' }, h('section', { class: 'card', 'aria-labelledby': 'cmp-ref-h' },
+  root.append(ph.el, notes.el, gateNote, h('div', { class: 'stack' }, h('section', { class: 'card', 'aria-labelledby': 'cmp-ref-h' },
     h('div', { class: 'card__body stack stack--sm' }, h('h2', { class: 'card__title', id: 'cmp-ref-h', text: 'Reference' }), refBar, refNote)), msgHost, queueHost, h('section', { 'aria-labelledby': 'cmp-res-h', class: 'stack' }, h('h2', { class: 'card__title', id: 'cmp-res-h', text: 'Results' }), resultsHost)));
   await loadRef(); render();
   const onKey = ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); gate.btn.click(); } };

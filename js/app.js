@@ -56,6 +56,7 @@ const ctx = {
   cancelJob() { this.status.userCancel(); this.vc.cancel(); },
   async restartEngine() {
     this.status.clearError();
+    this.lastRestart = { time: new Date().toISOString(), reason: 'restarted by you' };
     try { this.vc.restart(); await this.vc.init(); this.status.setEngineInfo(this.vc.info); checkHeap(this); } catch { /* state + error are reported through onClientState */ }
   },
 };
@@ -71,7 +72,7 @@ const status = new StatusController(els, {
 });
 ctx.status = status;
 
-ctx.vc = new VisionClient({ onState: (state, detail) => { status.onClientState(state, detail); if (state === 'ready') { status.setEngineInfo(ctx.vc.info); checkHeap(ctx); } } });
+ctx.vc = new VisionClient({ onState: (state, detail) => { status.onClientState(state, detail); if (state === 'recovering') ctx.lastRestart = { time: new Date().toISOString(), reason: (detail && detail.reason) || 'engine recovered' }; if (state === 'ready') { status.setEngineInfo(ctx.vc.info); checkHeap(ctx); } } });
 
 // ------------------------------------------------------------------------------------------------ router
 let viewHandle = null, token = 0, lastRoute = null;
@@ -157,13 +158,18 @@ async function showRoute(route) {
   viewHandle = handle || null;
   view.removeAttribute('aria-busy');
   const title = handle && handle.title ? cleanText(handle.title, 80) : 'MicroScope Research Lab';
-  docTitle = title === APP_TITLE ? APP_TITLE : `${title} · ${APP_TITLE}`;
+  docTitle = title.includes(APP_TITLE) ? title : `${title} · ${APP_TITLE}`;
   updateTitle(); renderCrumbs(handle && handle.crumbs); updateNav();
-  focusHeading(handle);
+  focusHeading(handle, route);
 }
 
 // Move focus to the view's single h1 after every navigation (WCAG 2.4.3), without scrolling past a requested anchor.
-function focusHeading(handle) {
+const ARCHIVE_ANCHORS = new Set(['history', 'export', 'verify', 'storage', 'recovery', 'reset']);
+function focusHeading(handle, route) {
+  if (route && route.name === 'archive' && ARCHIVE_ANCHORS.has(route.anchor)) {
+    const h2 = view.querySelector(`#${route.anchor} > h2`);
+    if (h2) { h2.scrollIntoView({ block: 'start' }); h2.focus({ preventScroll: true }); return; }
+  }
   const h1 = (handle && handle.h1) || view.querySelector('h1');
   if (!h1) { main.focus({ preventScroll: true }); return; }
   if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');

@@ -13,7 +13,10 @@ export const QC_DEFS = [
   ['laplacianVar', 'Laplacian variance', 'focus measure; relative', 'Variance of the Laplacian response (focus measure; higher is sharper). Depends on image content, so compare only within one project.', v => fmt.f(v, 1)],
   ['tenengrad', 'Tenengrad', 'focus measure; relative', 'Mean squared Sobel gradient magnitude; a second focus measure. Compare only within one project.', v => fmt.f(v, 1)],
   ['noiseSigma', 'Noise estimate (σ)', 'grey levels', 'Robust noise estimate: 1.4826 × median absolute deviation of (image − 3×3 median-filtered image).', v => fmt.f(v, 2)],
-  ['backgroundCV', 'Background variation (CV)', 'unitless', 'Coefficient of variation of a heavily smoothed background estimate (opening, then Gaussian); depends on camera offset (known issue K2).', v => fmt.fixed(v, 3)],
+  ['backgroundCV', 'Background variation (CV), diagnostic only', 'unitless', 'Relative spread of background brightness. Depends on camera offset and noise; not a reliable uniformity measure on its own, so it never raises a warning.', v => fmt.fixed(v, 3)],
+  ['nonUniformity', 'Object-contrast non-uniformity', '0–1', 'Variation of object contrast across the field, from a smooth surface fitted to tile contrasts (0 = uniform). Null means there were not enough objects to estimate it.', v => fmt.fixed(v, 3)],
+  ['nonUniformityF', 'Non-uniformity F statistic', 'unitless', 'How much better a quadratic surface explains tile contrast than a constant. Large values with large non-uniformity trigger the uneven-illumination possible issue.', v => fmt.f(v, 1)],
+  ['nonUniformityTiles', 'Tiles used for non-uniformity', 'count', 'Number of 8 × 8 tiles with enough object pixels. At least 16 are needed for an estimate.', v => fmt.int(v)],
   ['foregroundFraction', 'Foreground fraction', '% of pixels', 'Share of pixels above an Otsu threshold (null if undefined).', v => fmt.f(v * 100, 1)],
   ['cnr', 'Contrast-to-noise ratio', 'unitless', 'Foreground–background mean difference over background SD; optimistic because it uses the same mask.', v => fmt.f(v, 2)],
 ];
@@ -23,7 +26,7 @@ export function qcList(qc) {
   for (const [k, label, unit, def, f] of QC_DEFS) {
     const v = qc ? qc[k] : undefined;
     dl.append(h('dt', null, h('span', { class: 'tooltip-term', tabindex: 0, title: def, 'aria-label': `${label}: ${def}` }, label), h('span', { class: 'text-caption text-secondary', text: ` (${unit})` })),
-      h('dd', { class: 'tabular', text: v === null || v === undefined ? '—' : f(v) }));
+      h('dd', { class: 'tabular', text: v === null || v === undefined ? (k.startsWith('nonUniformity') ? '— (not enough objects to estimate)' : '—') : f(v) }));
   }
   return dl;
 }

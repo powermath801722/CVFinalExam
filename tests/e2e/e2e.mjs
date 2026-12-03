@@ -179,6 +179,9 @@ await scenario('validation on a synthetic sample with its labels: Dice reported'
 });
 
 await scenario('B1 polarity: validate baseline, touching and sparse (bright on dark) gives F1 well above 0; only brightfield-like gets the Invert hint', async () => {
+  // touching_s1.png was imported as a plain file earlier (no reference): attach its exact SYNTHETIC ground truth first.
+  const tImg = await imageByName('touching_s1.png');
+  await dbCall(async id => { const db = await import('/js/db.js'); if ((await db.listAnnotations(id)).length) return; const blob = await (await fetch('/samples/synthetic/touching_s1_labels.png')).blob(); const r = await db.getImage(id); await db.saveAnnotation({ imageId: id, projectId: r.projectId, labelsBlob: blob, width: 512, height: 512, source: 'synthetic-ground-truth', annotator: 'generator (exact by construction)', note: 'SYNTHETIC ground truth' }); }, tImg.id);
   const f1s = {};
   for (const n of ['baseline_s1.png', 'touching_s1.png', 'sparse_s1.png']) {
     const img = await imageByName(n);
@@ -196,7 +199,7 @@ await scenario('B1 polarity: validate baseline, touching and sparse (bright on d
   }
   console.log(`      object F1 (SYNTHETIC): ${JSON.stringify(f1s)}`);
   // Analyze hint: only the dark-on-bright image shows it; Compare only claims Invert for that image.
-  const hint = async n => { const img = await imageByName(n); await route(`#/analyze/${img.id}`); return (await page.locator('#app-notices').innerText()).includes('Turn on Invert'); };
+  const hint = async n => { const img = await imageByName(n); await route(`#/analyze/${img.id}`); return (await page.locator('#view').innerText()).includes('Turn on Invert'); };
   for (const n of ['baseline_s1.png', 'touching_s1.png', 'sparse_s1.png', 'dense_s1.png']) assert(!(await hint(n)), `${n}: no false Invert hint`);
   assert(await hint('brightfield-like_s1.png'), 'brightfield-like_s1.png (dark on bright) shows the Invert hint');
   const cmp = async n => { const img = await imageByName(n); await route(`#/compare/${img.id}`); return (await page.locator('#view').innerText()); };
@@ -207,11 +210,13 @@ await scenario('B1 polarity: validate baseline, touching and sparse (bright on d
 await scenario('B2 compare: no star and no ranking when every pipeline scores 0 against the reference', async () => {
   const img = await imageByName('baseline_s1.png');
   const badId = await dbCall(async id => {
-    const db = await import('/js/db.js'); const blob = await (await fetch('/samples/synthetic/sparse_s1_labels.png')).blob();
+    const db = await import('/js/db.js'); const L = await import('/js/labels.js'); const lab = new Int32Array(512 * 512); for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) lab[y * 512 + x] = 1; // one 3x3 object in a corner: matches nothing
+    const blob = await L.labelsToPngBlob(lab, 512, 512);
     const imgRec = await db.getImage(id);
-    const a = await db.saveAnnotation({ imageId: id, projectId: imgRec.projectId, labelsBlob: blob, width: 512, height: 512, source: 'imported', annotator: 'e2e', note: 'deliberately wrong reference (another image)' });
+    const a = await db.saveAnnotation({ imageId: id, projectId: imgRec.projectId, labelsBlob: blob, width: 512, height: 512, source: 'imported', annotator: 'e2e', note: 'deliberately non-matching reference' });
     return a.id;
   }, img.id);
+  await route('#/archive'); // leave Compare first so the view re-reads the annotation list
   await route(`#/compare/${img.id}`); await waitReady();
   await page.getByRole('button', { name: 'Run all 10 pipelines' }).click();
   await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Pipeline results"] > li').length >= 10, null, { timeout: 170000 });
@@ -228,9 +233,11 @@ await scenario('statistics refuse inference with 1 replicate per group, then run
   await dbCall(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.c1, { group: 'Control', bioReplicate: 'C1' }); await db.updateImageMetadata(a.t1, { group: 'Treated', bioReplicate: 'T1' }); }, { c1: ids['baseline_s1.png'], t1: ids['dense_s1.png'] });
   await analyzeAndSave('dense_s1.png');
   await route(`#/quant/${projectId}`);
-  await page.getByText('Statistical inference not available').waitFor({ timeout: 15000 });
+  await page.getByText(/Group comparison needs at least 2 biological replicates per group/).first().waitFor({ timeout: 15000 });
   let text = await page.locator('#view').innerText();
-  assert(/at least 2 biological replicates/i.test(text), 'refusal explains the 2-replicate rule');
+  assert(/pseudoreplication/i.test(text) && (await page.getByRole('link', { name: 'Learn about replicates' }).count()) === 1, 'refusal explains the rule and links to Learn about replicates');
+  await page.getByRole('button', { name: 'Compare groups' }).click({ force: true }); // aria-disabled but focusable: activating it must explain, not compute
+  text = await page.locator('#view').innerText();
   assert(!/Welch t-test/.test(text) && !/p = /.test(text), 'no test statistics or p-values shown with 1 replicate per group');
   assert(/n = 1 biological replicate/.test(text), 'n reported as biological replicates');
   // second replicate per group
@@ -238,9 +245,12 @@ await scenario('statistics refuse inference with 1 replicate per group, then run
   await dbCall(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.c2, { group: 'Control', bioReplicate: 'C2' }); await db.updateImageMetadata(a.t2, { group: 'Treated', bioReplicate: 'T2' }); }, { c2: noisy, t2: sparse });
   await analyzeAndSave('noisy_s1.png'); await analyzeAndSave('sparse_s1.png');
   await route(`#/quant/${projectId}`);
+  await page.getByRole('button', { name: 'Compare groups' }).click();
   await page.getByText('Welch t-test').waitFor({ timeout: 15000 });
   text = await page.locator('#view').innerText();
-  assert(/n = 2 biological replicates/.test(text), 'n = 2 biological replicates per group');
+  assert(/n = 2 biological replicates/.test(text) && /power is very low/.test(text), 'n = 2 biological replicates per group, with the low-power warning');
+  assert(text.indexOf('Hedges g') > text.indexOf('Difference of replicate') && text.indexOf('Welch t-test') > text.indexOf('Hedges g') && text.indexOf('Mann–Whitney') > text.indexOf('Welch t-test'), 'results in the fixed order: difference/CI, Hedges g, Welch, Mann–Whitney');
+  assert(text.includes('Confounding checklist') && text.includes('These intervals do not include segmentation uncertainty'), 'checklist and segmentation-uncertainty line shown');
   assert(text.includes('Hedges g') && text.includes('Mann–Whitney'), 'effect size and rank test shown');
   assert((await page.locator('figure svg').count()) >= 1, 'SuperPlot SVG present');
   assert((await page.locator('figure svg[role="img"]').count()) >= 1, 'SuperPlot has an accessible name');
@@ -275,13 +285,57 @@ await scenario('export then import round-trip verifies hashes', async () => {
   assert(after === before + 1, `project imported as a new project (${before} -> ${after})`);
   await page.getByRole('button', { name: 'Verify archive' }).click();
   await page.locator('#view').getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 60000 });
-  await page.getByRole('button', { name: 'Reset all local data…' }).click();
-  const rd = page.getByRole('dialog', { name: 'Reset all local data?' }); await rd.waitFor();
+  await page.getByRole('button', { name: 'Reset database…' }).click();
+  const rd = page.getByRole('dialog', { name: 'Reset database?' }); await rd.waitFor();
   assert(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'destructive dialog focuses Cancel');
-  await rd.getByRole('button', { name: 'Reset Everything' }).click();
-  assert(await rd.getByText(/Type RESET exactly/).isVisible(), 'reset refused without typed confirmation');
+  assert(/permanently deletes \d+ projects?, \d+ images? and \d+ analys[ie]s?/.test(await rd.innerText()), 'reset dialog shows counts');
+  assert((await rd.getByRole('button', { name: 'Export all projects' }).count()) === 1, 'reset dialog offers Export all projects');
+  const del = rd.getByRole('button', { name: 'Delete Everything' });
+  assert(await del.isDisabled(), 'Delete Everything disabled until the field matches');
+  await rd.getByLabel('Type RESET to confirm').fill('reset');
+  assert(await del.isDisabled(), 'case-sensitive: "reset" does not enable the button');
+  await rd.getByLabel('Type RESET to confirm').fill('RESET ');
+  assert(await del.isDisabled(), 'no trimming: "RESET " does not enable the button');
+  await rd.getByLabel('Type RESET to confirm').fill('RESET');
+  assert(await del.isEnabled(), 'exact RESET enables the button');
   await rd.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#view').getByText('Reset cancelled. Nothing was deleted.').waitFor();
   assert((await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; })) === after, 'cancelled reset deleted nothing');
+});
+
+await scenario('archive: no literal "null", anchors focus their h2, history filter, recovery section', async () => {
+  await route('#/archive');
+  const txt = await page.locator('#storage').innerText();
+  assert(!/\bnull\b/.test(await page.locator('#view').innerText()), 'no literal "null" anywhere on Archive');
+  assert(/Used .* of /.test(txt), 'storage card shows usage');
+  for (const [a, h2] of [['reset', 'Danger zone'], ['history', 'History'], ['recovery', 'Recovery'], ['export', 'Export and import'], ['verify', 'Verify archive'], ['storage', 'Storage']]) {
+    await page.evaluate(x => { location.hash = '#/archive#' + x; }, a);
+    await page.waitForFunction(t => document.activeElement && document.activeElement.tagName === 'H2' && document.activeElement.textContent === t, h2, { timeout: 5000 });
+  }
+  await route('#/archive');
+  await page.getByLabel('Filter by action').selectOption('export');
+  const actions = await page.locator('table:has(caption:has-text("Recent actions")) tbody tr td:nth-child(2)').allInnerTexts();
+  assert(actions.length > 0 && actions.every(a => a === 'export'), `filter shows only export rows (${actions.join(',')})`);
+  const rec = await page.locator('#recovery').innerText();
+  assert(rec.includes('Cancel current job') && rec.includes('Restart image engine') && rec.includes('Last engine restart'), 'recovery section');
+  await page.getByLabel('Filter by action').selectOption('analyse');
+  assert((await page.locator('#history button:has-text("Reproduce")').count()) > 0, 'analysis rows offer Reproduce');
+});
+
+await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {
+  const img = await imageByName('baseline_s1.png');
+  await page.setViewportSize({ width: 320, height: 700 });
+  const routes = ['#/', `#/project/${projectId}`, `#/analyze/${img.id}`, `#/compare/${img.id}`, `#/morphometry/${img.id}`, `#/validate/${img.id}`, `#/qc/${projectId}`, `#/quant/${projectId}`, '#/archive', '#/learn/statistics', '#/resources', '#/troubleshooting'];
+  const bad = [];
+  for (const r of routes) {
+    await route('#/learn/about'); await route(r);
+    if (r.startsWith('#/quant')) { await page.getByRole('button', { name: 'Compare groups' }).click(); await page.getByText('Welch t-test').waitFor(); }
+    await page.waitForTimeout(250);
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    if (m.sw > m.cw) bad.push(`${r.slice(0, 20)} (${m.sw} > ${m.cw})`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert(!bad.length, `horizontal overflow on: ${bad.join('; ')}`);
 });
 
 await scenario('science pages, resources and troubleshooting render (one h1, sources, limitations link)', async () => {

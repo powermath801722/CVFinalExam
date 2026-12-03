@@ -82,6 +82,7 @@ export const fmt = {
   date: iso => { try { return new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }); } catch { return String(iso ?? ''); } },
   secs: ms => (Number.isFinite(ms) ? (ms / 1000).toFixed(ms < 10000 ? 2 : 1) : '—'),
 };
+export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const short8 = hex => (typeof hex === 'string' ? hex.slice(0, 8) : '—');
 
 // ---------------------------------------------------------------------------------------------- files

@@ -28,20 +28,22 @@ export async function mountResources(ctx, route, root) {
 }
 
 const TROUBLE = [
-  ['The engine says “Stalled” or an analysis timed out', [
-    'Large images take longer. Use Retry at 1024 px, or a lighter pipeline (Otsu + Watershed is the fastest default).',
+  ['The status says “Processing — still working”, or an analysis timed out', [
+    'Large images take longer. Use Retry at 1024 px, or choose a simpler method such as the global threshold. Otsu + Watershed is the recommended default, not the fastest.',
     'Use Cancel, then Restart engine from the status menu. Cancelling restarts the worker; your originals and saved analyses are not touched.']],
   ['The engine crashed or ran out of memory', [
     'The analysis runs in a background worker, so the page stays usable. Restart the engine, then retry at 1024 px.',
     'Close other heavy tabs. Images above 64 megapixels are refused before decoding.']],
   ['OpenCV did not start', [
-    'The engine is a WebAssembly build served with the app. A blocked WebAssembly policy (some managed browsers) or a failed download prevents it. Reload; if it persists, try another current Chromium, Firefox or Safari.']],
+    'The engine is a WebAssembly build served with the app. A blocked WebAssembly policy (some managed browsers) or a failed download prevents it. Reload. The app is tested in Chromium; Firefox and Safari have not been tested. If the problem persists, try Chromium.']],
   ['Storage is full, blocked or my projects disappeared', [
-    'Browsers can evict IndexedDB data, and private windows may not keep it. Use Archive to export each project; an export file is the only durable copy.',
+    'Browsers can evict IndexedDB data, and private windows may not keep it. Use Archive to export each project; an export file is the copy that survives browser storage clearing; keep it outside the browser.',
     'If the database is “blocked”, close other tabs of this app and reload.',
     'Request persistent storage from Archive to reduce the chance of automatic clearing (the browser may decline).']],
+  ['Export says the project is too large', [
+    'Export packages are limited to about 400 MiB. Export fewer or smaller projects, or delete images you no longer need. When the limit is hit the export stops before anything is written.']],
   ['Import failed or reports an integrity problem', [
-    'Every original and mask is checked against its SHA-256 on import and nothing is written if a check fails. Re-export from the source browser, or use Verify archive there to locate the damaged item.',
+    'Every original and mask is checked against its SHA-256 on import and a failed check stops the import with a named error. Re-export from the source browser, or use Verify archive there to locate the damaged item.',
     'Reference masks must be PNG (24-bit label PNG, grey-value PNG, or a binary mask).']],
   ['Counts look wrong', [
     'Counts are algorithm outputs, not truth. Check polarity (dark objects on bright need Invert), the minimum object size, and the pixel calibration. Use Compare to see how ten pipelines disagree and Validate against a reference mask.',

@@ -4,7 +4,7 @@ import { sha256Hex } from '../provenance.js';
 import { pngBlobToLabels, labelsToPngBlob, resampleLabelsNearest } from '../labels.js';
 import { binaryToInstances } from '../validation.js';
 import { prepareImageFile } from './images.js';
-import { download, safeFileName, dateStamp, fmt } from './dom.js';
+import { download, safeFileName, dateStamp, fmt, plural } from './dom.js';
 
 export const SAMPLE_PROJECT_NAME = 'Nuclei demo (synthetic)';
 
@@ -52,13 +52,13 @@ export async function exportToFile(projectId, name) {
   const [imgs, ans] = [await db.listImages(projectId), await db.listAnalyses({ projectId })];
   const blob = await db.exportProject(projectId);
   download(blob, `${safeFileName(name)}-${dateStamp()}.msrl.json`);
-  return { images: imgs.length, analyses: ans.length, size: blob.size, text: `Exported ${imgs.length} images, ${ans.length} analyses (${fmt.bytes(blob.size)}). Keep this file — browser storage can be cleared.` };
+  return { images: imgs.length, analyses: ans.length, size: blob.size, text: `Exported ${plural(imgs.length, 'image')}, ${plural(ans.length, 'analysis', 'analyses')} (${fmt.bytes(blob.size)}). Keep this file — browser storage can be cleared.` };
 }
 
 export async function importFromFile(file) {
   const id = await db.importProject(file);
   const [p, imgs, ans] = [await db.getProject(id), await db.listImages(id), await db.listAnalyses({ projectId: id })];
-  return { id, project: p, text: `Imported “${p.name}”: ${imgs.length} images, ${ans.length} analyses. All hashes verified.` };
+  return { id, project: p, text: `Imported “${p.name}”: ${plural(imgs.length, 'image')}, ${plural(ans.length, 'analysis', 'analyses')}. All hashes verified.` };
 }
 
 /**

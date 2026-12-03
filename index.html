@@ -14,7 +14,7 @@
 
   <div class="app">
     <div class="app__sidebar glass" id="sidebar">
-      <a class="app__brand" href="#/"><span class="app__brand-mark" aria-hidden="true"></span><span>MicroScope Lab</span></a>
+      <a class="app__brand" href="#/"><span class="app__brand-mark" aria-hidden="true"></span><span>MicroScope Research Lab</span></a>
       <nav class="nav" aria-label="Main" id="main-nav">
         <a class="nav__link" href="#/" data-nav="projects"><span class="nav__icon" aria-hidden="true">▤</span><span class="nav__text">Projects</span></a>
         <a class="nav__link" href="#/analyze" data-nav="analyze"><span class="nav__icon" aria-hidden="true">◎</span><span class="nav__text">Analyze</span></a>
@@ -54,9 +54,9 @@
           <ul class="limits" id="limitations-notice" aria-label="Scientific limitations">
             <li>8-bit analysis only.</li>
             <li>Validation in this app uses synthetic images; synthetic scores do not show accuracy on real microscopy.</li>
-            <li>Measurements are in pixels unless you supply a calibration.</li>
+            <li>Measurements are in pixels (px, px²) unless you enter a pixel size in µm per pixel. µm values are only as accurate as that pixel size.</li>
             <li>Morphology is not biology: numbers describe shapes in an image, not cell state or disease.</li>
-            <li>Statistics exclude segmentation uncertainty.</li>
+            <li>Statistics exclude segmentation uncertainty. Group comparisons are exploratory and need at least 2 biological replicates per group.</li>
             <li>Browser storage (IndexedDB) can be cleared by the browser: export your projects.</li>
           </ul>
         </div>

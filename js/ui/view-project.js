@@ -1,6 +1,6 @@
 // js/ui/view-project.js — #/project/:id image library, metadata inspector, import (docs/ux-flows.md §6.2).
 import * as db from '../db.js';
-import { h, fmt, userText, cleanText, uid } from './dom.js';
+import { h, fmt, userText, cleanText, uid, plural } from './dom.js';
 import { pageHeader, emptyState, actionButton, linkButton, loadingBlock, errorBlock, isSynthetic, syntheticBadge, makeDeferrer } from './common.js';
 import { openDialog } from './dialogs.js';
 import { menuButton } from './menu.js';
@@ -183,7 +183,7 @@ export async function mount(ctx, route, root) {
     const nm = cleanText(img.name, 50);
     if (deps.a + deps.n + deps.v > 0) {
       const api = openDialog({ title: `Delete “${nm}”?`, destructive: true, opener,
-        body: h('p', { text: `This also deletes ${deps.a} analyses, ${deps.n} annotations and ${deps.v} validations of this image.` }),
+        body: h('p', { text: `This also deletes ${plural(deps.a, 'analysis', 'analyses')}, ${plural(deps.n, 'annotation')} and ${plural(deps.v, 'validation')} of this image.` }),
         buttons: [{ label: 'Cancel', value: null, autofocus: true }, { label: 'Delete Image', kind: 'destructive', value: 'del', onClick: async () => { try { await db.deleteImage(img.id); } catch (e) { ctx.status.failFrom(e, { verb: 'delete' }); return false; } return undefined; } }],
         onClose: v => { if (v === 'del') { ctx.status.announce(`Image “${nm}” deleted.`); load().then(() => listHeading.focus()); ctx.refreshStorage(); } } });
       return api;
@@ -232,7 +232,7 @@ export async function mount(ctx, route, root) {
     }
     const form = h('form', { class: 'stack', novalidate: true },
       field('modality', 'Modality', 'select', { options: MODALITY }),
-      field('polarity', 'Polarity', 'select', { options: POLARITY, hint: 'Which objects are brighter. Dark objects on a bright background need Invert in Analyze.' }),
+      field('polarity', 'Polarity', 'select', { options: POLARITY, hint: 'Whether the objects are brighter or darker than the background. Dark objects on a bright background need Invert in Analyze.' }),
       field('channelNote', 'Channel / stain note', 'text'),
       field('objective', 'Objective', 'text'),
       field('na', 'NA', 'number', { hint: 'Numerical aperture (optional).' }),
@@ -268,7 +268,7 @@ export async function mount(ctx, route, root) {
         for (const i of sel) await db.updateImageMetadata(i.id, patch);
         const t = `Metadata saved for ${sel.length} image${sel.length === 1 ? '' : 's'}.`;
         msg.textContent = t; ctx.status.announce(t);
-        const keep = new Set(selected); await load(); keep.forEach(id => selected.add(id)); renderList(); renderInspector();
+        const keep = new Set(selected); await load(); keep.forEach(id => selected.add(id)); renderList(); renderInspector(true);
         const m2 = inspector.querySelector('[role=status]'); if (m2) m2.textContent = t;
       } catch (e) { ctx.status.failFrom(e, { verb: 'save' }); }
     });

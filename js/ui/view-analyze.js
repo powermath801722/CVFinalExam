@@ -15,6 +15,7 @@ import { presetConfig, presetById, presetList, matchPreset, describeConfig, clon
 import { runAnalysis, saveResult, loadAnalysisLabels, reproduce } from './jobs.js';
 import { mountPicker } from './picker.js';
 import { needsInvert } from './polarity.js';
+import { noticeHost } from './status.js';
 
 const totalMs = t => (t && Number.isFinite(t.total) ? t.total : Object.values(t || {}).reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0));
 
@@ -57,11 +58,12 @@ export async function mount(ctx, route, root) {
 
   // ---- banners (view scoped)
   const st = ctx.status;
-  if (!um) st.setBanner('view:uncal', { tone: 'info', title: 'Not calibrated', text: 'Not calibrated: lengths are in px and areas in px². Add the pixel size in the image metadata to report µm.', actions: [{ label: 'Edit metadata', onClick: () => ctx.navigate(`#/project/${image.projectId}#meta:${image.id}:umPerPixel`) }] });
+  const notes = noticeHost();
+  if (!um) notes.set('uncal', { tone: 'info', title: 'Not calibrated', text: 'Not calibrated: lengths are in px and areas in px². Add the pixel size in the image metadata to report µm.', actions: [{ label: 'Edit metadata', onClick: () => ctx.navigate(`#/project/${image.projectId}#meta:${image.id}:umPerPixel`) }] });
   const darkOnBright = needsInvert(image.metadata);
   function updatePolarityHint() {
     const cfg = params.getConfig();
-    st.setBanner('view:polarity', darkOnBright && !cfg.invert ? { tone: 'info', title: 'Polarity', text: 'This image has dark objects on a bright background. Turn on Advanced › Invert.', actions: [{ label: 'Turn on Invert', onClick: () => { const c = params.getConfig(); c.invert = true; params.setConfig(c); updatePolarityHint(); if (result) { stale = true; renderResultHeader(); } } }] } : null);
+    notes.set('polarity', darkOnBright && !cfg.invert ? { tone: 'info', title: 'Polarity', text: 'This image has dark objects on a bright background. Turn on Advanced › Invert.', actions: [{ label: 'Turn on Invert', onClick: () => { const c = params.getConfig(); c.invert = true; params.setConfig(c); updatePolarityHint(); if (result) { stale = true; renderResultHeader(); } } }] } : null);
   }
   updatePolarityHint();
 
@@ -123,7 +125,7 @@ export async function mount(ctx, route, root) {
     qcPanel.replaceChildren(h('h3', { class: 'card__title', text: 'Image quality (possible issues)' }), qcWarnings(res.qc), qcList(res.qc), h('p', { class: 'text-caption text-secondary', text: 'QC thresholds are heuristics, not verdicts. Focus is not judged in absolute terms: rank images within a project (Quality view).' }));
     renderProv(res, cfg);
     setStep(4);
-    st.setBanner('view:downsample', res.scale > 1 ? { tone: 'info', title: 'Downsampled', text: `Analysed at ${res.width} × ${res.height} px (downsampled by a factor of ${fmt.f(res.scale, 2)} from ${image.width} × ${image.height} px). Measurements are reported in original-image px.`, actions: [{ label: 'Change resolution', onClick: () => { params.openAdvanced('#adv-params select'); const s = document.getElementById('adv-params'); if (s) s.scrollIntoView(); } }] } : null);
+    notes.set('downsample', res.scale > 1 ? { tone: 'info', title: 'Downsampled', text: `Analysed at ${res.width} × ${res.height} px (downsampled by a factor of ${fmt.f(res.scale, 2)} from ${image.width} × ${image.height} px). Measurements are reported in original-image px.`, actions: [{ label: 'Change resolution', onClick: () => { params.openAdvanced('#adv-params select'); const s = document.getElementById('adv-params'); if (s) s.scrollIntoView(); } }] } : null);
     if (cfg.threshold.method === 'otsu' || cfg.threshold.method === 'triangle') params.setThresholdNote(`${cfg.threshold.method === 'otsu' ? 'Otsu' : 'Triangle'} chose ${fmt.f(res.threshold, 0)}.`);
     params.setScale(res.scale || 1);
     renderResultHeader();
@@ -150,7 +152,7 @@ export async function mount(ctx, route, root) {
   const runGate = gatedButton('Run analysis', { cls: 'btn btn--primary btn--block', reason: () => st.blockReason(), run: () => run() });
   function refreshRun() { runGate.refresh(); }
   disposers.push(ctx.onStatus(() => { refreshRun(); if (!result) renderResultHeader(); }));
-  const cancelBtn = actionButton('Cancel', () => ctx.cancelJob(), 'btn btn--block');
+  const cancelBtn = actionButton('Cancel', () => { ctx.cancelJob(); runGate.btn.focus(); }, 'btn btn--block');   // Cancel hides itself: focus moves to Run analysis
   cancelBtn.hidden = true;
   disposers.push(ctx.onStatus(() => { cancelBtn.hidden = !st.busy; }));
 
@@ -168,7 +170,6 @@ export async function mount(ctx, route, root) {
       const res = out.result;
       setResult(res, res.config || v.config);
       st.completeJob(`Analysis complete: ${fmt.int(res.count)} objects measured in ${fmt.secs(totalMs(res.timings))} s. Units: ${unitNote(image)}.`);
-      document.title = `Analyze — ${name} · MicroScope Research Lab`;
     }
   }
   ctx.runAgain = () => run();
@@ -226,7 +227,7 @@ export async function mount(ctx, route, root) {
     const f = sib ? sib.querySelector('button') : histPanel.querySelector('h3'); if (f) f.focus();
     await deferrer.defer({ message: `Analysis #${short8(a.id)} deleted.`, undoLabel: 'Undo Delete Analysis', host: undoHost,
       commit: async () => { await db.deleteAnalysis(a.id); hidden.delete(a.id); if (saved && saved.id === a.id) saved = null; ctx.refreshStorage(); },
-      onUndo: () => { hidden.delete(a.id); renderHistory(); } });
+      onUndo: () => { hidden.delete(a.id); renderHistory(); const row = histPanel.querySelector(`[data-id="${a.id}"]`); const f = row && row.querySelector('button'); if (f) f.focus(); } });
   }
 
   // ---- advisor suggestion card
@@ -271,7 +272,7 @@ export async function mount(ctx, route, root) {
   const stageCard = h('section', { class: 'card', 'aria-label': 'Image stage' }, h('div', { class: 'card__body' }, viewer.el));
   const resultsCard = h('section', { class: 'card', 'aria-labelledby': 'res-h' }, h('div', { class: 'card__header' }, h('h2', { class: 'card__title', id: 'res-h', text: 'Results' })),
     h('div', { class: 'card__body stack' }, summary, actionsRow, saveMsg, tabs.el, limits));
-  root.append(ph.el, steps, suggestHost,
+  root.append(ph.el, notes.el, steps, suggestHost,
     h('div', { class: 'analyze-layout' }, h('div', { class: 'stack' }, paramsCard), stageCard, resultsCard));
   renderResultHeader();
 

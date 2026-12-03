@@ -1,7 +1,7 @@
 // js/ui/view-projects.js — #/ Projects dashboard (docs/ux-flows.md §6.1): project cards, storage meter, engine card,
 // New / Rename / Export / Delete dialogs, Import project…, Open sample project.
 import * as db from '../db.js';
-import { h, fmt, userText, cleanText, uid } from './dom.js';
+import { h, fmt, userText, cleanText, uid, plural } from './dom.js';
 import { pageHeader, emptyState, actionButton, linkButton, loadingBlock, errorBlock, isSynthetic, syntheticBadge } from './common.js';
 import { openDialog, discardGate } from './dialogs.js';
 import { menuButton } from './menu.js';
@@ -195,7 +195,7 @@ export async function deleteDialog(ctx, p, opener, reload, { onDone } = {}) {
   const api = openDialog({
     title: `Delete “${name}”?`, destructive: true, opener,
     body: h('div', { class: 'stack' },
-      h('p', { text: empty ? 'This project is empty.' : `This permanently deletes ${c.i} images, ${c.a} analyses, ${c.n} annotations and ${c.v} validations stored in this browser. This cannot be undone.` }),
+      h('p', { text: empty ? 'This project is empty.' : `This permanently deletes ${plural(c.i, 'image')}, ${plural(c.a, 'analysis', 'analyses')}, ${plural(c.n, 'annotation')} and ${plural(c.v, 'validation')} stored in this browser. This cannot be undone.` }),
       empty ? null : h('p', { text: 'Export the project first if you may need it again.' }), line),
     buttons,
     onClose: v => {

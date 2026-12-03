@@ -35,7 +35,7 @@ export function createObjectsTable({ unit = 'px', unitNote = 'px (not calibrated
   const wrap = h('div', { class: 'table-wrap', tabindex: 0, role: 'region', 'aria-label': `${label} (scrollable)` });
   wrap.style.setProperty('--table-max-h', '420px');
   const moreBtn = h('button', { type: 'button', class: 'btn btn--sm', text: `Show next ${PAGE}`, on: { click: () => { limit += PAGE; render(); } } });
-  const moreRow = h('div', { class: 'cluster' }, moreBtn);
+  const moreRow = h('div', { class: 'cluster', hidden: true }, moreBtn);
   const root = h('div', { class: 'stack stack--sm' }, wrap, moreRow);
 
   const sorted = () => {

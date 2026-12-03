@@ -207,19 +207,21 @@ export function createParams({ config, presetId = DEFAULT_PRESET, onChange = () 
   ];
   const advBody = h('div', { class: 'disclosure__body' });
   for (const [legend, makers] of ADV) {
-    const fs = h('fieldset', { class: 'fieldset stack stack--sm' }, h('legend', { text: legend }));
+    const legendEl = h('legend', { text: legend });
+    const fs = h('fieldset', { class: 'fieldset stack stack--sm' }, legendEl);
     const note = h('p', { class: 'field__hint', hidden: true });
     const fields = makers.map(m => m());
     fs.append(...fields.map(f => f.el), note);
     advBody.append(fs);
     refreshers.push(() => {
-      let anyUnused = false;
+      let anyUnused = false, allUnused = true;
       for (const f of fields) {
         const u = unused(f.path, cfg);
         for (const i of f.inputs) i.disabled = u;
         f.el.classList.toggle('is-unused', u);
-        if (u) anyUnused = true;
+        if (u) anyUnused = true; else allUnused = false;
       }
+      legendEl.textContent = allUnused && fields.length ? `${legend} (not used by this preset)` : legend;
       note.hidden = !anyUnused; note.textContent = anyUnused ? 'Greyed-out controls are not used by the current settings.' : '';
     });
   }
