@@ -1,0 +1,19 @@
+# Hand-off log (Step 9 onward)
+
+Every hand-off goes through Atlas. Format: `# | stage | from → to | artifact | purpose | outcome`.
+These are real subagent runs of the project agents in `.claude/agents/` (launched with the Agent tool, each with its own model,
+skills and knowledge folder), started from one Claude Code session acting as Atlas.
+
+| # | Stage | From → To | Artifact | Purpose | Outcome |
+|---|---|---|---|---|---|
+| 1 | A | Atlas → all | docs/architecture.md | Module contracts | Published before any code |
+| 2 | B | Atlas → Iris (opencv-expert) | contract §1 | Vision pipeline + tests | launched (parallel) |
+| 3 | B | Atlas → Verity (validation-expert) | contract §5, docs/23 | Synthetic samples + validation.js | launched (parallel) |
+| 4 | B | Atlas → Quinn (statistics-expert) | contract §5 | stats.js | launched (parallel) |
+| 5 | B | Atlas → Ledger (indexeddb-expert) | contract §4 | db.js, labels.js, provenance.js | launched (parallel) |
+| 6 | B | Atlas → Forge (wasm-expert) | contracts §1–3 | Worker, client, benchmarks | launched (parallel) |
+| 7 | B | Atlas → Harbor (netlify-deploy) | D1, D2, docs/17 | netlify.toml, serve.mjs | launched (parallel) |
+| 8 | B | Atlas → Wren (ux-designer-apple-hig) | routes §6 | docs/ux-flows.md | launched (parallel) |
+| 9 | B | Atlas → Sable (ui-designer-apple-liquid-glass) | routes §6 | css/app.css | launched (parallel) |
+| 10 | B | Atlas → Lumen (microscopy-segmentation-expert) | docs/21 | advisor.js, algorithm-decisions.md, frozen configs | launched (parallel) |
+| 11 | B | Atlas → Scribe (docs-writer) | docs/ | in-app pages + resources | launched (parallel) |
