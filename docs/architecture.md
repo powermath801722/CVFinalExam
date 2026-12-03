@@ -56,9 +56,11 @@ Result:
   scale,                    // original px per analysis px (1 if not downsampled)
   labels: Int32Array,       // width*height, 0 = background, 1..count
   count, threshold,         // threshold value actually used (global/otsu/triangle) or null
-  objects: [{ id, area, perimeter, eqDiameter, circularity, aspectRatio, eccentricity, solidity, extent,
+  objects: [{ id, area, perimeter, eqDiameter, circularity, majorAxis, minorAxis, aspectRatio, eccentricity, solidity, extent,
               cx, cy, orientation, bbox:[x,y,w,h], meanIntensity, integratedIntensity, touchesBorder, small }],
-              // lengths/areas in ORIGINAL pixel units (× scale, × scale²); if umPerPixel set, also areaUm2, perimeterUm, eqDiameterUm
+              // lengths/areas in ORIGINAL pixel units (× scale, × scale²); if umPerPixel set, also areaUm2, perimeterUm,
+              // eqDiameterUm, majorAxisUm, minorAxisUm. majorAxis/minorAxis = 4√λ1, 4√λ2 of the pixel moment covariance
+              // (+1/12 convention) (D9). solidity = pixelArea / rasterised convex-hull pixels, ≤ 1 (D10).
   qc: QC, processed: Uint8ClampedArray /* RGBA preview of preprocessed channel, width*height*4 */,
   timings: { [stage]: ms }, opencv: '4.12.0', pipelineVersion }
 ```

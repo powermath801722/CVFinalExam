@@ -388,3 +388,25 @@ test('cvErrorMessage decodes numeric cv::Exception pointers; non-OpenCV pointers
   assert.equal(P.decodeCvException(noEfp, ptr), P.decodeCvException(cv, ptr));
   assert.match(P.cvErrorMessage(cv, 8), /exception pointer 8/);
 });
+
+test('D10 solidity is pixel-based; D9 major/minor axes from the moment ellipse (synthetic)', () => {
+  const cfg = { ...plain, threshold: { method: 'global', value: 127 }, morphology: { openRadius: 0, fillHoles: false, minArea: 0 }, instance: { method: 'cc' } };
+  const W = 100, H = 100, ring = makeImage(W, H, [], { bg: 0 });
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r2 = (x - 50) ** 2 + (y - 50) ** 2; if (r2 <= 900 && r2 > 225) { const j = (y * W + x) * 4; ring.data[j] = ring.data[j + 1] = ring.data[j + 2] = 255; } }
+  const so = P.analyze(cv, ring, cfg).objects[0].solidity;
+  assert.ok(Math.abs(so - 0.734) < 0.01, 'ring solidity ' + so);   // polygon/polygon gave 0.980 (Euler B1)
+  const L = makeImage(40, 40, [], { bg: 0 });
+  const set = (x, y) => { const j = (y * 40 + x) * 4; L.data[j] = L.data[j + 1] = L.data[j + 2] = 255; };
+  for (let x = 5; x <= 30; x++) set(x, 30); for (let y = 5; y <= 30; y++) set(5, y);
+  const sl = P.analyze(cv, L, cfg).objects[0].solidity;
+  assert.ok(Math.abs(sl - 0.145) < 0.01, 'L solidity ' + sl);       // polygon/polygon gave 0.0016
+  // D9: ellipse with semi-axes 40 × 20 → full axes ≈ 80 × 40
+  const E = makeImage(160, 120, [], { bg: 0 });
+  for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) if (((x - 80) / 40) ** 2 + ((y - 60) / 20) ** 2 <= 1) { const j = (y * 160 + x) * 4; E.data[j] = E.data[j + 1] = E.data[j + 2] = 255; }
+  const o = P.analyze(cv, E, { ...cfg, calibration: { umPerPixel: 0.5 } }).objects[0];
+  assert.ok(Math.abs(o.majorAxis - 80) < 1.5 && Math.abs(o.minorAxis - 40) < 1.5, `axes ${o.majorAxis} ${o.minorAxis}`);
+  assert.ok(Math.abs(o.majorAxis / o.minorAxis - o.aspectRatio) < 1e-9);
+  assert.equal(o.majorAxisUm, o.majorAxis * 0.5); assert.equal(o.minorAxisUm, o.minorAxis * 0.5);
+  const big = P.analyze(cv, makeImage(1000, 600, [[600, 300, 60]]), { ...plain, maxSide: 500 }).objects[0];
+  assert.ok(Math.abs(big.majorAxis - 120) < 2 && Math.abs(big.minorAxis - 120) < 2, 'axes scaled to original px');
+});

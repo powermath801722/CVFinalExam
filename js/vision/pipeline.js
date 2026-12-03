@@ -394,7 +394,12 @@
     return out;
   }
 
-  /** Drop instances (minArea, border) and relabel contiguously 1..count in raster order of first pixel. */
+  /**
+   * Drop instances (minArea, border) and relabel contiguously 1..count in raster order of first pixel.
+   * NOTE: minArea is applied a SECOND time here, after instance separation (it was first applied to mask components in
+   * morphologyStage). Watershed fragments smaller than minArea are DELETED (their pixels become background), NOT merged
+   * into a neighbour, so with watershed the union of labels can be slightly smaller than the cleaned mask.
+   */
   function finalizeLabels(lab, W, H, cfg) {
     const N = W * H;
     let maxId = 0;
@@ -435,10 +440,10 @@
       // Central second moments of the pixel set, + 1/12 for the unit-square extent of each pixel.
       const mu20 = sxx[l] / A - cx * cx + 1 / 12, mu02 = syy[l] / A - cy * cy + 1 / 12, mu11 = sxy[l] / A - cx * cy;
       const tr = (mu20 + mu02) / 2, dt = Math.sqrt(((mu20 - mu02) / 2) ** 2 + mu11 * mu11);
-      const l1 = tr + dt, l2 = Math.max(tr - dt, 1e-12);
+      const l1 = tr + dt, l2 = Math.max(tr - dt, 1 / 12);   // λ2 ≥ 1/12 always holds analytically; guards rounding
       const orientation = 0.5 * Math.atan2(2 * mu11, mu20 - mu02) * 180 / Math.PI;
       const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1;
-      const shape = contourShape(cv, labels, l, x0[l], y0[l], bw, bh, W);
+      const shape = contourShape(cv, labels, l, x0[l], y0[l], bw, bh, W, A);
       const P = shape.perimeter;
       const touches = x0[l] === 0 || y0[l] === 0 || x1[l] === W - 1 || y1[l] === H - 1;
       const o = {
@@ -447,6 +452,9 @@
         perimeter: P * scale,
         eqDiameter: Math.sqrt(4 * A / Math.PI) * scale,
         circularity: P > 0 ? 4 * Math.PI * A / (P * P) : null,
+        // D9: full axis lengths of the ellipse with the same second moments (1/12 convention): 4√λ.
+        majorAxis: 4 * Math.sqrt(l1) * scale,
+        minorAxis: 4 * Math.sqrt(l2) * scale,
         aspectRatio: Math.sqrt(l1 / l2),
         eccentricity: Math.sqrt(Math.max(0, 1 - l2 / l1)),
         solidity: shape.solidity,
@@ -464,14 +472,21 @@
         o.areaUm2 = o.area * umPerPixel * umPerPixel;
         o.perimeterUm = o.perimeter * umPerPixel;
         o.eqDiameterUm = o.eqDiameter * umPerPixel;
+        o.majorAxisUm = o.majorAxis * umPerPixel;
+        o.minorAxisUm = o.minorAxis * umPerPixel;
       }
       objects.push(o);
     }
     return objects;
   }
 
-  /** Outer contour (CHAIN_APPROX_NONE) of one label inside its bbox: perimeter = arcLength; solidity = polygon/hull area. */
-  function contourShape(cv, labels, id, bx, by, bw, bh, W) {
+  /**
+   * One label inside its bbox. Perimeter = arcLength of the largest outer contour (CHAIN_APPROX_NONE).
+   * Solidity (D10, docs/07) = pixelArea / pixel count of the RASTERISED convex hull of all the label's outer-contour
+   * points (fillConvexPoly), clamped ≤ 1. Pixel/pixel is consistent with area; polygon/polygon gave 0.98 for a ring and
+   * 0.0016 for a 1-px-wide L (Euler review B1).
+   */
+  function contourShape(cv, labels, id, bx, by, bw, bh, W, pixelArea) {
     const t = scope();
     try {
       const m = t(new cv.Mat(bh + 2, bw + 2, cv.CV_8UC1, new cv.Scalar(0)));
@@ -488,10 +503,16 @@
       }
       if (!best) return { perimeter: 0, solidity: 1 };
       const perimeter = cv.arcLength(best, true);
+      // All outer-contour points (copied into JS before the next allocation: heap growth would detach the views).
+      const pts = [];
+      for (let i = 0; i < contours.size(); i++) { const c = t(contours.get(i)); const cd = c.data32S; for (let j = 0; j < cd.length; j++) pts.push(cd[j]); }
+      const all = t(cv.matFromArray(pts.length / 2, 1, cv.CV_32SC2, pts));
       const hull = t(new cv.Mat());
-      cv.convexHull(best, hull, false, true);
-      const hullA = cv.contourArea(hull);
-      return { perimeter, solidity: hullA > 0 ? Math.min(1, bestA / hullA) : 1 };
+      cv.convexHull(all, hull, false, true);
+      const hm = t(new cv.Mat(bh + 2, bw + 2, cv.CV_8UC1, new cv.Scalar(0)));
+      cv.fillConvexPoly(hm, hull, new cv.Scalar(255), cv.LINE_8, 0);
+      const hullPx = cv.countNonZero(hm);
+      return { perimeter, solidity: hullPx > 0 ? Math.min(1, pixelArea / hullPx) : 1 };
     } finally { t.free(); }
   }
 
