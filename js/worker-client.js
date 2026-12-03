@@ -16,20 +16,41 @@
 
 const ERR = (message, reason, extra) => Object.assign(new Error(message), { reason }, extra || {});
 
-// D15 limits (mirrored in workers/vision.worker.js; keep in sync).
+// D15 limits (mirrored in workers/vision.worker.js; keep in sync). Footprint coefficients recalibrated in D15 amendment 2
+// (Forge, K8) from the measured sbrk high-water mark of pipeline 1.1.0 on a fresh module per case (docs/performance-report.md §5):
+//   original-size copies (RGBA Mat + grey)      5.0 B per original px      (measured 5.00)
+//   analysis-size work, any non-gaussianDivide  ≤ 43.4 B per analysis px   (default, tophat r=250, bilateral 21, CLAHE, adaptive, watershed)
+//   gaussianDivide adds five 32F temporaries    ≤ +20.0 B per analysis px  (measured 63.4 total)
+//   static data + break at init                 6.8 MiB
+// The coefficients below carry ≈10 % margin; with the 900 MB limit every accepted job peaks ≤ 858 MiB, i.e. ≥ 166 MiB below the
+// build's fixed 1024 MiB WebAssembly.Memory maximum (vendored opencv.js: maximum 1073741824; no trimming, break never shrinks).
 export const LIMITS = Object.freeze({
   maxRgbaBytes: 768 * 1024 * 1024,      // width·height·4
-  maxFootprintBytes: 900 * 1000 * 1000, // 5·W·H + 22·w·h (w×h = analysis size after maxSide)
-  bytesPerAnalysisPx: 22,
+  maxFootprintBytes: 900 * 1000 * 1000, // baseBytes + 5·W·H + (48 [+22 gaussianDivide])·w·h  (w×h = analysis size after maxSide)
+  baseBytes: 8 * 1024 * 1024,           // static data + initial break (measured 6.77 MiB)
+  bytesPerAnalysisPx: 48,               // measured ≤ 43.4 (was 22 before amendment 2: under-estimated ~2×, K8)
+  bytesPerAnalysisPxGaussianDivide: 22, // added when background.method === 'gaussianDivide' (measured ≤ 20.0)
   bytesPerOriginalPx: 5,
+  wasmHeapMaxBytes: 1024 * 1024 * 1024, // fixed maximum of the vendored build's WebAssembly.Memory (information)
   defaultMaxSide: 2048,                 // pipeline DEFAULT_CONFIG.maxSide
   maxMaxSide: 4096,                     // pipeline PARAM_SCHEMA.maxSide upper clamp (D15c)
   heapWarnBytes: 768 * 1024 * 1024,     // docs/14: warn above 768 MB; the Wasm heap never shrinks → restart()
 });
 const HINT = ' — try a smaller maxSide or downscale the image';
 
-/** Pure pre-flight. Returns { aw, ah, analysisPixels } or throws Error{reason:'too-large', code:'too-large', stage:'preflight'}. */
-export function preflight(width, height, maxSide) {
+/** Estimated peak Wasm footprint in bytes (D15 amendment 2). `config` is optional; only background.method matters. */
+export function estimateFootprint(width, height, aw, ah, config) {
+  const gdiv = !!(config && config.background && config.background.method === 'gaussianDivide');
+  const perA = LIMITS.bytesPerAnalysisPx + (gdiv ? LIMITS.bytesPerAnalysisPxGaussianDivide : 0);
+  return LIMITS.baseBytes + LIMITS.bytesPerOriginalPx * width * height + perA * aw * ah;
+}
+
+/**
+ * Pure pre-flight. Returns { aw, ah, analysisPixels, estimatedBytes } or throws Error{reason:'too-large', code:'too-large',
+ * stage:'preflight'}. `config` (optional, 4th argument) selects the gaussianDivide coefficient; without it the pipeline
+ * default (top-hat) is assumed — the client always passes the job's config, so jobs are always checked with the right one.
+ */
+export function preflight(width, height, maxSide, config) {
   const ms = Number.isFinite(maxSide) ? Math.min(LIMITS.maxMaxSide, Math.max(64, Math.round(maxSide))) : LIMITS.defaultMaxSide;
   const rgba = width * height * 4;
   const tooLarge = (m) => ERR(m, 'too-large', { code: 'too-large', stage: 'preflight', name: 'ImageTooLargeError' });
@@ -37,10 +58,12 @@ export function preflight(width, height, maxSide) {
     throw tooLarge(`Image too large for in-browser analysis: ${width}×${height} RGBA = ${Math.round(rgba / 2 ** 20)} MiB (limit 768 MiB). Downscale the image before importing it.`);
   const big = Math.max(width, height), f = big > ms ? ms / big : 1;
   const aw = Math.max(1, Math.round(width * f)), ah = Math.max(1, Math.round(height * f));
-  const est = LIMITS.bytesPerOriginalPx * width * height + LIMITS.bytesPerAnalysisPx * aw * ah;
-  if (est > LIMITS.maxFootprintBytes)
-    throw tooLarge(`Estimated Wasm memory for this analysis is ${Math.round(est / 1e6)} MB (${width}×${height}, analysed at ${aw}×${ah}; limit 900 MB)${HINT}.`);
-  return { aw, ah, analysisPixels: aw * ah };
+  const est = estimateFootprint(width, height, aw, ah, config);
+  if (est > LIMITS.maxFootprintBytes) {
+    const gd = config && config.background && config.background.method === 'gaussianDivide' ? ', Gaussian-divide background' : '';
+    throw tooLarge(`Estimated Wasm memory for this analysis is ${Math.round(est / 1e6)} MB (${width}×${height}, analysed at ${aw}×${ah}${gd}; limit 900 MB)${HINT}.`);
+  }
+  return { aw, ah, analysisPixels: aw * ah, estimatedBytes: est };
 }
 
 export class VisionClient {
@@ -198,7 +221,7 @@ export class VisionClient {
     if (type !== 'memory') {
       try {
         const dims = knownDims(source);
-        if (dims) job.analysis = preflight(dims.width, dims.height, maxSideOf(config));
+        if (dims) job.analysis = preflight(dims.width, dims.height, maxSideOf(config), config);
         job.payload = toPayload(source, transfer);
         job.payload.catch(() => {});
       } catch (e) {
@@ -224,7 +247,7 @@ export class VisionClient {
     try {
       if (job.payload) {
         ({ payload, transfer } = await job.payload);
-        if (!job.analysis) job.analysis = preflight(payload.width, payload.height, maxSideOf(job.config)); // Blob: dims known after decode
+        if (!job.analysis) job.analysis = preflight(payload.width, payload.height, maxSideOf(job.config), job.config); // Blob: dims known after decode
       }
       if (job.aborted) { closeTransfer(transfer); return; }
       if (!this._worker || !this.info) await this.init();

@@ -12,8 +12,10 @@
  *
  * D15 memory guard-rails:
  *  - Pre-flight (before ANY Wasm call): refuse with code 'too-large' when width·height·4 > 768 MiB, or when the estimated
- *    in-heap footprint 5·W·H (RGBA + grey copy at original size) + 22·w·h (analysis size w×h after maxSide) > 900 MB.
- *    For images above maxSide the second term is ≤ maxSide²·22 B (D15 rule); the first term is an additional guard.
+ *    in-heap footprint 8 MiB + 5·W·H (RGBA + grey copy at original size) + 48·w·h (analysis size w×h after maxSide;
+ *    +22·w·h for background 'gaussianDivide') > 900 MB. Coefficients from the measured sbrk high-water mark of pipeline
+ *    1.1.0 (D15 amendment 2, K8; docs/performance-report.md §5): ≤ 43.4 / 63.4 B per analysis px + 5.0 per original px +
+ *    6.8 MiB, so an accepted job peaks ≤ 858 MiB under this build's fixed 1024 MiB WebAssembly.Memory maximum.
  *  - `cv.exceptionFromPtr` is NEVER called (crashes the renderer on a garbage pointer, Probe B2); only a bounds-checked reader.
  *  - Fatal errors (numeric throw that does not decode to "OpenCV(", WebAssembly.RuntimeError, abort, "null function",
  *    out-of-bounds, OpenCV out-of-memory) reply with fatal:true and poison this worker: every later request is answered
@@ -37,8 +39,10 @@ try {
 
 var MAX_RGBA_BYTES = 768 * 1024 * 1024;     // D15
 var MAX_FOOTPRINT_BYTES = 900 * 1000 * 1000; // D15 ("900 MB")
-var BYTES_PER_ANALYSIS_PX = 22;              // docs/15 peak estimate
-var BYTES_PER_ORIGINAL_PX = 5;               // RGBA Mat + grey channel at original size, before INTER_AREA downsampling
+var BASE_BYTES = 8 * 1024 * 1024;            // static data + initial break (measured 6.77 MiB)
+var BYTES_PER_ANALYSIS_PX = 48;              // D15 amendment 2: measured ≤ 43.4 B/analysis px (was 22)
+var BYTES_PER_ANALYSIS_PX_GDIV = 22;         // extra for background 'gaussianDivide' (five 32F temporaries; measured ≤ 20.0)
+var BYTES_PER_ORIGINAL_PX = 5;               // RGBA Mat + grey channel at original size, before INTER_AREA downsampling (measured 5.00)
 var HINT = ' — try a smaller maxSide or downscale the image';
 
 var cvReadyPromise = null;
@@ -188,15 +192,16 @@ function sourceDims(msg) {
   return { width: width, height: height, data: data };
 }
 
-function preflight(width, height, maxSide) {
+function preflight(width, height, maxSide, backgroundMethod) {
   var rgba = width * height * 4;
   if (rgba > MAX_RGBA_BYTES)
     throw tooLarge('Image too large for in-browser analysis: ' + width + '×' + height + ' RGBA = ' + Math.round(rgba / 1048576) + ' MiB (limit 768 MiB). Downscale the image before importing it.');
   var big = Math.max(width, height), f = big > maxSide ? maxSide / big : 1;
   var aw = Math.max(1, Math.round(width * f)), ah = Math.max(1, Math.round(height * f));
-  var est = BYTES_PER_ORIGINAL_PX * width * height + BYTES_PER_ANALYSIS_PX * aw * ah;
+  var gdiv = backgroundMethod === 'gaussianDivide';
+  var est = BASE_BYTES + BYTES_PER_ORIGINAL_PX * width * height + (BYTES_PER_ANALYSIS_PX + (gdiv ? BYTES_PER_ANALYSIS_PX_GDIV : 0)) * aw * ah;
   if (est > MAX_FOOTPRINT_BYTES)
-    throw tooLarge('Estimated Wasm memory for this analysis is ' + Math.round(est / 1e6) + ' MB (' + width + '×' + height + ', analysed at ' + aw + '×' + ah + '; limit 900 MB)' + HINT + '.');
+    throw tooLarge('Estimated Wasm memory for this analysis is ' + Math.round(est / 1e6) + ' MB (' + width + '×' + height + ', analysed at ' + aw + '×' + ah + (gdiv ? ', Gaussian-divide background' : '') + '; limit 900 MB)' + HINT + '.');
 }
 
 function toImageData(d) {
@@ -251,7 +256,7 @@ function prepareImage(P, msg) {
   currentStage = 'decode';
   var dims = sourceDims(msg);
   currentStage = 'preflight';
-  preflight(dims.width, dims.height, cfg.maxSide);
+  preflight(dims.width, dims.height, cfg.maxSide, cfg.background && cfg.background.method);
   currentStage = 'decode';
   return { cfg: cfg, img: toImageData(dims) };
 }
