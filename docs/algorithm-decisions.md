@@ -146,16 +146,15 @@ Each fired rule adds a plain-language reason quoting the **measured value**; the
 | C1 | `backgroundCV > 0.15` | top-hat, radius ≈ `expectedDiameterPx` (= 2 × expected radius) or 25 | [R] docs/21 B; threshold value [H], see §8 |
 | C2 | C1 **and** `foregroundFraction > 0.35` **and** not noisy | `background: none`, adaptive Gaussian (block odd ≥ 2d+1 or 51, C −5) | [H] dense fields leave the top-hat no background to open onto; docs/21 B marks adaptive ✘ under high noise, hence the noise guard |
 | D1 | `noiseSigma > 8` grey levels | Gaussian σ 1.5; extra merge caution if expected diameter < 10 px | [R] docs/04, docs/21 B; threshold [H], see §8 |
-| E1 | `laplacianVar < median − 3·MAD` of the project (`metadata.focusReference`) | blur warning, confidence low | [R] docs/08 (relative focus within a set) |
-| E2 | no project reference: `laplacianVar / (20·noiseSigma²) < 2.5` | "possible blur or nearly empty field" warning, confidence low | 20 = variance gain of the 4-neighbour Laplacian on white noise [E, arithmetic]; 2.5 [H] (§8) |
-| E3 | no reference and no noise estimate: `laplacianVar < 100` | blur warning | [H] last resort |
+| E1 | `laplacianVar < median − 3·MAD` of the project (`metadata.focusReference = {median, mad}`, computed by the UI from the project's images) | blur warning, confidence low | [R] docs/08 (relative focus within a set) |
+| E2 | no project reference | **no blur verdict**; reason quotes the value and asks for project context | [measured] §8: single-image rules did not separate blurred from sharp images |
 | F1 | `pctSaturated > 0.5` (percent) | saturation warning; config unchanged | [R] docs/08; North 2006 [29] |
 | G1 | `umPerPixel` with `calibrationSource` | copy calibration; without source → not applied, reason given | [R] docs/01 §3 |
 | G2 | `metadata.channel` ∈ {luminance, red, green, blue, max} | set `channel`; fluorescence without it → tip about single channel | [R] docs/02 §3 |
 
 Focus measures are content- and noise-dependent and no universal threshold exists [E] (Pertuz 2013 [32];
-Pech-Pacheco 2000 [33]); E2/E3 are deliberately worded as "possible issue". Unit tests: `node --test tests/advisor.test.mjs`
-(22 tests, one or more per rule and boundary).
+Pech-Pacheco 2000 [33]); E1 is worded as "possible blur", never as rejection. Unit tests: `node --test tests/advisor.test.mjs`
+(21 tests, at least one per rule plus boundaries, purity and wording).
 
 ## 8. Measurements behind the thresholds (synthetic)
 
@@ -165,49 +164,63 @@ Pech-Pacheco 2000 [33]); E2/E3 are deliberately worded as "possible issue". Unit
 2 nuclei: Otsu T=32 fg px=27831 | Triangle T=69 fg px=441 | true fg px≈402
 40 nuclei: Otsu T=74 fg px=6629 | Triangle T=168 fg px=6629 | true fg px≈8042
 ```
-**(b) QC proxies on the example-01 generator** (synthetic; 256², mean of seeds 0–2; Python 3.13.18, opencv-python 5.1.0,
-numpy 2.5.3). Proxies follow docs/08: `laplacianVar` = var of `cv2.Laplacian(f64, ksize=1)`; `noiseSigma` =
-1.4826·MAD(I − median3(I)); `backgroundCV` = SD/mean of `GaussianBlur(open(median5(I), ellipse 51), σ 16)`.
+**(b) Shipped QC estimators on the docs/23 tuning set** (synthetic; `tests/fixtures/generate.py --seeds 21,22,23
+--split tuning --size 512`, all 13 conditions, written to a scratch directory, **tuning seeds only — no test seed was
+generated or viewed**). QC = `P.qualityMetrics(cv, imageData, { invert: brightfield })` from `js/vision/pipeline.js`
+with vendored OpenCV.js 4.12.0, Node v22.23.5; foreground fraction from the ground-truth labels; mean of 3 seeds.
+Advisor column = `advise(qc + true FG fraction, {modality, polarity})`, identical for all 3 seeds in every condition.
 
-| Condition (example-01 parameters) | lapVar | lapVar/(20σ̂²) | σ̂ | bgCV | FG frac | % sat |
-|---|---|---|---|---|---|---|
-| baseline (photons 60) | 7699 | 4.86 | 8.90 | 0.053 | 0.127 | 0.28 |
-| photons 15 | 19155 | 2.51 | 19.52 | 0.000 | 0.127 | 2.17 |
-| photons 200 | 5324 | 13.46 | 4.45 | 0.024 | 0.127 | 0.00 |
-| falloff 0.3 | 6810 | 4.30 | 8.90 | 0.126 | 0.127 | 0.10 |
-| falloff 0.6 | 5958 | 3.76 | 8.90 | 0.241 | 0.127 | 0.04 |
-| blur σ 1.5 | 3394 | 2.14 | 8.90 | 0.053 | 0.127 | 0.11 |
-| blur σ 3 | 3419 | 2.16 | 8.90 | 0.056 | 0.127 | 0.02 |
-| photons 200 + blur σ 3 | 874 | 2.21 | 4.45 | 0.030 | 0.127 | 0.00 |
-| sparse (n = 3) | 2250 | 1.42 | 8.90 | 0.045 | 0.009 | 0.02 |
-| touching 0.6 | 7543 | 4.77 | 8.90 | 0.051 | 0.123 | 0.27 |
+| Condition | lapVar | lapVar/(20σ̂²) | σ̂ | bgCV | FG frac | % sat | Advisor: threshold / background / σ |
+|---|---|---|---|---|---|---|---|
+| baseline | 671 | 1.70 | 4.45 | 0.001 | 0.063 | 0.01 | otsu / tophat / 1 |
+| dense (n 90) | 1025 | 2.59 | 4.45 | 0.002 | 0.144 | 0.02 | otsu / tophat / 1 |
+| sparse (n 15) | 508 | 1.28 | 4.45 | 0.004 | 0.024 | 0.00 | **triangle** / tophat / 1 |
+| noisy (photons 50) | 3357 | 1.56 | 10.38 | 0.022 | 0.063 | 0.09 | otsu / tophat / **1.5** |
+| very-noisy (photons 15) | 15213 | 1.54 | 22.24 | 0.039 | 0.063 | 0.56 | otsu / tophat / **1.5** (+ saturation warning) |
+| uneven-illumination-mild (30%) | 607 | 1.53 | 4.45 | 0.044 | 0.063 | 0.00 | otsu / tophat / 1 |
+| uneven-illumination (60%) | 546 | 3.10 | 2.97 | 0.087 | 0.063 | 0.00 | otsu / tophat / 1 |
+| touching-mild / touching | 670 / 675 | 1.69 / 1.71 | 4.45 | 0.004 / 0.003 | 0.063 | ≤ 0.01 | otsu / tophat / 1 |
+| blurred-mild (σ 1.5) / blurred (σ 3) | 610 / 600 | 1.54 / 1.52 | 4.45 | 0.002 / 0.007 | 0.063 | 0.00 | otsu / tophat / 1 |
+| brightfield-like (inverted for QC) | 3402 | 1.58 | 10.38 | 0.003 | 0.063 | 0.00 | otsu / tophat / 1.5, `invert` |
+| jpeg-artifact (q 60) | 208 | 4.74 | 1.48 | 0.021 | 0.063 | 0.00 | otsu / tophat / 1 |
 
-Reading [H]: bgCV 0.15 falls between 30% falloff (0.126) and 60% falloff (0.241); σ̂ > 8 separates photons 200 (4.45)
-from photons 15 (19.5) but the photons-60 baseline (8.90) **also triggers** — acceptable, since σ 1.5 is a mild change.
-**Absolute Laplacian variance does not detect blur** here (blurred noisy images 3.4k > sharp sparse 2.2k; noise inflates it),
-which is why E1 (project-relative) is preferred and E2 normalises by noise. E2 still flags the sharp sparse field (1.42)
-and nearly flags the very noisy one (2.51) → it is a *warning*, never an exclusion. bgCV = 0.000 for photons 15 is an
-artefact of this proxy (opening of a near-zero noisy background), so **the thresholds are tied to the estimator**:
-if Iris's `qualityMetrics` implementation differs, Verity should re-measure and the constants in `THRESHOLDS` follow.
+Findings [measured on synthetic data; interpretation H]:
+1. **Sparse → Triangle and noise → σ 1.5 fire where intended**; σ̂ > 8 separates photons 200 (4.45) from photons 50/15.
+2. **Blur is not detectable from one image with these estimators.** Absolute Laplacian variance is dominated by noise
+   (blurred 600 vs baseline 671; sharp JPEG 208), and the noise-normalised ratio is ≈ 1.5–1.7 for sharp *and* blurred
+   images (large objects, PSF σ 0.8 already in the baseline). An earlier draft rule (ratio < 2.5) would have warned on
+   almost every image and was **removed**. Only the project-relative rule E1 remains; even it will see only a ~10% drop
+   for σ 3 blur under this noise level, so blur detection is weak in noise-dominated images.
+3. **`backgroundCV > 0.15` does not fire on this generator even at 60% falloff (0.087).** With a camera offset of 8 grey
+   levels and a dim background, the absolute background variation is small relative to the background mean although
+   the *objects* lose up to 60% of their intensity towards the corners. On the example-01 generator (no offset, 256²)
+   the same estimator gave 0.114 on a **flat** image and 2.0 on a very noisy one. The CV is therefore offset- and
+   noise-sensitive. The threshold 0.15 is kept as specified (docs/21), but the rule is effectively inactive on the
+   protocol data; see open question 3. Note also that top-hat corrects **additive** background only; multiplicative
+   shading of the objects themselves is corrected only by `gaussianDivide` or tolerated by adaptive thresholds.
+4. **Foreground fraction:** the baseline (0.063) is close to the 5% Triangle boundary; dense 0.144, sparse 0.024.
 
-Reproduce (b): the generator is `knowledge/microscopy-segmentation-expert/examples/01-synthetic-nuclei.py` (`render()`);
-apply the three proxies above per image. The exact script used was a scratch file and is not in the repo [U]; the
-definitions above are sufficient to re-derive it.
+Reproduce: generate the tuning seeds with the command above into a scratch directory, convert each PNG to RGBA
+`imageData`, and call `qualityMetrics` and `advise` as stated. The driver script was a scratch file, not committed [U].
+Measurement (a) is reproducible from the repository as is.
 
-## 9. Synthetic generator specification (for Verity's `tests/fixtures/generate.py`)
+## 9. Synthetic generator specification (requirements for `tests/fixtures/generate.py`)
 
-Model: SIMCEP-style (Lehmussola 2007 [36]), as in example 01 and docs/03 §5. Order of degradations:
-1. **Objects:** ellipses, semi-axes a ∈ [7, 11], b ∈ [6, 9] px, random angle; no overlap in the label image; ground-truth
-   label image `Int32` (0 = background) saved losslessly as `*_labels.png`.
-2. **Touching:** with probability `touch`, the next centre is placed 14–18 px from an existing centre (contact without overlap).
-3. **Signal:** object 1.0, background 0.08 (relative); **illumination field** `1 − falloff·r²/2` (radial, r normalised).
-4. Optional **blur** (Gaussian σ) of the noise-free signal (PSF proxy).
-5. **Poisson** noise at `photons` + Gaussian read noise σ = 2 counts; scale to 8-bit (×200/photons), clip, `uint8`.
-6. **Brightfield-like** condition: `255 − I` after step 5 (dark objects on bright background).
-7. Factorial levels and seeds per docs/23 Part A §1; tuning seeds disjoint from test seeds; every file listed in
-   `samples/synthetic/MANIFEST.json` with parameters, seed and SHA-256; all labelled **synthetic**.
+Verity's generator (SIMCEP-style, Lehmussola 2007 [36]; a simplified re-implementation, not SIMCEP itself) already
+implements the scientific requirements below; this section states them so reviewers can check it against them.
+1. **Exact instance ground truth**, non-overlapping labels, saved losslessly; objects are perturbed ellipses with
+   semi-axes 10–15 / 8–12 px at 512² (so diameter ≤ 30 px: top-hat r 25 and adaptive block 51 both exceed it — the
+   frozen configs are valid for this object size by construction).
+2. **Degradation order** (docs/03 §5): object signal (with per-object brightness and texture) → PSF/blur → multiplicative
+   illumination field → Poisson shot noise → Gaussian read noise → offset, 8-bit quantisation and clipping.
+3. **Brightfield-like** condition = absorbing dark nuclei on a bright background, recorded with
+   `polarity: dark-on-bright` so that rule A1 and the `+inv` benchmark variant apply.
+4. **One factor at a time** from a baseline (docs/23 Part A §1), paired layouts across conditions (same geometry per seed),
+   **disjoint tuning (21–23) and test (11–13) seeds**; demo seed 1 is excluded from both.
+5. Every file in a manifest with parameters, seed, versions and SHA-256; all outputs labelled **SYNTHETIC**.
 
-Known limits [R]: no texture/nucleoli, no out-of-focus objects, no cytoplasm; results on it are an **upper bound** for real data.
+Known limits [R]: no out-of-focus objects, no cytoplasm, no debris, Gaussian PSF only; results on it are an **upper
+bound** for real data.
 
 ## 10. Machine-learning decision
 
@@ -229,5 +242,10 @@ Known limits [R]: no texture/nucleoli, no out-of-focus objects, no cytoplasm; re
 ## 11. Open questions / to be measured
 1. Best pipeline per docs/23 condition and whether the default survives (Verity).
 2. Split success vs overlap for α ∈ {0.3, 0.4, 0.5} (touching-pair sweep).
-3. Whether `THRESHOLDS` hold for the shipped `qualityMetrics` estimators (re-run §8 with `js/vision/pipeline.js`).
+3. `backgroundCV` is offset- and noise-sensitive (§8 b, finding 3). Proposal for Iris [H]: an offset-invariant
+   non-uniformity measure, e.g. SD of the smoothed background estimate divided by (p99 − median) of the channel, or the
+   CV of a smoothed *foreground envelope* (closing) to see multiplicative shading of the objects; then re-calibrate C1
+   on the tuning set only.
 4. Local-maxima (h-maxima-like) markers vs global α on mixed-size images (docs/06).
+5. A focus measure that is robust to noise (e.g. Laplacian variance after light denoising, or relative Tenengrad) so that
+   rule E1 can detect σ 3 blur (§8 b, finding 2).

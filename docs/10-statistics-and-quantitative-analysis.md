@@ -20,7 +20,7 @@ n = 3 000 inflates significance enormously (Lazic 2010; Lord 2020). The app:
    replicate id.
 2. Computes **per-replicate summaries** (median per replicate), then the group comparison on those summaries.
 3. Shows a **SuperPlot**: all cells as faint points coloured by replicate, replicate means as large markers.
-4. Displays "n = 3 biological replicates (2 714 cells)" — never just the cell count.
+4. Displays "n = 3 biological replicates (2,714 objects)" — never just the cell count.
 
 ## 4. Group comparison
 | Situation | Method (implemented) | Assumptions |
