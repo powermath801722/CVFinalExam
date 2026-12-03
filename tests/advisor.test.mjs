@@ -1,7 +1,7 @@
 // tests/advisor.test.mjs — Method Advisor rules (Lumen). Run: node --test tests/advisor.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advise, THRESHOLDS, DEFAULTS, classifyModality, classifyPolarity } from '../js/advisor.js';
+import { advise, THRESHOLDS, DEFAULTS, classifyModality, classifyPolarity, sparseThresholdRule, ADVISOR_VERSION } from '../js/advisor.js';
 
 // A "clean" fluorescence QC record that triggers no rule.
 const CLEAN = Object.freeze({
@@ -92,12 +92,40 @@ test('unknown / unrecognised modality → low confidence with assumption stated'
   assert.ok(has(b.reasons, /not one the advisor recognises/));
 });
 
-test('foregroundFraction < 0.05 → Triangle, reason quotes the measured value', () => {
+test('B1 v1.1: foregroundFraction < 0.05 with the default top-hat → Otsu kept, reason quotes value and why', () => {
+  assert.equal(ADVISOR_VERSION, '1.1.0');
   const out = advise(qc({ foregroundFraction: 0.009 }), FLUO);
-  assert.equal(out.config.threshold.method, 'triangle');
-  assert.ok(has(out.reasons, /Foreground fraction 0\.9% is below 5% → Triangle/));
-  // boundary: exactly 0.05 is not sparse
-  assert.equal(advise(qc({ foregroundFraction: THRESHOLDS.sparseForegroundFraction }), FLUO).config.threshold.method, 'otsu');
+  assert.equal(out.config.threshold.method, 'otsu');
+  assert.equal(out.config.background.method, 'tophat');
+  assert.ok(has(out.reasons, /Foreground fraction 0\.9% is below 5%, but a tophat background correction is applied → Otsu kept/));
+  assert.ok(!has(out.reasons, /→ Triangle threshold/));
+  // boundary: exactly 0.05 is not sparse → no sparse reason at all
+  const b = advise(qc({ foregroundFraction: THRESHOLDS.sparseForegroundFraction }), FLUO);
+  assert.equal(b.config.threshold.method, 'otsu');
+  assert.ok(!has(b.reasons, /Foreground fraction .* is below/));
+});
+
+test('B1 v1.1 helper: Triangle only with background none; null when not sparse or not a number', () => {
+  const none = sparseThresholdRule(0.02, 'none');
+  assert.deepEqual(none.threshold, { method: 'triangle' });
+  assert.match(none.reason, /Foreground fraction 2% is below 5% and no background correction is applied → Triangle threshold/);
+  for (const bg of ['tophat', 'gaussianDivide']) {
+    const r = sparseThresholdRule(0.02, bg);
+    assert.equal(r.threshold, undefined, bg);
+    assert.match(r.reason, new RegExp(`a ${bg} background correction is applied → Otsu kept`));
+  }
+  assert.equal(sparseThresholdRule(THRESHOLDS.sparseForegroundFraction, 'none'), null);
+  assert.equal(sparseThresholdRule(0.2, 'none'), null);
+  assert.equal(sparseThresholdRule(null, 'none'), null);
+  assert.equal(sparseThresholdRule(NaN, 'none'), null);
+});
+
+test('B1 v1.1: Triangle is never proposed by advise() for sparse images (background none only arises for dense ones)', () => {
+  for (const patch of [{ foregroundFraction: 0.01 }, { foregroundFraction: 0.01, backgroundCV: 0.4 },
+    { foregroundFraction: 0.01, backgroundCV: 0.4, noiseSigma: 20 }, { foregroundFraction: 0.04, backgroundCV: 0.3 }]) {
+    const out = advise(qc(patch), { ...FLUO, expectedDiameterPx: 20 });
+    assert.notEqual(out.config.threshold.method, 'triangle', JSON.stringify(patch));
+  }
 });
 
 test('foregroundFraction null → rule skipped and said so', () => {
@@ -132,10 +160,11 @@ test('backgroundCV > 0.15, dense but noisy → stays top-hat (adaptive is poor u
   assert.ok(has(out.reasons, /may reflect noise rather than uneven illumination/));
 });
 
-test('sparse + uneven → Triangle on top-hat-corrected image', () => {
+test('sparse + uneven → top-hat and Otsu (B1 v1.1: no Triangle after background correction)', () => {
   const out = advise(qc({ foregroundFraction: 0.02, backgroundCV: 0.2 }), FLUO);
-  assert.equal(out.config.threshold.method, 'triangle');
+  assert.equal(out.config.threshold.method, 'otsu');
   assert.equal(out.config.background.method, 'tophat');
+  assert.ok(has(out.reasons, /Foreground fraction 2% is below 5%, but a tophat background correction is applied → Otsu kept/));
 });
 
 test('noiseSigma > 8 → Gaussian σ 1.5; small objects add a merge caution', () => {
