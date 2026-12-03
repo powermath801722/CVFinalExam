@@ -237,6 +237,62 @@ test('onProgress reports increasing pct ending at done/100; timings per stage', 
     assert.equal(typeof r.timings[s], 'number', s);
 });
 
+/**
+ * Precise Mat accounting: a Proxy over `cv` registers every embind object the pipeline receives (constructors of
+ * Mat/MatVector/CLAHE, return values of cv functions, Mat.clone(), MatVector.get()). After a call, every registered
+ * object must report isDeleted(). Complements the heap test below, which is coarse: measured in this build, the heap
+ * length did NOT change with an injected 1 MB/run leak over 20 runs at 1024² (spare capacity), so it only catches large leaks.
+ */
+function countingCv(real) {
+  const tracked = [];
+  const reg = v => {
+    if (v && typeof v === 'object' && typeof v.isDeleted === 'function' && !tracked.includes(v)) {
+      tracked.push(v);
+      for (const m of ['clone', 'get']) if (typeof v[m] === 'function') { const f = v[m].bind(v); v[m] = (...a) => reg(f(...a)); }
+    }
+    return v;
+  };
+  const proxy = new Proxy(real, { get(o, k) {
+    const v = o[k];
+    if (typeof v !== 'function') return v;
+    if (k === 'Mat' || k === 'MatVector' || k === 'CLAHE') return new Proxy(v, { construct: (T, a) => reg(new T(...a)) });
+    if (/^[A-Z]/.test(k)) return v;
+    return (...a) => reg(v.apply(o, a));
+  } });
+  return { cv: proxy, tracked, live: () => tracked.filter(m => !m.isDeleted()).length, cleanup: () => tracked.forEach(m => { if (!m.isDeleted()) m.delete(); }) };
+}
+
+test('Mat accounting: zero live OpenCV objects after analyze/qualityMetrics for every pipeline and option', () => {
+  const img = makeImage(200, 160, grid(3, 2, 64, 12, 40).concat([[120, 60, 14]]), { noise: 5 });
+  const variants = [
+    ...P.METHODS.pipelines.map(p => ({ threshold: { method: p.threshold }, instance: { method: p.instance } })),
+    { channel: 'red', invert: true, background: { method: 'gaussianDivide', radius: 15 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true } },
+    { channel: 'max', denoise: { method: 'bilateral' }, morphology: { closeRadius: 2, removeBorder: true }, maxSide: 100, calibration: { umPerPixel: 0.3 } },
+    { channel: 'green', background: { method: 'none' }, denoise: { method: 'none' }, morphology: { openRadius: 0, fillHoles: false } },
+  ];
+  for (const v of variants) {
+    const c = countingCv(cv);
+    const r = P.analyze(c.cv, img, v);
+    assert.ok(c.tracked.length > 10, 'proxy saw allocations');
+    assert.equal(c.live(), 0, 'live objects after ' + JSON.stringify(v) + ' (count ' + r.count + ')');
+    const q = countingCv(cv); P.qualityMetrics(q.cv, img, v);
+    assert.equal(q.live(), 0, 'live objects after qualityMetrics');
+  }
+  // empty image path
+  const e = countingCv(cv); P.analyze(e.cv, makeImage(64, 64, [], { bg: 0 }), {}); assert.equal(e.live(), 0);
+  // error path: watershed throws after many allocations
+  const f = countingCv(cv);
+  const failing = new Proxy(f.cv, { get: (o, k) => (k === 'watershed' ? () => { throw 12345; } : o[k]) });   // numeric, like Emscripten
+  assert.throws(() => P.analyze(failing, img, {}), err => err instanceof Error && err.stage === 'instance');
+  assert.equal(f.live(), 0, 'live objects after error');
+  // positive control: the detector catches a leaked contours.get(i)
+  const g = countingCv(cv);
+  const leaky = new Proxy(g.cv, { get: (o, k) => (k === 'findContours' ? (...a) => { o.findContours(...a); a[1].get(0); } : o[k]) });
+  P.analyze(leaky, img, {});
+  assert.ok(g.live() > 0, 'detector sensitivity');
+  g.cleanup();
+});
+
 test('leak test: Wasm heap unchanged over 20 analyze calls on 1024² after warm-up (synthetic, default config)', () => {
   const img = makeImage(1024, 1024, grid(14, 14, 72, 10, 50), { noise: 6, seed: 9 });
   for (let i = 0; i < 2; i++) P.analyze(cv, img, {});
