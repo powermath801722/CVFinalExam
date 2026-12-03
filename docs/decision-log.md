@@ -86,3 +86,8 @@
 - Context: Forge review of deploy config N4 — /vendor/* is cached immutable for a year, but the OpenCV version is not in the path, so a future upgrade could be served stale; nothing checks the file against the SHA256 pin of the unversioned folder (pre-D19 path).
 - Decision: move to `vendor/opencv-4.12.0/` before the first deploy (no browser has it cached yet); live checkers verify the SHA-256; worker CSP tightened to `default-src 'none'` + required script-src; drop unused `img-src blob:` from the page CSP only if the download link still works (it uses an `<a href=blob:>` download, which img-src does not govern); worker CSP check exact-match.
 - Owner: Harbor (config, checkers), Forge (worker path). Reviewer: Forge, Probe.
+
+## D20 — Border/small exclusion in Morphometry stays opt-in
+- Context: Euler (Iris review F-items) asked whether the "exclude border-touching and small objects" checkbox should default to on, since border objects are truncated and biased low.
+- Decision: keep it off by default; the default pipeline already offers `removeBorder` at segmentation time, every object row carries `touchesBorder`/`small` flags, and silently dropping objects by default would hide data. docs/07 and the in-app page state this behaviour.
+- Owner: Atlas; Juno (UI), Euler (docs). Evidence: js/ui/view-morphometry.js:36,71; docs/07.

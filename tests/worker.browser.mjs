@@ -328,10 +328,12 @@ try {
   check('K8 4096² full-res default accepted; 4096² gaussianDivide and 8192²→4096 refused (measured peaks: OOM at 1015 MiB / 1015.6 MiB); 8192²→2048 accepted',
     /ok$/.test(rc.d4096) && rc.g4096 === 'refused' && rc.o8192at4096 === 'refused' && /ok$/.test(rc.o8192at2048), JSON.stringify(rc));
 
-  // Real runs at the boundary with memory-worst configs (CLAHE + adaptive blockSize 255 + watershed; gaussianDivide or top-hat).
+  // Real runs at the boundary with memory-worst configs (invert + closeRadius 1 + CLAHE + adaptive blockSize 255 + watershed;
+  // gaussianDivide or top-hat; Iris N5). Pathological 1-px-object content (K16) is out of scope here: it exceeds the estimate by
+  // design and is covered only by the hard headroom (docs/performance-report.md §5.3).
   // Peak = sbrk high-water read inside the worker: HEAPU32[DYNAMICTOP_PTR>>2], DYNAMICTOP_PTR = 1754704 in the vendored
   // opencv.js 4.12.0 build (dlmalloc never trims here, so the value after a job on a fresh worker is the job's peak).
-  const MEMWORST = (bg) => ({ background: { method: bg, radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, instance: { method: 'watershed' } });
+  const MEMWORST = (bg) => ({ invert: true, background: { method: bg, radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, morphology: { openRadius: 1, closeRadius: 1, fillHoles: true, minArea: 20 }, instance: { method: 'watershed' } });
   for (const [ms, bg, n] of BOUNDS.slice(0, 5)) {
     const wkM = await newWorkerOf(page, () => page.evaluate(async () => { window.cm = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 300000 }); await cm.init(); }));
     const ptrOk = await wkM.evaluate(() => { const v = self.cv.HEAPU32[1754704 >> 2]; return v > 0 && v <= self.cv.HEAPU8.length; });
