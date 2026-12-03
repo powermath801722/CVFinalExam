@@ -83,6 +83,6 @@
 - Evidence: `node tests/worker.browser.mjs` 30/30 (K8 boundary + 5 Chromium boundary runs); `node tests/adversarial/probe-worker3.mjs oom efp huge`; docs/performance-report.md §5.
 
 ## D19 — Versioned vendor path for OpenCV.js before first deploy
-- Context: Forge review of deploy config N4 — /vendor/* is cached immutable for a year, but the OpenCV version is not in the path, so a future upgrade could be served stale; nothing checks the file against vendor/opencv-4.12.0/SHA256.
+- Context: Forge review of deploy config N4 — /vendor/* is cached immutable for a year, but the OpenCV version is not in the path, so a future upgrade could be served stale; nothing checks the file against the SHA256 pin of the unversioned folder (pre-D19 path).
 - Decision: move to `vendor/opencv-4.12.0/` before the first deploy (no browser has it cached yet); live checkers verify the SHA-256; worker CSP tightened to `default-src 'none'` + required script-src; drop unused `img-src blob:` from the page CSP only if the download link still works (it uses an `<a href=blob:>` download, which img-src does not govern); worker CSP check exact-match.
 - Owner: Harbor (config, checkers), Forge (worker path). Reviewer: Forge, Probe.

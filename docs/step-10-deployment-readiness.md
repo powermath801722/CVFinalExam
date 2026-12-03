@@ -12,7 +12,7 @@ Step 10 was committed as `ff029d1` on top of `1040467` and is contained in both 
 **Step 11 update (supersedes the evidence in sections 1 and 2 where they differ).** Forge's review (`docs/reviews/forge-deploy-config.md`,
 findings N1-N7) and decision D19 were implemented after `ff029d1`:
 * OpenCV.js moved to the versioned path `vendor/opencv-4.12.0/` (`git mv`); all references updated. Paths in sections 1-2 below read
-  `vendor/opencv-4.12.0/` where the Step 10 text said `vendor/opencv/`.
+  `vendor/opencv-4.12.0/` where the Step 10 text used the unversioned folder name.
 * N1: worker CSP is now `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'`.
 * N3: `img-src blob:` removed from the page CSP (`img-src 'self' data:`). Previews and overlays are canvas-only; the download uses `<a href=blob:>`.
 * N5: `check-headers` and `check-assets` compare the served `opencv.js` SHA-256 with `vendor/opencv-4.12.0/SHA256`.
@@ -151,3 +151,37 @@ and `FAIL /workers/vision.worker.js status 404`. `check-headers --base` on a sit
 2. Step 10 is committed (`ff029d1`) and on both refs. Step 11 changes (section 6) are not yet committed; commit and push them only on the owner's instruction.
 3. Only after the owner's explicit go-ahead: import the repository into Netlify as in `docs/17`, then run the post-deploy
    checks against the production URL and record the results in this file (items 12 and 19 become PASS or FAIL).
+
+## 6. Step 11 results (after Forge's review N1-N7 and decision D19)
+
+Changes: vendor folder moved to `vendor/opencv-4.12.0/` (D19, `git mv`); worker CSP `default-src 'none'; script-src 'self'
+'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'` (N1), exact-matched (N6); `img-src blob:` removed from the page CSP (N3);
+SHA-256 pin check in `check-headers` and `check-assets` (N5). Generators re-run: `gen_agents.py` (one `.claude` line changed),
+`gen_brains.py`, `gen_knowledge_index.py` (one line), `check_team.py`.
+
+| Check | Verdict | Evidence |
+|---|---|---|
+| Header assertions, local | PASS | `node tools/check-headers.mjs` → `== 57 PASS, 0 WARN, 0 FAIL ==`, exit 0. Includes `PASS /vendor/opencv-4.12.0/opencv.js sha256 bd0c3e6448043de0... equals vendor/opencv-4.12.0/SHA256`, and `PASS /workers/vision.worker.js content-security-policy ... [exact worker CSP]`. |
+| Header assertions, fixture | PASS | `node tools/check-headers.mjs --fixture` → `== 111 PASS, 0 WARN, 0 FAIL ==`, exit 0. |
+| Asset crawl | PASS | `node tools/check-assets.mjs` → `== 67 assets crawled: 67 PASS, 0 WARN, 0 FAIL, 2 UNRESOLVED dynamic reference(s) ==`, exit 0. |
+| Full suite with e2e | PASS | `node tests/run.mjs --e2e`: `# pass 138 / # fail 0`; worker `28 passed, 0 failed (Chromium 158.0.8127.36)`; `30/30 checks passed`; e2e `18/18 scenarios passed; 0 CSP violations; 0 console/network problems`; `4/4 test groups passed`, exit 0. |
+| Worker CSP probe (N1) | PASS | `node tests/adversarial/probe-worker-csp.mjs` (exit 0; the script prints INFO rows, no pass/fail counter): D2 config `init ok 4.12.0, analyze ok count 18, qc ok, afterRestart ok, cspConsole []`; `serve.mjs worker CSP header :: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'`; real netlify.toml headers `i: ok 4.12.0, a: ok count 1, csp: []`. |
+| Negative: corrupted vendor file | PASS (guard works) | Copy of the site with a byte appended to `opencv.js`, served: `FAIL /vendor/opencv-4.12.0/opencv.js sha256 01f67e02c48a62d3... DIFFERS from ...SHA256`; `check-assets` same FAIL; exit 1. |
+| Negative: widened worker CSP | PASS (guard works) | Copy with `default-src 'self' https:`: `FAIL /workers/vision.worker.js content-security-policy ... [exact worker CSP (N1/N6, D2)]`. |
+| N3 (no blob in img-src) | PASS | No `<img>`, `new Image` or `.src =` in `js/`, `workers/` or `index.html`. The only `createObjectURL` is `js/ui/dom.js` `download()` (`<a download>`). e2e `export then import round-trip verifies hashes` PASS. |
+| Team roster | PASS | `python3 tools/check_team.py` → `TEAM CHECK PASS`, exit 0. |
+| Path grep | PARTIAL | `grep -rn "vendor/opencv/" --include=* . \| grep -v handoff-log` → one match, `CLAUDE.md:10`, which is intentionally not edited (reported to the coordinator). `.git` contains no match in its files. |
+
+Files changed for Step 11 (path rewrite, N1/N3/N5/N6, N7, D19): `netlify.toml`, `tools/check-headers.mjs`, `tools/check-assets.mjs`,
+`workers/vision.worker.js`, `docs/17-netlify-deployment.md`, `docs/step-10-deployment-readiness.md`, `docs/decision-log.md` (D19 context
+sentence reworded), `docs/test-plan.md` (paths and D19 row), `docs/reviews/forge-deploy-config.md` (paths only, findings unchanged),
+`docs/audit-report.md`, `docs/13-opencvjs-reference.md`, `docs/00-research-overview.md`, `docs/performance-report.md`, `README.md`,
+`benchmarks/bench.mjs`, `benchmarks/mem-peak.mjs`, `knowledge/_shared/load-opencv.cjs`, `knowledge/README.md`,
+`knowledge/orchestrator/examples/03-decision-log-entry.md`, `knowledge/netlify-deploy/examples/02-header-server.mjs`,
+`knowledge/netlify-deploy/examples/03-post-deploy-check.sh`, `knowledge/netlify-deploy/docs/02-caching-mime-csp.md`,
+`knowledge/opencv-expert/docs/01-loading-and-readiness.md`, `tools/skills_content.py`, `tools/gen_knowledge_index.py`,
+`tests/adversarial/wren/t8.mjs`, `.claude/skills/opencv-js/SKILL.md` (generated), and `vendor/opencv-4.12.0/` (moved).
+Not changed: `CLAUDE.md` (restored to its original text; line 10 still names `vendor/opencv/opencv.js`, for the owner to decide).
+
+Commit state: at the time of this section, Step 11 changes are in the shared working tree and partly included in other agents'
+snapshot commits on the same branch (for example `85eef9a`, `dc9f539`). This report did not commit or push anything.

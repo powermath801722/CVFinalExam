@@ -17,7 +17,7 @@ In scope (all browser-only, no server, no API key, no remote processing):
 
 | Module (architecture.md) | Files under test |
 |---|---|
-| M1 Vision pipeline (OpenCV.js) | `js/vision/pipeline.js`, `vendor/opencv/opencv.js` |
+| M1 Vision pipeline (OpenCV.js) | `js/vision/pipeline.js`, `vendor/opencv-4.12.0/opencv.js` |
 | M2 Worker + client (promise RPC, watchdog, cancel, pre-flight) | `workers/vision.worker.js`, `js/worker-client.js` |
 | M3 IndexedDB archive, PNG label codec, provenance | `js/db.js`, `js/labels.js`, `js/provenance.js` |
 | M4 Statistics (replicate-aware) | `js/stats.js` |
@@ -122,7 +122,7 @@ docs, `knowledge/qa-engineer/docs/01`]; one Chromium context per test for storag
 | D16 advisor rule B1 removed | `advisor.test` D16 | covered |
 | D17 M9 non-uniformity | `advisor.test` C1 (boundaries, defensive), `vision.test` D17 (offset/gain invariant), `lumen/nu/m9_conformance.mjs` | covered |
 | D18 top-hat opening on Gaussian sigma 2 copy | `vision.test` D18 (7) | covered |
-| D19 versioned vendor path (decided, not yet implemented) | none yet: when implemented, update the hard-coded `vendor/opencv/` references in `tools/check-headers.mjs`, `benchmarks/bench.mjs`, `benchmarks/mem-peak.mjs`, `knowledge/_shared/load-opencv.cjs`, `tests/adversarial/wren/t8.mjs`, then re-run the full list in test-results.md and add the SHA-256 assertion Forge asked for | **pending** |
+| D19 versioned vendor path | implemented in Step 11: OpenCV.js at `vendor/opencv-4.12.0/`, all references moved; SHA-256 pin assertion added to `tools/check-headers.mjs` and `tools/check-assets.mjs` (N5); full re-run in test-results.md still needed | **implemented; re-run pending** |
 
 ### 4.3 Accessibility (WCAG 2.2 AA) and UX
 

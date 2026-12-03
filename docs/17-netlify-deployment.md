@@ -116,6 +116,9 @@ node tools/check-assets.mjs  --base "$SITE"      # expect: 0 FAIL; WARN for /.gi
 BASE="$SITE" node tests/e2e/e2e.mjs             # expect: 18/18 scenarios, 0 CSP violations, 0 console/network problems
 ```
 
+Both checkers also hash the served `opencv.js` and compare it with the pin `vendor/opencv-4.12.0/SHA256` (D19, N5): a
+corrupted or in-place-changed vendor file fails here, without a browser. The worker CSP is compared exactly (N6).
+
 The e2e run writes data only into its own throw-away browser profile. It does not touch your browser's storage.
 
 ### B. Headers per path, by hand (`curl -sI` = HEAD request)
