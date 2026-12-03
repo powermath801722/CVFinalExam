@@ -46,6 +46,7 @@ def agent_md(a, extra_front="", extra_body=""):
     return f"""---
 name: {a['id']}
 description: {a['name']} — {a['title']}. {a['job']} Use for {a['title'].lower()} work on MicroScope Research Lab.
+model: {a['model']}
 {extra_front}skills:
 """ + "".join(f"  - {s}\n" for s in a['skills']) + f"""---
 
@@ -56,6 +57,12 @@ Read every relevant file in your knowledge folder (`knowledge/{a['id']}/docs/` a
 or implementing work. Prefer verified project knowledge over memory. If information is missing or contradictory, investigate the
 authoritative source and report the uncertainty. Shared sources: `knowledge/SOURCES.md`, `docs/19-literature-review.md`.
 {extra_body}
+## Personality and working style
+**{a['name']}** — {a['personality']}
+
+## Model
+`{a['model']}` — {a['why']} (responsibility risk: {a['risk']}). Research depth: {DEPTH[a['model']]}
+
 ## Mission
 {a['job']}
 
@@ -77,6 +84,11 @@ authoritative source and report the uncertainty. Shared sources: `knowledge/SOUR
 ## Required sources
 """ + "".join(f"- {s}\n" for s in a['sources'])
 
+DEPTH = {
+ "opus": "primary literature + official docs + own measurements; must state alternatives considered and why rejected.",
+ "sonnet": "official docs + project research library; escalates scientific questions to the owning opus expert via Atlas.",
+ "haiku": "project docs only; bounded tasks; output reviewed by a sonnet/opus reviewer before acceptance.",
+}
 ORCH = """
 ## How you run the team
 1. Read `CLAUDE.md`, `docs/00-research-overview.md`, `docs/expert-roster.md`, `docs/responsibility-matrix.md`, `docs/team-protocol.md`.
