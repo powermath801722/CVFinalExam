@@ -7,7 +7,9 @@
 //   node benchmarks/run-validation.mjs                       # test split (seeds 11–13) → benchmarks/results/validation-<pipelineVersion>.json
 //   node benchmarks/run-validation.mjs --split tuning --out /tmp/x.json   # tuning split (seeds 21–23)
 //   Options: --manifest PATH  --split test|tuning  --seeds 11,12  --conditions baseline,dense  --configs otsu+dtws,otsu+cc
-//            --pipeline PATH (a patched copy, for variant studies on the TUNING split only)  --label TEXT
+//            --pipeline PATH (a patched copy, for variant studies on the TUNING split only; see benchmarks/tuning-variants.mjs)
+//            --pipeline-desc TEXT (with --pipeline: repo-relative description stored as `pipelineFile` instead of the
+//            temp path, so committed results carry no scratch paths)  --label TEXT
 //            --no-alpha-sweep  --bootstrap B (default 10000)  --bootstrap-seed S (default 20261203)  --out PATH  --quiet
 //
 // Determinism: no timestamps, no timings and no unseeded randomness in the output; the same inputs + build give a
@@ -42,6 +44,7 @@ function parseArgs(argv) {
     if (k === '--manifest') a.manifest = v(); else if (k === '--split') a.split = v();
     else if (k === '--seeds') a.seeds = v().split(',').map(Number); else if (k === '--conditions') a.conditions = v().split(',');
     else if (k === '--configs') a.configs = v().split(','); else if (k === '--pipeline') a.pipeline = v();
+    else if (k === '--pipeline-desc') a.pipelineDesc = v();
     else if (k === '--label') a.label = v(); else if (k === '--no-alpha-sweep') a.alphaSweep = false;
     else if (k === '--bootstrap') a.bootstrap = Number(v()); else if (k === '--bootstrap-seed') a.bootstrapSeed = Number(v());
     else if (k === '--out') a.out = v(); else if (k === '--quiet') a.quiet = true;
@@ -49,6 +52,7 @@ function parseArgs(argv) {
   }
   if (!['test', 'tuning'].includes(a.split)) throw new Error('--split must be test or tuning');
   if (a.pipeline && a.split === 'test') throw new Error('--pipeline (variant) runs are allowed on the tuning split only');
+  if (a.pipelineDesc && !a.pipeline) throw new Error('--pipeline-desc needs --pipeline');
   return a;
 }
 
@@ -217,7 +221,7 @@ export async function run(argv = []) {
   const results = {
     schema: SCHEMA, split: a.split, seeds, label: a.label || null, synthetic: true,
     evidence: '[measured, synthetic] — simplified SIMCEP-style images; results do not transfer to real microscopy.',
-    pipelineVersion: P.VERSION, pipelineFile: path.relative(ROOT, pipelinePath) || pipelinePath,
+    pipelineVersion: P.VERSION, pipelineFile: a.pipelineDesc || path.relative(ROOT, pipelinePath) || pipelinePath,
     pipelineSha256: sha256(readFileSync(pipelinePath)),
     validationVersion: VALIDATION_VERSION, validationSha256: sha256(readFileSync(path.join(ROOT, 'js/validation.js'))),
     configsSha256: sha256(configsBuf), manifestSha256: sha256(manifestBuf), generator: man.generator,
