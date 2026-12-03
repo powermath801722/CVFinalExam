@@ -80,7 +80,7 @@ async function inPage() {
     x.objectStore('projects').put({ id: 'v1-proj', name: 'Legacy', description: '', created: '2025-01-01T00:00:00.000Z' });
     x.objectStore('images').put(v1Image);
     x.objectStore('images').put({ id: 'v1-img2', projectId: 'v1-proj', name: 'nometa.png', blob, sha256: v1Image.sha256, created: '2025-01-02T00:00:00.000Z' });
-    x.objectStore('analyses').put({ id: 'v1-an', imageId: 'v1-img', config: { a: 1 }, configHash: 'h', created: '2025-01-03T00:00:00.000Z' });
+    x.objectStore('analyses').put({ id: 'v1-an', imageId: 'v1-img', config: { a: 1 }, configHash: await P.configHash({ a: 1 }), created: '2025-01-03T00:00:00.000Z' });
     x.objectStore('settings').put({ key: 'theme', value: 'dark' });
     await tx2p(x);
     return `v1 stores: ${[...v1conn.objectStoreNames].join(',')} (old connection left open, no versionchange handler)`;
@@ -96,7 +96,7 @@ async function inPage() {
     eq(resolved, false, 'open still pending while blocked');
     v1conn.close();
     const conn = await opening;
-    eq(conn.version, 2, 'version');
+    eq(conn.version, db.DB_VERSION, 'version');
     return `stores after upgrade: ${[...conn.objectStoreNames].join(',')}`;
   });
 
@@ -171,7 +171,7 @@ async function inPage() {
     try { await db.saveAnalysis({ imageId: img1.id, config: {}, labelsBlob, note: () => 'not cloneable' }); } catch (e) { err = e; }
     assert(err && err.name === 'DataCloneError', 'DataCloneError surfaced, got ' + (err && err.name));
     eq(await count('analyses'), a0, 'no analysis written'); eq(await count('history'), h1, 'history entry rolled back');
-    let nf = null; try { await db.saveAnalysis({ imageId: 'missing', labelsBlob }); } catch (e) { nf = e; }
+    let nf = null; try { await db.saveAnalysis({ imageId: 'missing', config: {}, labelsBlob }); } catch (e) { nf = e; }
     assert(nf && nf.name === 'NotFoundError', 'unknown image rejected');
     eq(await count('history'), h1, 'still no history');
     eq((await db.listAnalyses({ imageId: img1.id })).length, 1, 'listAnalyses by image');
@@ -256,7 +256,7 @@ async function inPage() {
     eq(blob.type, 'application/json', 'type');
     pkgText = await blob.text();
     const pkg = JSON.parse(pkgText);
-    eq(pkg.format, 'msrl', 'format'); eq(pkg.schemaVersion, 2, 'schemaVersion'); assert(pkg.appVersion, 'appVersion');
+    eq(pkg.format, 'msrl', 'format'); eq(pkg.schemaVersion, db.DB_VERSION, 'schemaVersion'); assert(pkg.appVersion, 'appVersion');
     eq(pkg.images.length, 2, 'images'); eq(pkg.analyses.length, 2, 'analyses'); eq(pkg.annotations.length, 1, 'annotations');
     eq(pkg.validations.length, 1, 'validations'); assert(pkg.history.length >= 5 && pkg.history.every(h => h.projectId === P1.id), 'history subset');
     assert(typeof pkg.images[0].original.base64 === 'string' && /^[0-9a-f]{64}$/.test(pkg.images[0].sha256), 'original base64 + sha256');
@@ -311,7 +311,7 @@ async function inPage() {
     const p1 = JSON.parse(pkgText); p1.images[1].original.base64 = tamperB64(p1.images[1].original.base64); cases.push(['original byte flipped', p1, /sha256 mismatch for original/]);
     const p2 = JSON.parse(pkgText); p2.analyses[0].labels.base64 = tamperB64(p2.analyses[0].labels.base64); cases.push(['labels byte flipped', p2, /labels sha256 mismatch/]);
     const p3 = JSON.parse(pkgText); p3.format = 'other'; cases.push(['wrong format', p3, /format/]);
-    const p4 = JSON.parse(pkgText); p4.schemaVersion = 3; cases.push(['future schema', p4, /schemaVersion/]);
+    const p4 = JSON.parse(pkgText); p4.schemaVersion = db.DB_VERSION + 1; cases.push(['future schema', p4, /schemaVersion/]);
     const p5 = JSON.parse(pkgText); p5.analyses[0].imageId = 'dangling'; cases.push(['dangling reference', p5, /unknown id/]);
     const p6 = JSON.parse(pkgText); p6.images[0].sha256 = 'zz'; cases.push(['malformed hash', p6, /valid sha256/]);
     const msgs = [];
@@ -342,7 +342,8 @@ async function inPage() {
     await rawDelete(); // would hang (blocked) if our connection did not close
     eq((window.__vc || 0) - vc0, 1, 'onVersionChange called');
     const c = await db.openDB(); // cached handle was dropped → fresh v2 database
-    eq(c.version, 2, 'reopened'); eq((await db.listProjects()).length, 0, 'fresh database');
+    eq(c.version, db.DB_VERSION, 'reopened');
+    assert(c.transaction('history').objectStore('history').indexNames.contains('byProject'), 'fresh v0→v3 database has history.byProject'); eq((await db.listProjects()).length, 0, 'fresh database');
     return 'deleteDatabase from second connection was not blocked';
   });
 

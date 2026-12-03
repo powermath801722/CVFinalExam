@@ -8,3 +8,5 @@
 | K4 | IndexedDB layer tested in Chromium only | Ledger | Ledger | Open (Firefox/Safari untested) |
 | K5 | External links not checked live (sandbox proxy blocks most doc hosts) | Scribe | Scribe | Open — run a link check from a networked machine |
 | K6 | Export/import limited to ≈ 400 MB per project (single JSON string, V8 cap) | Probe N1, measured 500 MB → RangeError | Ledger | Open — pre-flight check being added; chunked export future work |
+| K7 | Stale typed-array views after Wasm heap growth → count 0 on first large run (non-deterministic results) | Forge, measured 2048²: first 0, second 1467 | Iris | Fixing (BLOCKING) |
+| K8 | Full-resolution 4096² analysis reaches 1024 MB Wasm heap (OOM risk); default maxSide 2048 keeps 256 MB | Forge bench | Forge/Iris | Open — keep maxSide ≤ 2048 default; warn above 768 MB |
