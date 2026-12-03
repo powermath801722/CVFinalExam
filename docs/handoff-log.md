@@ -31,3 +31,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 23 | B | Wren → Atlas | docs/ux-flows.md (status machine, journeys, per-route specs, §7 parameters, §8 destructive patterns, §11 canvas keymap, §13 WCAG) | UX spec | Accepted; open items resolved as D7, D8; docs/10 wording aligned |
 | 24 | B | Atlas → Juno | ux-flows.md + 10 key requirements | Frontend input | queued for stage C |
 | 25 | B | Quinn → Atlas | stats.js fix round | Euler N1–N6 | 16/16 tests; re-run by Atlas confirms. stats.js ACCEPTED |
+| 26 | B | Sable → Atlas | css/app.css, docs/ui-design-system.md, tools/contrast-check.mjs | Visual system | 183/183 contrast checks (both themes, glass over black/white); 0 CSP violations in Chromium; 375 px no horizontal scroll |
+| 27 | B | Atlas → Juno | Sable's markup requirements (marker shapes per replicate, overlay cat-1..7 + halo, viewer range before divider, popovers outside glass) | Frontend input | queued for stage C |
