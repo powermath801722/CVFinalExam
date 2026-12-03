@@ -226,6 +226,9 @@ test('normalizeConfig: invalid config throws, out-of-range values are clamped', 
   assert.throws(() => P.analyze(cv, { data: new Uint8ClampedArray(10), width: 5, height: 5 }, {}), /length/);
   const c = P.normalizeConfig({ threshold: { blockSize: 50 }, denoise: { ksize: 4 }, instance: { alpha: 2 }, maxSide: 10 });
   assert.equal(P.normalizeConfig({ threshold: { C: -4.6 } }).threshold.C, -5);   // N3: C is an integer
+  assert.equal(P.normalizeConfig({ maxSide: 10000 }).maxSide, 4096);              // D15
+  assert.equal(P.normalizeConfig({ denoise: { method: 'bilateral', ksize: 31 } }).denoise.ksize, 21);   // N8
+  assert.equal(P.normalizeConfig({ denoise: { method: 'median', ksize: 31 } }).denoise.ksize, 31);
   assert.equal(c.threshold.blockSize, 51); assert.equal(c.denoise.ksize, 5); assert.equal(c.instance.alpha, 0.95); assert.equal(c.maxSide, 64);
   // input not mutated, defaults not shared
   const partial = { morphology: { minArea: 5 } };
@@ -386,10 +389,13 @@ test('cvErrorMessage decodes numeric cv::Exception pointers; non-OpenCV pointers
   try { const m = t(new cv.Mat(2, 2, cv.CV_8UC1)); cv.cvtColor(m, m, cv.COLOR_BGR2GRAY); } catch (e) { ptr = e; } finally { t.free(); }
   assert.equal(typeof ptr, 'number');
   assert.match(P.cvErrorMessage(cv, ptr), /^OpenCV\(4\.12\.0\).*Bad number of channels/s);
-  // heap-decoder fallback alone (as in a build without exceptionFromPtr)
-  const noEfp = new Proxy(cv, { get: (o, k) => (k === 'exceptionFromPtr' ? undefined : o[k]) });
-  assert.equal(P.decodeCvException(noEfp, ptr), P.decodeCvException(cv, ptr));
-  assert.match(P.cvErrorMessage(cv, 8), /exception pointer 8/);
+  // D15: cv.exceptionFromPtr must never be called (it crashes Chromium on garbage pointers)
+  const trap = new Proxy(cv, { get: (o, k) => (k === 'exceptionFromPtr' ? () => { throw new Error('exceptionFromPtr called'); } : o[k]) });
+  assert.match(P.cvErrorMessage(trap, ptr), /^OpenCV\(4\.12\.0\)/);
+  for (const bad of [8, -1, 0, 1.5, cv.HEAPU8.length - 1, 1 << 30, 2 ** 40]) {
+    assert.equal(P.decodeCvException(trap, bad), null, 'garbage ptr ' + bad);
+    assert.match(P.cvErrorMessage(trap, bad), /exception pointer/);
+  }
 });
 
 test('D10 solidity is pixel-based; D9 major/minor axes from the moment ellipse (synthetic)', () => {

@@ -32,7 +32,7 @@ netlify.toml                  Harbor
 ## 1. Vision pipeline — `js/vision/pipeline.js` (UMD)
 ```js
 // Node: const P = require('./js/vision/pipeline.js');  Worker: importScripts('../js/vision/pipeline.js'); self.MSRLPipeline
-P.VERSION            // '1.0.0'
+P.VERSION            // '1.1.0' (D14; 1.0.0 → 1.1.0 changed watershed and top-hat outputs, see D11–D13)
 P.DEFAULT_CONFIG     // see config below
 P.METHODS            // { threshold: ['global','otsu','triangle','adaptiveMean','adaptiveGaussian'], instance: ['cc','watershed'], ... }
 P.normalizeConfig(partial) -> full config (fills defaults, clamps/validates; throws Error with message on invalid)
@@ -67,6 +67,14 @@ Result:
 QC: `{ meanIntensity, medianIntensity, rmsContrast, michelson, pctSaturated, pctZero, dynamicRange, laplacianVar, tenengrad,
 noiseSigma, backgroundCV, foregroundFraction|null, cnr|null, warnings: [string] }`.
 Rules: every Mat deleted in `finally`; intensity features on the unprocessed analysis channel; deterministic; no DOM.
+Parameter limits (pipeline 1.1.0; `P.PARAM_SCHEMA` gives `[min, max, kind]`, out-of-range values are clamped): `maxSide` 64–4096
+(D15); `background.radius` 1–250 (N8: octagon top-hat r=250 measured 4.7 s, gaussianDivide r=250 17.0 s at 2048² in Node);
+`denoise.ksize` odd 3–31, but ≤ 21 for `bilateral` (N8: d=31, σ=1 measured 37.5 s); `threshold.C` integer −255…255 (N3).
+Spatial parameters are in analysis pixels (after downsampling).
+Algorithms (1.1.0): `tophat` = I − opening with an octagonal SE of radius r (alternating 3×3 cross/square, D13);
+`watershed` = markers D_s ≥ α·globalMax plus per-component rescue for components without a marker (D11), then an in-mask
+hierarchical-queue (Meyer) flood on the quantised −D relief: labels partition the mask exactly, no dams, no background
+marker (D12). minArea is applied again to the final instances; smaller fragments are deleted, not merged.
 
 ## 2. Worker protocol — `workers/vision.worker.js`
 ```
@@ -75,25 +83,47 @@ Rules: every Mat deleted in `finally`; intensity features on the unprocessed ana
                                                       ← {id, type:'progress', stage, pct}
                                                       ← {id, type:'result', result, heap}   (labels.buffer, processed.buffer transferred)
 → {id, type:'qc', bitmap|imageData, config}           ← {id, type:'result', result: QC, heap}
-→ {id, type:'memory'}                                 ← {id, type:'result', result: {heap}}
-any failure                                           ← {id, type:'error', message, stage}
+→ {id, type:'memory'}                                 ← {id, type:'result', result: {heap, poisoned}, heap}
+any failure                                           ← {id, type:'error', message, stage, heap, fatal?: true, code?}
 ```
-Every request gets exactly one `result` or `error`.
+Every request gets exactly one `result`/`ready` or `error`. Requests run serially.
+* `imageData` = `{data: Uint8ClampedArray|Uint8Array, width, height}` with positive safe-integer dims and `data.length = w·h·4`.
+* Order per image request: `normalizeConfig` (stage `config`) → input checks (`decode`) → **pre-flight** (`preflight`, D15) →
+  ImageBitmap → OffscreenCanvas → ImageData → pipeline. No Wasm call happens before pre-flight passes.
+* Pre-flight refuses (`code:'too-large'`, not fatal) when `w·h·4 > 768 MiB` or `5·W·H + 22·w·h > 900 MB`
+  (W×H original, w×h analysis size after `maxSide`; the second term is ≤ `maxSide²·22 B`, D15).
+* `code`: `'too-large' | 'oom' | 'wasm-exception' | 'runtime' | 'poisoned' | 'internal'`. `fatal:true` for an undecodable numeric
+  throw, `WebAssembly.RuntimeError`, abort, "null function", out-of-bounds, or an OpenCV out-of-memory message. After a fatal error
+  the worker is poisoned: later requests get a fatal error without touching Wasm (`memory` reports `poisoned:true`).
+* `cv.exceptionFromPtr` is never called (crashes the renderer on garbage pointers, D15); a bounds-checked reader decodes
+  `cv::Exception::msg`. OOM messages end with "— try a smaller maxSide or downscale the image".
 
 ## 3. Worker client — `js/worker-client.js` (ESM)
 ```js
+export const LIMITS        // { maxRgbaBytes, maxFootprintBytes, bytesPerAnalysisPx, bytesPerOriginalPx, defaultMaxSide, maxMaxSide, heapWarnBytes }
+export function preflight(width, height, maxSide) -> { aw, ah, analysisPixels }   // throws Error{reason:'too-large'}
 export class VisionClient {
-  constructor({ url = 'workers/vision.worker.js', timeoutMs = 60000, initTimeoutMs = 45000, onState = () => {} })
+  constructor({ url = 'workers/vision.worker.js', timeoutMs = 60000, initTimeoutMs = 45000, timeoutPerMegapixelMs = 10000, onState = () => {} })
   state   // 'idle'|'loading'|'ready'|'processing'|'cancelled'|'error'|'recovering'
-  info    // { opencv, pipelineVersion, heap }
+  info    // { opencv, pipelineVersion, heap, heapHigh, heapWarning }
   init() -> Promise<info>
-  analyze(source /* ImageBitmap|ImageData|Blob */, config, { onProgress } = {}) -> Promise<Result>
-  qc(source, config) -> Promise<QC>
-  cancel()            // terminate + respawn; rejects in-flight with Error('cancelled')
-  restart()           // same as cancel but reason 'restart'
+  analyze(source /* ImageBitmap|ImageData|Blob|{data,width,height} */, config, { onProgress, transfer = false } = {}) -> Promise<Result>
+  qc(source, config, { transfer = false } = {}) -> Promise<QC>
+  memory() -> Promise<{heap, poisoned}>
+  cancel()            // terminate + respawn; rejects running + queued with Error('cancelled')
+  restart()           // same as cancel but message/reason 'restart'
   dispose()
 }
 ```
+* Rejection `.reason`: `'cancel' | 'restart' | 'timeout' | 'fatal' | 'too-large' | 'worker' | 'crash' | 'input' | 'init-failed' |
+  'init-timeout' | 'dispose'` (+ `.stage`, `.code`). On `'fatal'` the client terminates and respawns the worker
+  (`error → recovering → ready`); the next job runs on a fresh Wasm module.
+* Pre-flight runs in the client at enqueue time (Blob: after decode) and again in the worker.
+* The source is snapshotted at enqueue time (bitmap copy / data copy), so the caller may reuse, mutate or close it.
+* Watchdog per job = `max(timeoutMs, timeoutPerMegapixelMs × analysis megapixels)`; `timeoutPerMegapixelMs: 0` disables scaling.
+* Recovery is coalesced: any burst of synchronous cancel/restart/fatal events spawns at most one worker.
+* `info.heap` is updated from every reply (results and errors). Above 768 MB, `info.heapHigh = true` and `info.heapWarning`
+  suggests `restart()` (the Wasm heap never shrinks). Full semantics: `docs/notes/worker-client-api.md`.
 
 ## 4. Persistence — `js/db.js`, `js/labels.js`, `js/provenance.js` (ESM)
 ```js

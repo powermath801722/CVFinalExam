@@ -23,13 +23,14 @@ export const LIMITS = Object.freeze({
   bytesPerAnalysisPx: 22,
   bytesPerOriginalPx: 5,
   defaultMaxSide: 2048,                 // pipeline DEFAULT_CONFIG.maxSide
+  maxMaxSide: 4096,                     // pipeline PARAM_SCHEMA.maxSide upper clamp (D15c)
   heapWarnBytes: 768 * 1024 * 1024,     // docs/14: warn above 768 MB; the Wasm heap never shrinks → restart()
 });
 const HINT = ' — try a smaller maxSide or downscale the image';
 
 /** Pure pre-flight. Returns { aw, ah, analysisPixels } or throws Error{reason:'too-large', code:'too-large', stage:'preflight'}. */
 export function preflight(width, height, maxSide) {
-  const ms = Number.isFinite(maxSide) ? Math.max(64, Math.round(maxSide)) : LIMITS.defaultMaxSide;
+  const ms = Number.isFinite(maxSide) ? Math.min(LIMITS.maxMaxSide, Math.max(64, Math.round(maxSide))) : LIMITS.defaultMaxSide;
   const rgba = width * height * 4;
   const tooLarge = (m) => ERR(m, 'too-large', { code: 'too-large', stage: 'preflight', name: 'ImageTooLargeError' });
   if (rgba > LIMITS.maxRgbaBytes)
@@ -347,7 +348,7 @@ const BITMAP_OPTS = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
 function maxSideOf(config) {
   const m = config && config.maxSide;
-  return typeof m === 'number' && Number.isFinite(m) ? Math.min(16384, Math.max(64, Math.round(m))) : LIMITS.defaultMaxSide;
+  return typeof m === 'number' && Number.isFinite(m) ? Math.min(LIMITS.maxMaxSide, Math.max(64, Math.round(m))) : LIMITS.defaultMaxSide;
 }
 
 function isPlain(source) {

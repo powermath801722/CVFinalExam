@@ -474,6 +474,15 @@ export const PAGES = {
         ],
       },
       {
+        heading: 'Read circularity with care',
+        callout: 'Circularity is comparable only between objects of similar size.',
+        paragraphs: [
+          'On a pixel grid, a perfect disc does not score 1: large digital discs score about 0.91. Small objects can score ' +
+            'above 1 when their area is below about 200 px², and an object does not have to be flagged "small" for this to ' +
+            'happen. Do not read circularity above 1 as "rounder than a circle". It is a digitisation artefact. [E: measured on synthetic shapes]',
+        ],
+      },
+      {
         heading: 'Per-object features',
         paragraphs: [],
         table: {
@@ -483,7 +492,7 @@ export const PAGES = {
             ['Area A', 'Pixel count of the object', '> 0'],
             ['Perimeter P', 'Length of the outer contour polygon', '> 0'],
             ['Equivalent diameter', '√(4A/π)', '> 0'],
-            ['Circularity', '4πA / P²', '(0, 1]; can exceed 1 for tiny objects'],
+            ['Circularity', '4πA / P²', '(0, 1] in theory; on a pixel grid it can exceed 1 (digitisation artefact, see above)'],
             ['Aspect ratio', 'Major / minor axis of the moment ellipse, √(λ1/λ2)', '≥ 1'],
             ['Eccentricity', '√(1 − λ2/λ1)', '[0, 1)'],
             ['Solidity', 'A / area of the convex hull', '(0, 1]'],
@@ -523,11 +532,23 @@ export const PAGES = {
           ],
         },
         bullets: [
-          'Area is accurate to about ±1% from r = 10 px; below that, errors of +2–3% occur.',
+          'Area is within about ±1% for r ≥ 10 px in our measurements; at r = 3 and 5 px the errors are +2.6% and +3.1%.',
           'Contour perimeter is about 5% too long (staircase boundary), so a perfect digital disc has circularity ≈ 0.91, not 1. Calibrate any "round" threshold on discs.',
-          'Aspect ratio from moments is accurate: a 60 × 30 px ellipse at 30° measured 2.001 (true 2.000).',
-          'Objects touching the image border are truncated, so their size is biased low; they are excluded from size statistics by default.',
-          'Objects below a minimum area are flagged as small: their circularity is unreliable.',
+          'Aspect ratio from pixel moments tracks the drawn shape: a nominal 2.0 ellipse (60 × 30 px) drawn with cv.ellipse at nine angles reads 1.977–1.989 (1.984 at 30°). [measured, synthetic]',
+          'Objects touching the image border are truncated, so their size is biased low. They are included by default; tick "Exclude objects touching the border or flagged Small" in the Morphometry view to remove them.',
+          'Objects with fewer than 30 analysis pixels are flagged Small: their shape descriptors are unreliable.',
+        ],
+      },
+      {
+        heading: 'Why the values depend on size, position and scale',
+        paragraphs: [],
+        bullets: [
+          'Why. The area counts whole pixels, but the perimeter is traced through pixel centres along an 8-connected outline. Small objects therefore get too little perimeter for their area, and slanted edges get too much (+4.95 % on large discs). [E: measured]',
+          'Shape ranking can invert at small sizes. A 10 × 10 px square scores 0.97, which is rounder than a radius-5 px disc (0.94), even though the value for a true square is 0.785. [E: measured]',
+          'The same object can score differently. The value depends on where the object sits relative to the pixel grid: a radius-10 px disc scores 0.92 or 0.96. It also depends on its rotation: a 40 px square scores 0.71–0.83. [E: measured]',
+          'Downsampling changes shape values. Areas and lengths are rescaled to original pixels. Shape descriptors are re-measured on the coarser grid, though: the same disc scored 0.91 at full resolution and 0.997 at 1/4 resolution. Compare shape descriptors only between analyses run at the same scale. [E: measured]',
+          'Solidity of convex shapes is also below 1 for small objects. A digital disc scores 0.91 at radius 5 px and 0.99 at radius 50 px. [E: measured]',
+          'Recommendation. Calibrate any "round" or "irregular" threshold on reference shapes of the expected size. Report shape descriptors with the analysis scale. [R]',
         ],
       },
       {
@@ -542,8 +563,8 @@ export const PAGES = {
       {
         heading: 'Interpreting shape',
         paragraphs: [
-          'Morphology describes a mask, not a biological identity. Low circularity can be a segmentation error, a dividing ' +
-            'cell, a dying cell or an imaging artifact. The app never assigns biological states to objects.',
+          'Shape descriptors describe a mask, not a cell. Low circularity can come from a segmentation error, a mitotic figure, ' +
+            'a dying cell or an imaging artefact. The app never assigns biological states. [R]',
         ],
       },
     ],
@@ -1148,7 +1169,18 @@ function renderSection(d, sec, slug, index) {
   const h2 = el(d, 'h2', 'section-title', sec.heading);
   h2.setAttribute('id', id);
   s.appendChild(h2);
-  for (const p of sec.paragraphs || []) s.appendChild(el(d, 'p', null, p));
+  if (sec.callout) {
+    // Callout: bold lead-in sentence, then the body, inside a labelled note box (plain text, no markup parsing).
+    const box = el(d, 'div', 'callout callout--warning');
+    box.setAttribute('role', 'note');
+    const p = el(d, 'p');
+    p.appendChild(el(d, 'strong', null, sec.callout));
+    p.appendChild(d.createTextNode(' ' + (sec.paragraphs || []).join(' ')));
+    box.appendChild(p);
+    s.appendChild(box);
+  } else {
+    for (const p of sec.paragraphs || []) s.appendChild(el(d, 'p', null, p));
+  }
   if (sec.bullets && sec.bullets.length) {
     const ul = el(d, 'ul', 'bullets');
     for (const b of sec.bullets) ul.appendChild(el(d, 'li', null, b));

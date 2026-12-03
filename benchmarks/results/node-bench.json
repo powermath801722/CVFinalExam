@@ -9,8 +9,8 @@
     "cores": 4,
     "totalMemGB": 15.7,
     "opencv": "4.12.0",
-    "pipelineVersion": "1.0.0",
-    "date": "2026-12-03T16:28:58.925Z"
+    "pipelineVersion": "1.1.0",
+    "date": "2026-12-03T17:01:54.622Z"
   },
   "runs": 5,
   "rows": [
@@ -25,27 +25,27 @@
       "warmupCount": 81,
       "heapGrewDuringWarmup": false,
       "consistent": true,
-      "totalMsMedian": 388.9,
+      "totalMsMedian": 71.1,
       "totalMsRuns": [
-        389.4,
-        373,
-        380.1,
-        388.9,
-        398.6
+        106.8,
+        70.9,
+        71.1,
+        69,
+        71.9
       ],
       "stagesMsMedian": {
         "decode": 0,
         "channel": 0.6,
-        "background": 342.4,
-        "denoise": 3.3,
+        "background": 25,
+        "denoise": 3.4,
         "clahe": 0,
-        "threshold": 0.7,
+        "threshold": 0.8,
         "morphology": 4.1,
-        "instance": 10.9,
-        "measure": 6.3,
-        "qc": 12.1,
-        "preview": 0.9,
-        "total": 388.7
+        "instance": 10.3,
+        "measure": 6.8,
+        "qc": 16.5,
+        "preview": 0.7,
+        "total": 70.9
       },
       "heapMB": 128
     },
@@ -60,27 +60,27 @@
       "warmupCount": 338,
       "heapGrewDuringWarmup": false,
       "consistent": true,
-      "totalMsMedian": 1899.4,
+      "totalMsMedian": 234.3,
       "totalMsRuns": [
-        1783.3,
-        1899.4,
-        1954.6,
-        2083,
-        1847.5
+        287.3,
+        254.3,
+        221.8,
+        232.3,
+        234.3
       ],
       "stagesMsMedian": {
         "decode": 0,
         "channel": 3.1,
-        "background": 1696.2,
-        "denoise": 16.1,
+        "background": 97.2,
+        "denoise": 13.1,
         "clahe": 0,
-        "threshold": 3.4,
-        "morphology": 23.2,
-        "instance": 66.2,
-        "measure": 17.9,
-        "qc": 43.6,
-        "preview": 4.2,
-        "total": 1899.1
+        "threshold": 2.6,
+        "morphology": 17.9,
+        "instance": 50.2,
+        "measure": 15.1,
+        "qc": 36.8,
+        "preview": 2.3,
+        "total": 234.1
       },
       "heapMB": 128
     },
@@ -95,27 +95,27 @@
       "warmupCount": 1417,
       "heapGrewDuringWarmup": true,
       "consistent": true,
-      "totalMsMedian": 6615.1,
+      "totalMsMedian": 1016,
       "totalMsRuns": [
-        6461.7,
-        7444.6,
-        6424.1,
-        7006.9,
-        6615.1
+        1244,
+        914.9,
+        919.1,
+        1016,
+        1074.6
       ],
       "stagesMsMedian": {
         "decode": 0,
-        "channel": 10.2,
-        "background": 6033.1,
-        "denoise": 57.3,
+        "channel": 12,
+        "background": 406.4,
+        "denoise": 51.9,
         "clahe": 0,
         "threshold": 10.7,
-        "morphology": 75.7,
-        "instance": 205.6,
-        "measure": 58.6,
-        "qc": 147.9,
-        "preview": 17,
-        "total": 6614.9
+        "morphology": 64.4,
+        "instance": 208.5,
+        "measure": 50.8,
+        "qc": 140.6,
+        "preview": 14.8,
+        "total": 1015.9
       },
       "heapMB": 256
     },
@@ -130,27 +130,27 @@
       "warmupCount": 5683,
       "heapGrewDuringWarmup": false,
       "consistent": true,
-      "totalMsMedian": 7483.5,
+      "totalMsMedian": 1142.9,
       "totalMsRuns": [
-        6988.9,
-        7546,
-        7349.7,
-        7483.5,
-        8409.4
+        1115,
+        1142.9,
+        1166.6,
+        1050.3,
+        1157.4
       ],
       "stagesMsMedian": {
         "decode": 0,
-        "channel": 52.4,
-        "background": 6684.5,
-        "denoise": 76.8,
+        "channel": 53.5,
+        "background": 390.2,
+        "denoise": 55.7,
         "clahe": 0,
-        "threshold": 13.1,
-        "morphology": 91.2,
-        "instance": 252.8,
-        "measure": 122.3,
-        "qc": 147.6,
-        "preview": 16.1,
-        "total": 7483.4
+        "threshold": 10.6,
+        "morphology": 71.5,
+        "instance": 244.8,
+        "measure": 114.4,
+        "qc": 149.6,
+        "preview": 12.9,
+        "total": 1142.7
       },
       "heapMB": 256
     },
@@ -165,27 +165,27 @@
       "warmupCount": 5683,
       "heapGrewDuringWarmup": true,
       "consistent": true,
-      "totalMsMedian": 25828.5,
+      "totalMsMedian": 4496.5,
       "totalMsRuns": [
-        29589.2,
-        25828.5,
-        25988.5,
-        25306.3,
-        24334.2
+        4340.1,
+        4496.5,
+        3982.4,
+        4921.5,
+        4735.9
       ],
       "stagesMsMedian": {
         "decode": 0,
-        "channel": 46.3,
-        "background": 23423.3,
-        "denoise": 206.7,
+        "channel": 47.2,
+        "background": 1679.3,
+        "denoise": 209.7,
         "clahe": 0,
-        "threshold": 43.7,
-        "morphology": 272.3,
-        "instance": 951.9,
-        "measure": 211.4,
-        "qc": 607.3,
-        "preview": 62.2,
-        "total": 25828.2
+        "threshold": 45.1,
+        "morphology": 293.3,
+        "instance": 1215,
+        "measure": 224.3,
+        "qc": 570.9,
+        "preview": 61.8,
+        "total": 4496.3
       },
       "heapMB": 1024
     }
@@ -193,9 +193,12 @@
   "leak": {
     "size": 1024,
     "repeats": 20,
+    "criterion": "live OpenCV objects after analyze+qualityMetrics = 0 (Mat accounting)",
+    "trackedObjects": 56260,
+    "liveObjects": 0,
+    "pass": true,
     "heapBeforeMB": 1024,
     "heapAfterMB": 1024,
-    "growthBytes": 0,
-    "pass": true
+    "heapGrowthBytes": 0
   }
 }

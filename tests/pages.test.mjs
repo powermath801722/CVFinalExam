@@ -124,8 +124,29 @@ test('key scientific facts are present and match the measured sources', () => {
   const stats = JSON.stringify(PAGES.statistics);
   assert.ok(stats.includes('87.2%') && stats.includes('3.0%') && stats.includes('synthetic'));
   const morph = JSON.stringify(PAGES.morphometry);
-  for (const k of ['0.907', '+4.9%', '2.001', 'px²']) assert.ok(morph.includes(k), 'morphometry missing ' + k);
+  for (const k of ['0.907', '+4.9%', '1.984', 'px²']) assert.ok(morph.includes(k), 'morphometry missing ' + k);
   assert.ok(JSON.stringify(PAGES.validation).includes('strictly greater than 0.5'));
+});
+
+test('morphometry page carries the verbatim circularity callout from docs/notes/morphometry-page-notes.md', () => {
+  // Euler hand-off: the callout is the blockquote in the notes; only the markdown bold markers are removed.
+  const notes = readFileSync(join(root, 'docs/notes/morphometry-page-notes.md'), 'utf8');
+  const quoted = notes.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2).trimEnd()).join(' ').replace(/\*\*/g, '');
+  assert.match(quoted, /^Circularity is comparable only between objects of similar size\. On a pixel grid/);
+  const sec = PAGES.morphometry.sections.find((s) => s.callout);
+  assert.ok(sec, 'morphometry has a callout section');
+  assert.equal(sec.callout + ' ' + sec.paragraphs.join(' '), quoted, 'page callout differs from the notes');
+  const box = renderPage('morphometry', container()).all('DIV').find((d) => /\bcallout\b/.test(d.className));
+  assert.ok(box, 'callout is rendered');
+  assert.equal(box.getAttribute('role'), 'note');
+  assert.equal(box.textContent, quoted, 'rendered callout differs from the notes');
+});
+
+test('morphometry page states the default-off border/small exclusion and the 30-px small flag', () => {
+  const morph = JSON.stringify(PAGES.morphometry);
+  assert.ok(morph.includes('They are included by default'), 'border default wording');
+  assert.ok(morph.includes('fewer than 30 analysis pixels'), 'small threshold (SMALL_AREA_PX = 30, js/vision/pipeline.js)');
+  assert.ok(!morph.includes('excluded from size statistics by default'), 'old wrong default wording removed');
 });
 
 // ---- rendering -------------------------------------------------------------------------------------------------

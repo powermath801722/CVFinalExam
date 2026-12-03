@@ -152,6 +152,9 @@ function classify(e) {
   return { message: message || 'Unknown worker error', fatal: false };
 }
 
+/** Message-only view of classify() (kept for adversarial probes that call errorMessage directly). */
+function errorMessage(e) { return classify(e).message; }
+
 function post(msg, transfer) {
   self.postMessage(msg, transfer || []);
 }

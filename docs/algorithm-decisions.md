@@ -1,7 +1,7 @@
 # Algorithm decisions — preprocessing, segmentation, instance separation, Method Advisor
 
 **Owner:** Lumen (microscopy & segmentation). **Reviewers:** Verity (validation), Iris (OpenCV).
-**Status:** v1.0, written before any validation run. Every performance statement below is either cited, measured
+**Status:** v1.1 (after the pipeline.js peer review: decisions D11–D14 in docs/decision-log.md; advisor 1.1.0). v1.0 was written before any validation run. Every performance statement below is either cited, measured
 (command given) or labelled as a hypothesis. **No accuracy figure for our pipelines exists yet**; those come from
 `docs/validation-report.md` (Verity), run with the frozen configs in `benchmarks/configs.json`.
 
@@ -52,11 +52,56 @@ The **same** configuration must be applied to every image that is compared (Crom
 |---|---|---|---|
 | `background.method` | `tophat` | `none` · `tophat` · `gaussianDivide` | Uneven illumination biases thresholds and intensities (Smith 2015 CIDRE [35]; Peng 2017 BaSiC [34]) [E]. Single-image top-hat approximates rolling-ball subtraction (Sternberg 1983 [7]) [E]; set-based methods (BaSiC/CIDRE) are better but need many images → future work |
 | `background.radius` | 25 px | 3–200 px; **> largest object radius**, ≈ 2× expected radius | A white top-hat `I − open(I, B_r)` removes any bright structure the disk of radius *r* fits inside (opening deletes objects narrower than 2r, docs/22) [E]. 25 px keeps nuclei up to ≈ 40 px diameter with margin [R]. Too large → background estimate too smooth; too small → nuclei eroded/hollowed |
+| *implementation* | octagon (D13) | — | See §3.1: the top-hat uses an octagonal structuring element of radius r (alternating 3×3 cross / 3×3 square, r erosions then r dilations), not an exact ellipse |
 | `denoise.method` | `gaussian` | `none` · `gaussian` · `median` · `bilateral` | Gaussian suits read/shot-noise mixtures; median suits impulse noise; bilateral preserves edges but is slow (Tomasi & Manduchi 1998 [8]) [E] (docs/03 §4) |
 | `denoise.sigma` | 1.0 | 0.5–2 (advisor uses 1.5 for noisy images) | σ ≈ 1–2 px reduces speckle objects (docs/04) [R]; **σ comparable to the gap between nuclei merges them** [E] (docs/04 "When it hurts") |
 | `denoise.ksize` (median) | 3 | 3, 5, 7 | Median removes structures smaller than k/2 (docs/03) [E] |
 | `clahe.enabled` | false | — | CLAHE (Zuiderveld 1994 [5]; Pizer 1987 [6]) can raise separability but creates tile seams and **invalidates intensities**; off by default so a frozen comparison is not confounded [R] |
 | `clahe.clipLimit` / `tiles` | 2.0 / 8 | 1–4 / 4–16 | Conventional values (docs/04, `image-preprocessing` skill) [R] |
+
+### 3.1 Top-hat implementation: octagon decomposition (D13) [measured, synthetic]
+
+An exact elliptical structuring element of radius 25 costs O(r²) per pixel and made the top-hat ≈ 90% of the run time at
+2048². Since pipeline 1.1.0 (D13, D14) the opening is computed as r erosions alternating a 3×3 cross and a 3×3 square,
+then r dilations in mirrored order. This yields an **octagonal** structuring element: exact radius r on the axes, between
+square and diamond on the diagonals, a standard polygonal approximation of a disc (Gonzalez & Woods [47], ch. 9) [E].
+Cost is O(r) per pixel. It is applied at every radius so results do not change character at a size cut-off.
+
+Measured in Node v22.23.5 with the vendored OpenCV.js 4.12.0, swapping only the top-hat call
+(`node tests/adversarial/lumen/p3_tophat.mjs acc|time`). Timing: 2048² tile of the synthetic dense demo image
+(1440 nuclei), otsu+dtws, minimum of 2 runs after a warm-up run. Accuracy: 9 synthetic demo images × 10 frozen configs = 90 runs, against the exact ellipse.
+
+| Method | Background stage (ms) | Total (ms) | Σ\|Δcount\| vs exact | Area error vs exact, mean / p95 (%) | Verdict |
+|---|---|---|---|---|---|
+| Exact ellipse r 25 (pipeline 1.0.0) | 5518 | 6158 | 0 | 0 / 0 | reference; too slow |
+| **Octagon r 25 (pipeline 1.1.0)** | **396** | 971 | **1** | **0.11 / 0.45** | **adopted** |
+| Iterated ellipse r 5 × 5 | 1261 | 1824 | 0 | 0.04 / 0.20 | acceptable, 3× slower than octagon |
+| Opening on a ½-size copy, upsampled | 688 | 1412 | 65 | 2.33 / 10.7 | rejected |
+| Opening on a ¼-size copy, upsampled | 34 | 597 | 471 | 3.25 / 17.4 | rejected |
+| Radius cap | — | — | — | — | rejected without measurement: breaks "r > largest object radius" (§3 table) and hollows large nuclei [R] |
+
+**Limitation: the top-hat is a no-op on noisy images with zero-clipped pixels** [measured, synthetic]. The opening is a
+minimum filter followed by a maximum filter. Where a radius-r neighbourhood contains a pixel at 0, the background
+estimate becomes 0 and the top-hat returns the input unchanged. More generally, on noisy data the opening tracks the
+**lower noise envelope** rather than the background level. On tuning seeds 21–23 (generator conditions photons 50 and 15,
+falloff 0 or 0.6; 1.3–23% of pixels at 0), `tophat` gave results identical to `none` for otsu+dtws.
+Estimating the opening on a Gaussian σ 2 copy (and subtracting it from the unsmoothed image) restored the correction:
+
+| Condition (synthetic, mean of seeds 21–23, otsu+dtws, pipeline 1.1.0) | % pixels at 0 | none | tophat | tophat with σ 2 smoothed estimate |
+|---|---|---|---|---|
+| falloff 0.6, photons 50 | 2.39 | 0.988 / 0.914 / 0.976 | 0.988 / 0.914 / 0.976 | 1.000 / 0.940 / 0.978 |
+| falloff 0.6, photons 15 | 23.22 | 1.000 / 0.889 / 0.967 | 1.000 / 0.889 / 0.967 | 1.000 / 0.884 / 0.965 |
+| falloff 0, photons 50 | 1.32 | 1.000 / 1.000 / 0.989 | 1.000 / 1.000 / 0.989 | 1.000 / 0.998 / 0.989 |
+| falloff 0.6, photons 200 | 0.00 | 1.000 / 0.933 / 0.978 | 1.000 / 0.945 / 0.980 | 1.000 / 0.953 / 0.981 |
+| falloff 0, photons 200 | 0.00 | 1.000 / 1.000 / 0.991 | 1.000 / 1.000 / 0.991 | 1.000 / 1.000 / 0.991 |
+
+(cells = object F1 / DSB score / Dice; `node tests/adversarial/lumen/nu/thnoise.mjs`, see §8 d for the data recipe)
+
+The segmentation cost on this generator is small, because objects are high-contrast and Otsu tolerates 60% falloff.
+The finding matters for the *meaning* of the step: under noise the "background correction" silently does nothing.
+Proposal (open question 6, not yet decided): estimate the opening on a lightly smoothed copy. This is a pipeline change
+and would need a decision-log entry and a version bump. The QC warning "Possible clipping at zero" (> 0.5% of pixels at 0)
+already flags the images concerned.
 
 ## 4. The ten pipelines
 
@@ -82,20 +127,51 @@ suppresses flat background regions after top-hat [R].
 | Method | Rule | Parameters | Works when | Fails when | Evidence |
 |---|---|---|---|---|---|
 | **CC** (8-connected) | label connected foreground | connectivity 8 | Well-separated objects; exact and O(N) | **Touching objects merge** → systematic under-count, inflated area (a bias, not noise) | Malpica 1997 [4] [E]; docs/06 |
-| **DT-watershed** | markers = `D > α·max D` on smoothed L2 distance; watershed on −D | `alpha` 0.4 (0.2–0.7); `smoothSigma` 1.0 (0–3) | Round/convex touching nuclei with visible necks | **Over-splits** elongated or irregular cells (several DT maxima); **under-splits** pairs with wide necks; a single global α cannot serve very different object sizes in one image | Malpica 1997 [4]; Vincent & Soille 1991 [2]; Meyer 1994 [3]; Borgefors 1986 [10] [E] |
+| **DT-watershed** | markers = `D ≥ α·max D` (global max, with per-component rescue, D11) on smoothed L2 distance; in-mask priority flood on −D (D12) | `alpha` 0.4 (0.2–0.7); `smoothSigma` 1.0 (0–3) | Round/convex touching nuclei with visible necks | **Over-splits** elongated or irregular cells (several DT maxima); **under-splits** pairs with wide necks; a single global α cannot serve very different object sizes in one image | Malpica 1997 [4]; Vincent & Soille 1991 [2]; Meyer 1994 [3]; Borgefors 1986 [10] [E] |
 
-### 4.3 Touching-cell separation design [R]
+### 4.3 Touching-cell separation design [R] (revised in pipeline 1.1.0: D11, D12)
 1. Distance transform `cv.distanceTransform(bin, DIST_L2, 5)` (Borgefors [10]), Gaussian-smoothed with σ = `smoothSigma`
    to suppress spurious maxima from boundary noise (Meyer [3]: over-segmentation comes from spurious minima/maxima).
-2. Sure foreground `D > α·max(D)`; markers = its connected components; sure background = dilated mask; the band
-   between them is "unknown" and is flooded by `cv.watershed` (Vincent & Soille [2]).
-3. **α = 0.4** default: a marker survives if the object's local thickness exceeds 40% of the largest object's. Lower α →
-   fewer splits (merges persist); higher α → small nuclei lose their marker entirely and vanish, large ones over-split [R].
-   The global-α limitation (docs/06) is a known weakness; the local-maxima/h-maxima alternative stays a candidate to be
-   compared in the validation report, not a default.
-4. Expected behaviour, to be **measured** by Verity's touching-pair sweep (docs/06 Tests): split success should rise
+2. **Markers (D11).** Seeds = `D_s ≥ α·max(D_s)`, with the maximum taken over the **whole image** (the frozen α semantics: a
+   marker survives if the local thickness exceeds α times that of the thickest object). A connected component of the mask
+   that receives **no** seed under this rule then gets seeds `D_s ≥ α·max_component(D_s)` (**rescue**). Markers are the
+   connected components of the seed image.
+   * Why not the global max alone: it **silently deletes** small objects whose thickness is below α·max. They receive no
+     marker, are flooded by background, and no merge or warning is reported. On a mixed-size synthetic image
+     (isolated discs r 4 and r 18; touching pairs r 4, 10, 18; `node tests/adversarial/lumen/p5_mixed.mjs`), the global rule kept
+     14 of 38 objects at α 0.4 and deleted all 6 isolated small nuclei. At α 0.7 it also deleted all 8 medium-pair nuclei. Rescue kept every object.
+   * Why not the per-component max alone (pipeline 1.0.0, Iris): it lowers the effective α for every merged blob,
+     because the blob's own max is ≤ the image max. Measured on the synthetic touching demo image (40 nuclei; count / object F1):
+     otsu+dtws 29 / 0.725 (per-component) vs 36 / 0.921 (global); triangle+dtws 21 / 0.393 vs 31 / 0.732; adaptive-mean+dtws
+     30 / 0.743 vs 36 / 0.921. Rescue equals the global rule on this image.
+   * Lesson: the global α rule also acts as a **hidden size filter**. Its apparently better scores on very-noisy images
+     (adaptive thresholds: 283 → 40 objects) come from deleting marker-less noise specks, not from better separation. Specks
+     are the job of `minArea` and the threshold, not of the separation step.
+3. **Flood (D12).** A hierarchical-queue (priority) flood on the 8-bit relief `255 − D_s·255/max(D_s)`, **restricted to the
+   mask**: FIFO within a level, label assigned when a pixel is queued, no background marker and no dam lines (Vincent &
+   Soille [2]; Meyer [3]). It replaces `cv.watershed` because OpenCV's implementation gave **asymmetric partitions** on
+   this relief. A perfectly symmetric pair of r 18 discs was split 842 / 446 px before post-processing (final 1323 / 614;
+   truth ≈ 968 each), and the background marker captured ≈ 22% of the mask pixels (`node tests/adversarial/lumen/p8.mjs`).
+   The likely cause is that OpenCV orders its flood by the colour difference between neighbours rather than by grey level [H]:
+   not verified in the OpenCV source. The in-mask flood split the same pair 979 / 958. On the touching demo image the
+   DSB score of adaptive-gaussian+dtws rose from 0.740 to 0.914, and that of global+dtws from 0.612 to 0.714.
+   Combined effect of D11 + D12 over 50 runs (all demo images except un-inverted brightfield, 5 watershed pipelines; synthetic,
+   one image per condition): mean object F1 0.9136 → 0.9312, mean DSB 0.706 → 0.732. Verity is to confirm this on the tuning seeds
+   before the frozen test run.
+   (The 1.0.0 BFS re-assignment of dam/background-captured pixels was correct *given* `cv.watershed`. Without it, mean DSB over the
+   55 watershed runs on the demo images (pipeline 1.0.0) fell from 0.642 to 0.406, because every object lost its 1-px outer ring. The in-mask flood makes it unnecessary.)
+4. **α = 0.4** default. Lower α → fewer splits (merges persist); higher α → more splits, and elongated objects over-split.
+   With the rescue, a higher α no longer deletes small nuclei. The single global α still cannot serve very different
+   object sizes in one image; local-maxima/h-maxima markers remain a candidate (open question 4).
+5. **Known limitation: small or shallow-necked pairs are not split** [measured, synthetic]. In the mixed-size image,
+   touching pairs of r 4 and r 10 discs were not split at either α tried (0.4, 0.7); r 18 pairs split at α 0.7 but not at 0.4. Gaussian
+   denoising (σ 1) followed by thresholding rounds the concave neck, so the mask's neck is wider than the geometric one. A
+   symmetric r 18 pair with a geometric neck/peak ratio of 0.558 (computed on the ideal binary mask) was **not** split at
+   α 0.6 by the full pipeline, only at α 0.7 (`node tests/adversarial/lumen/p7_pair.mjs`). Under-counting of small touching
+   nuclei is therefore expected and must be stated with every count on dense small-nucleus images.
+6. Expected behaviour, to be **measured** by Verity's touching-pair sweep (docs/06 Tests): split success should rise
    with overlap depth (neck narrowing) and fall for elongated shapes [H].
-5. Border-touching objects are flagged (`touchesBorder`), not deleted by default (`removeBorder: false`), because their
+7. Border-touching objects are flagged (`touchesBorder`), not deleted by default (`removeBorder: false`), because their
    presence matters for counting while their size is biased low (docs/07).
 
 ### 4.4 Morphology defaults
@@ -113,9 +189,10 @@ suppresses flat background regions after top-hat [R].
 * It is the only **classical** column of the docs/21 B matrix that is ✔ or ✔✔ in **every** row (sparse, dense/touching, uneven
   illumination, high noise, brightfield after inversion, very sparse): top-hat removes the illumination failure of Otsu,
   σ 1 handles moderate noise, watershed addresses the dominant classical failure (merges, Caicedo et al. 2019 [17]).
-* Otsu rather than Triangle by default because typical nuclear fields are not extremely sparse, and Triangle
-  shrinks/omits objects on dense images (docs/05 sensitivity table) [R]. The advisor switches to Triangle when the
-  measured foreground fraction is < 5%.
+* Otsu rather than Triangle by default [measured, synthetic]: after the top-hat the background peak sits near 0 and Triangle
+  places T on its tail (T ≈ 17–19 on every fluorescence demo image), which dilates masks (Dice ≈ 0.83–0.84 vs 0.99 for
+  Otsu) and merges blurred neighbours (blurred demo image, triangle+cc object F1 0.33). Otsu did not fail at any sparsity tried
+  (§8 c). Since advisor 1.1.0, the switch to Triangle for foreground < 5% applies **only without background correction** (§7, B1).
 * It is a **robust prior, not an optimum** [R]. Which pipeline is best per condition is an empirical question answered
   by the validation report; if another pipeline wins clearly on the baseline condition, the default is revisited via a
   decision-log entry — never by tuning on the test set.
@@ -142,8 +219,8 @@ Each fired rule adds a plain-language reason quoting the **measured value**; the
 | A2 | modality phase | warn "generally unsuitable"; adaptive Gaussian (block odd ≥ 2d+1 or 51) + hole fill; confidence low; sparse/background rules suppressed | [E] halos (docs/01) → [R] |
 | A3 | modality DIC | warn "thresholding inappropriate"; confidence low | [E] (docs/01) |
 | A4 | modality unknown / unrecognised / colour-stained | state assumption; confidence low | [R] |
-| B1 | `foregroundFraction < 0.05` (null → rule skipped, said so) | `threshold: triangle` | [R] docs/08, docs/21 B; Otsu failure measured (§8) |
-| C1 | `backgroundCV > 0.15` | top-hat, radius ≈ `expectedDiameterPx` (= 2 × expected radius) or 25 | [R] docs/21 B; threshold value [H], see §8 |
+| B1 (v1.1) | `foregroundFraction < 0.05` **and** final `background.method === 'none'` (null → rule skipped, said so) | `threshold: triangle`; with a background correction: Otsu kept and the reason says why | [measured] §8 a, c. Within `advise()` this branch is currently unreachable (`none` is only proposed for dense images, C2); it is exported as `sparseThresholdRule()` for a user-edited config. Candidate for removal (§11 item 7) |
+| C1 | `backgroundCV > 0.15` | top-hat, radius ≈ `expectedDiameterPx` (= 2 × expected radius) or 25 | [R] docs/21 B; threshold value [H]. **Effectively inactive**: the estimator is offset-dependent and never exceeded 0.112 on 135 synthetic tuning images up to 60% falloff (§8 d). Replacement proposed in §8 d |
 | C2 | C1 **and** `foregroundFraction > 0.35` **and** not noisy | `background: none`, adaptive Gaussian (block odd ≥ 2d+1 or 51, C −5) | [H] dense fields leave the top-hat no background to open onto; docs/21 B marks adaptive ✘ under high noise, hence the noise guard |
 | D1 | `noiseSigma > 8` grey levels | Gaussian σ 1.5; extra merge caution if expected diameter < 10 px | [R] docs/04, docs/21 B; threshold [H], see §8 |
 | E1 | `laplacianVar < median − 3·MAD` of the project (`metadata.focusReference = {median, mad}`, computed by the UI from the project's images) | blur warning, confidence low | [R] docs/08 (relative focus within a set) |
@@ -154,7 +231,7 @@ Each fired rule adds a plain-language reason quoting the **measured value**; the
 
 Focus measures are content- and noise-dependent and no universal threshold exists [E] (Pertuz 2013 [32];
 Pech-Pacheco 2000 [33]); E1 is worded as "possible blur", never as rejection. Unit tests: `node --test tests/advisor.test.mjs`
-(21 tests, at least one per rule plus boundaries, purity and wording).
+(23 tests in advisor 1.1.0, at least one per rule plus boundaries, purity and wording).
 
 ## 8. Measurements behind the thresholds (synthetic)
 
@@ -204,6 +281,97 @@ Reproduce: generate the tuning seeds with the command above into a scratch direc
 `imageData`, and call `qualityMetrics` and `advise` as stated. The driver script was a scratch file, not committed [U].
 Measurement (a) is reproducible from the repository as is.
 
+**(c) Otsu vs Triangle on sparse images through the real pipeline** (review follow-up N2) [measured, synthetic].
+Data: tuning seeds 21–23 only, generated with the unmodified repository generator plus extra conditions (recipe in
+`tests/adversarial/lumen/nu/gen_nu.py`; images are written to a scratch directory, not the repository). Pipeline 1.1.0, default config except
+`background.method` and `threshold.method`; `node tests/adversarial/lumen/nu/sparse.mjs` and `sparse2.mjs`. Cells: object F1 / DSB / Dice (threshold T), mean of 3 seeds.
+
+| Nuclei (true FG %) | background | Otsu | Triangle |
+|---|---|---|---|
+| 1 (0.17%) | none | 1.000 / 1.000 / 0.994 (T 99) | 1.000 / 0.467 / 0.830 (T 30) |
+| 1 (0.17%) | tophat | 1.000 / 1.000 / 0.994 (T 86) | 1.000 / 0.467 / 0.833 (T 18) |
+| 5 (0.80%) | none | 1.000 / 1.000 / 0.991 (T 93) | 1.000 / 0.459 / 0.830 (T 30) |
+| 15 (2.42%) | none | 1.000 / 1.000 / 0.991 (T 96) | 1.000 / 0.437 / 0.830 (T 30) |
+| 15 (2.42%) | tophat | 1.000 / 1.000 / 0.991 (T 84) | 1.000 / 0.458 / 0.836 (T 19) |
+| 2, photons 15 | none / tophat | 1.000 / 0.956 (DSB) | 1.000 / 0.711 (DSB) |
+| example 02 image (2 discs, 0.6%) | none / tophat | 1.000 / 1.000 (T 93) | 1.000 / 0.533 (T 44) |
+
+(n 2, 3, 8 and photons 50 gave the same pattern: Otsu DSB ≥ 0.993 and Triangle ≤ 0.533 at photons ≥ 50.)
+
+Finding: the Otsu failure in (a) occurs on the **raw, un-denoised** example-02 image, whose background noise is wide
+(sum of uniforms, SD ≈ 15). Through the pipeline (Gaussian σ 1, with or without top-hat), the same image is segmented
+correctly by Otsu (T 93), while Triangle enlarges every object. Otsu's sparse-foreground failure is real [E] (docs/05),
+but in this pipeline it needs both very sparse objects and a background noise distribution wide relative to the
+object/background gap after denoising. That did not occur on any synthetic condition tried. Consequence: rule B1 is gated
+on `background: none` (advisor 1.1.0) and is a candidate for removal (§11).
+
+**(d) An offset-invariant illumination non-uniformity measure** (review follow-up N1 / open question 3) [measured, synthetic].
+*Problem.* The shipped `backgroundCV` = SD/mean of a smoothed opening. The mean includes the camera offset, so the value
+depends on offset. On demo image uneven-illumination: 0.090 at the original offset, 0.044 at +20 grey levels,
+0.022 at +60, and 0.092 at 0.5 × gain (`node tests/adversarial/lumen/p4_qc.mjs`). The generator's illumination is
+**multiplicative**: at 60% falloff the objects lose ≈ 45% of their intensity from centre to corners (mean object intensity 169.5 →
+93.4 on that image), while the dim background changes by only a few grey levels.
+
+*Ground truth.* For generator falloff f the true non-uniformity of the shading field is 1 − min/max = f.
+*Data.* Tuning seeds 21–23 only (no test seed generated or viewed). Falloff f ∈ {0, 0.15, 0.30, 0.45, 0.60} × 9 nuisance
+variants × 3 seeds = 135 images: base; offset 40 (vs 8); gain 120 (vs 200); photons 50 and 15; 15 and 90 nuclei (vs 40);
+extra blur σ 3; background level 0.20 (vs 0.08). Recipe: `tests/adversarial/lumen/nu/gen_nu.py` + `decode_nu.py`, then
+`node tests/adversarial/lumen/nu/nu2.mjs` (Node v22.23.5, OpenCV.js 4.12.0). It was run twice, from two scratch directories, with identical output.
+
+*Candidates.*
+* **M0** shipped `backgroundCV`: offset-dependent. At f 0.6: 0.087 (offset 8) vs 0.032 (offset 40); maximum over all
+  135 images 0.112, so it **never reached 0.15**. Not usable.
+* **M1** spread of the smoothed opening (p95 − p5) / (p99 − p50): 0.000 on every photons 50 / 15 image (the opening
+  follows the zero-clipped noise floor, §3.1); ≤ 0.087 elsewhere. Not usable.
+* **M2 / M9: object-contrast surface** (proposed). (i) Top-hat T = I − open(I, r) with r = `background.radius`: the
+  additive offset cancels. (ii) Gaussian σ 1 and Otsu on T give a provisional object mask (no segmentation needed).
+  (iii) 8 × 8 tiles; for each tile with ≥ 30 mask pixels take the p90 of T over mask pixels (M9; M2 uses the median).
+  (iv) Least-squares quadratic surface in normalised (x, y) through the tile values, plus an F statistic of
+  quadratic vs constant. (v) NU = 1 − min/max of the fitted surface over the image (gain cancels). Null when fewer than 16 tiles qualify.
+
+*Results for M9* (mean [min–max] over 3 seeds; F = mean F statistic):
+
+| Variant | f 0 | f 0.15 | f 0.30 | f 0.45 | f 0.60 |
+|---|---|---|---|---|---|
+| base | 0.14 [0.14–0.15] F 1 | 0.19 F 2 | 0.30 [0.29–0.30] F 4 | 0.42 F 7 | 0.55 [0.54–0.56] F 13 |
+| offset 40 | 0.14 [0.14–0.14] F 1 | 0.18 F 2 | 0.30 [0.29–0.30] F 4 | 0.42 F 7 | 0.55 [0.54–0.56] F 13 |
+| gain 120 | 0.15 [0.14–0.15] F 1 | 0.19 F 2 | 0.30 [0.30–0.30] F 4 | 0.42 F 7 | 0.55 [0.54–0.56] F 13 |
+| photons 50 | 0.12 F 1 | 0.17 F 2 | 0.28 F 5 | 0.39 F 8 | 0.51 F 13 |
+| photons 15 | 0.08 F 1 | 0.12 F 1 | 0.25 F 4 | 0.36 F 8 | 0.45 F 14 |
+| 15 nuclei | **0.31 [0.24–0.35]** F 3 | 0.33 F 3 | 0.40 F 5 | 0.50 F 7 | 0.62 F 11 |
+| 90 nuclei | 0.13 [0.09–0.19] F 1 | 0.21 F 4 | 0.34 F 11 | 0.46 F 24 | 0.57 F 40 |
+| blur σ 3 | 0.15 F 1 | 0.20 F 1 | 0.30 F 3 | 0.42 F 6 | 0.54 F 8 |
+| background 0.20 | 0.13 F 1 | 0.18 F 2 | 0.29 F 4 | 0.42 F 8 | 0.55 F 14 |
+
+Decision rule "possible uneven illumination of objects" = NU > 0.35 **and** F > 5. Over the 27 images per falloff level:
+false alarms at f 0: **0 / 27**; detections at f 0.15: 1 / 27, f 0.30: 2 / 27, f 0.45: **24 / 27**, f 0.60: **26 / 27**
+(NU > 0.30 and F > 5: 0 / 27, 1, 4, 25, 26). Without the F gate, NU alone gave 1–2 false alarms, all from 15-nuclei images.
+Using M2 (tile median) instead of p90 reads low under blur (f 0.6 → 0.46): the global Otsu cut truncates dim tiles.
+
+*Interpretation* [measured on synthetic data; transfer to real data H]:
+1. M9 is **exactly offset- and gain-invariant** (base, offset 40 and gain 120 agree to two decimals) and nearly unbiased
+   for f ≥ 0.3 with ≥ 40 nuclei. The floor at f 0 (≈ 0.14) comes from the generator's per-nucleus brightness spread
+   (0.75–1.0). It rises with few objects (0.31 at 15 nuclei), hence the F gate.
+2. It reliably detects **≈ 45% or more** shading of the objects, not 30%. It needs objects (≥ 16 tiles with signal) and
+   returns null otherwise ("not assessable").
+3. Favourable bias: the generator's shading is exactly quadratic and radial, which the quadratic surface fits perfectly. Real
+   nuclei vary more in brightness (e.g. DNA content differs about 2× between G1 and G2) [H], which raises the floor. The
+   thresholds must therefore be re-checked on any real reference set before they are trusted.
+4. Practical meaning: with the default top-hat, segmentation was **not** harmed by 60% falloff on this generator
+   (uneven demo image, otsu+dtws object F1 1.000). The consequence that matters is **intensity bias**: mean and
+   integrated intensity are measured on the raw channel and depend on position. Neither top-hat nor adaptive thresholding
+   corrects them; that needs flat-field correction (e.g. BaSiC [34], CIDRE [35]), outside the app.
+
+*Recommendation* (owner Lumen; implementation Iris; needs a decision-log entry):
+* Replace `backgroundCV` and its warning with M9 (`illuminationNU`, plus `illuminationF` and the tile count) in `qualityMetrics`.
+  Warning text: "Possible uneven illumination of the objects: fitted object-contrast surface varies by NU (F); mean and
+  integrated intensities depend on position. Segmentation may still be fine; flat-field correction is outside the app."
+* Advisor C1: **no config change** (the default already uses top-hat), a warning-only reason quoting NU. C2
+  (dense → adaptive) keeps its hypothesis status [H] and is re-triggered from M9 (NU > 0.35, F > 5 and FG > 0.35). It
+  is not validated; Verity's sweep decides.
+* If the team does not adopt M9: **remove** the `backgroundCV` warning and rule C1/C2. A rule that never fires on 60%
+  falloff, and whose value changes with the camera offset, gives false reassurance.
+
 ## 9. Synthetic generator specification (requirements for `tests/fixtures/generate.py`)
 
 Verity's generator (SIMCEP-style, Lehmussola 2007 [36]; a simplified re-implementation, not SIMCEP itself) already
@@ -242,10 +410,15 @@ bound** for real data.
 ## 11. Open questions / to be measured
 1. Best pipeline per docs/23 condition and whether the default survives (Verity).
 2. Split success vs overlap for α ∈ {0.3, 0.4, 0.5} (touching-pair sweep).
-3. `backgroundCV` is offset- and noise-sensitive (§8 b, finding 3). Proposal for Iris [H]: an offset-invariant
-   non-uniformity measure, e.g. SD of the smoothed background estimate divided by (p99 − median) of the channel, or the
-   CV of a smoothed *foreground envelope* (closing) to see multiplicative shading of the objects; then re-calibrate C1
-   on the tuning set only.
-4. Local-maxima (h-maxima-like) markers vs global α on mixed-size images (docs/06).
+3. **Status (v1.1):** the shipped `backgroundCV` is still offset-dependent and inactive (max 0.112 on 135 synthetic tuning
+   images up to 60% falloff). The proposed background-spread measure (M1) failed. The object-contrast surface M9 works on
+   the generator (§8 d): 0 / 27 false alarms and 24–26 / 27 detections at ≥ 45% falloff. Decision needed: adopt M9, or remove the
+   warning and C1/C2. Either way, re-check on real data before trusting thresholds.
+4. Local-maxima (h-maxima-like) markers vs global α with rescue (D11) on mixed-size images (docs/06); small touching
+   pairs (r ≈ 4 px) are not split by either rule tried (§4.3 item 5).
 5. A focus measure that is robust to noise (e.g. Laplacian variance after light denoising, or relative Tenengrad) so that
    rule E1 can detect σ 3 blur (§8 b, finding 2).
+6. Top-hat on noisy, zero-clipped images is a no-op (§3.1). Candidate fix: estimate the opening on a Gaussian σ ≈ 2 copy;
+   needs a decision-log entry, a version bump and a validation run.
+7. Advisor rule B1 (sparse → Triangle) has no supporting measurement inside this pipeline (§8 c); remove it unless a
+   condition is found where Otsu fails after denoising.

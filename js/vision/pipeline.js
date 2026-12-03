@@ -50,8 +50,8 @@
 
   // Numeric parameter schema: [min, max, kind]. Out-of-range values are clamped; non-finite / wrong type throws.
   const PARAM_SCHEMA = deepFreeze({
-    maxSide: [64, 16384, 'int'],
-    'background.radius': [1, 250, 'int'],
+    maxSide: [64, 4096, 'int'],   // D15: 4096 cap (4096² default measured 25.8 s in Node, heap 1 GB)
+    'background.radius': [1, 250, 'int'],   // N8: octagon top-hat r=250 at 2048² measured 4.7 s; gaussianDivide r=250 17.0 s
     'denoise.sigma': [0.1, 20, 'num'],
     'denoise.ksize': [3, 31, 'odd'],
     'clahe.clipLimit': [0.1, 40, 'num'],
@@ -68,6 +68,9 @@
 
   const SMALL_AREA_PX = 30;          // objects below this many ANALYSIS pixels: shape descriptors unreliable (docs/07)
   const BILATERAL_SIGMA_COLOR = 25;  // fixed intensity sigma for the bilateral filter (8-bit grey levels)
+  // N8: bilateral cost explodes for large windows with small sigmaSpace (2048², measured in Node: d=21 σ=1 2.1 s,
+  // d=25 5.1 s, d=29 25.2 s, d=31 37.5 s; d=31 σ≥5 4.9 s). For method 'bilateral' denoise.ksize is clamped to this value.
+  const BILATERAL_KSIZE_MAX = 21;
   const QC_BG_SIDE = 128;            // background-uniformity estimate computed on a ≤128 px copy
 
   // ---------------------------------------------------------------------------------------------- utilities
@@ -92,18 +95,14 @@
   }
 
   /**
-   * OpenCV.js throws C++ exceptions as numbers (pointer to the exception object). Decode cv::Exception::msg:
-   *  1) cv.exceptionFromPtr when present (present and working in the Node load of the vendored 4.12.0 build; Forge
-   *     reported it missing in the worker), accepted only if the text starts with "OpenCV(";
-   *  2) fallback (moved from workers/vision.worker.js, Forge): read the libc++ std::string `msg` at offset 4 of the
-   *     cv::Exception object (wasm32; long-string flag = high bit of byte 11), accepted only if it starts with "OpenCV(".
-   * Anything else (e.g. std::bad_alloc on heap exhaustion) → null.
+   * OpenCV.js throws C++ exceptions as numbers (pointer to the exception object). Decode cv::Exception::msg by reading
+   * the libc++ std::string `msg` at offset 4 of the object (wasm32; long-string flag = high bit of byte 11), with every
+   * address bounds-checked against the current heap; accepted only if the text starts with "OpenCV(" (Forge's decoder).
+   * D15: cv.exceptionFromPtr is NEVER called — with a garbage pointer (−1, heap−1, 1<<30) it crashes the whole Chromium
+   * renderer (Probe). Anything else (e.g. std::bad_alloc on heap exhaustion) → null.
    */
   function decodeCvException(cv, ptr) {
-    if (!cv || typeof ptr !== 'number') return null;
-    if (typeof cv.exceptionFromPtr === 'function') {
-      try { const ex = cv.exceptionFromPtr(ptr); if (ex && typeof ex.msg === 'string' && /^OpenCV\(/.test(ex.msg)) return ex.msg; } catch (_) { /* fall through */ }
-    }
+    if (!cv || typeof ptr !== 'number' || !Number.isInteger(ptr)) return null;
     try {
       const H = cv.HEAPU8;   // fresh view
       if (!H || ptr <= 0 || ptr + 16 > H.length) return null;
@@ -180,6 +179,7 @@
       if (kind === 'odd' && x % 2 === 0) x = x + 1 <= hi ? x + 1 : x - 1;   // OpenCV requires odd apertures
       obj[k] = x;
     }
+    if (cfg.denoise.method === 'bilateral' && cfg.denoise.ksize > BILATERAL_KSIZE_MAX) cfg.denoise.ksize = BILATERAL_KSIZE_MAX;   // N8
     const u = cfg.calibration.umPerPixel;
     if (u !== null && (typeof u !== 'number' || !Number.isFinite(u) || u <= 0)) throw new Error('invalid calibration.umPerPixel: must be null or a positive number');
     return cfg;
@@ -704,5 +704,5 @@
     }
   }
 
-  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException };
+  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, BILATERAL_KSIZE_MAX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException };
 });

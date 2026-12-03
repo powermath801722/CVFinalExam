@@ -22,7 +22,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const VIRTUAL = {
   '/__test/index.html': ['text/html; charset=utf-8', '<!doctype html><meta charset="utf-8"><title>worker test</title><script type="module" src="/__test/harness.js"></script><p>worker test</p>'],
   '/__test/harness.js': ['text/javascript; charset=utf-8', `
-import { VisionClient } from '/js/worker-client.js';
+import { VisionClient, preflight } from '/js/worker-client.js';
+// count Worker constructions (coalesced-recovery check)
+const W0 = window.Worker; window.__w = { created: 0 }; window.Worker = class extends W0 { constructor(...a) { super(...a); window.__w.created++; } };
 function makeImage(n, seed = 1) {
   const c = new OffscreenCanvas(n, n); const g = c.getContext('2d');
   g.fillStyle = 'rgb(25,25,25)'; g.fillRect(0, 0, n, n);
@@ -35,7 +37,12 @@ function makeImage(n, seed = 1) {
   }
   return g.getImageData(0, 0, n, n);
 }
-window.T = { VisionClient, makeImage };
+function rawWorker(url) {
+  const w = new Worker(url); let n = 0; const waiters = new Map();
+  w.onmessage = (ev) => { const m = ev.data; if (m.type === 'progress') return; const r = waiters.get(m.id); if (r) { waiters.delete(m.id); r(m); } };
+  return { w, call(msg, transfer = []) { const id = ++n; return new Promise((r) => { waiters.set(id, r); w.postMessage({ id, ...msg }, transfer); }); } };
+}
+window.T = { VisionClient, preflight, makeImage, rawWorker };
 window.__harnessReady = true;
 `],
 };
@@ -55,6 +62,17 @@ const STUB_PIPELINE = `(function (root) { // TEST-ONLY STUB (served from memory 
   root.MSRLPipeline = { VERSION: 'stub', DEFAULT_CONFIG: {}, analyze: analyze, qualityMetrics: function () { return { warnings: [] }; } };
 })(self);`;
 
+// Mat accounting (same idea as countingCv in tests/vision.test.mjs): wraps self.cv so every embind object the pipeline
+// receives is tracked; live() = tracked objects not yet deleted. Evaluated inside the worker by Playwright.
+const COUNTING_CV = `(() => {
+  const real = self.cv; const tracked = []; const seen = new Set();
+  const reg = (v) => { if (v && typeof v === 'object' && typeof v.isDeleted === 'function' && !seen.has(v)) { seen.add(v); tracked.push(v);
+    for (const m of ['clone', 'get']) if (typeof v[m] === 'function') { const f = v[m].bind(v); v[m] = (...a) => reg(f(...a)); } } return v; };
+  self.cv = new Proxy(real, { get(o, k) { const v = o[k]; if (typeof v !== 'function') return v;
+    if (k === 'Mat' || k === 'MatVector' || k === 'CLAHE') return new Proxy(v, { construct: (T, a) => reg(new T(...a)) });
+    if (/^[A-Z]/.test(k)) return v; return (...a) => reg(v.apply(o, a)); } });
+  self.__acct = { tracked, live: () => tracked.filter((m) => !m.isDeleted()).length };
+})()`;
 const pipelineExists = fs.existsSync(path.join(ROOT, 'js/vision/pipeline.js'));
 if (!pipelineExists && !USE_STUB) { console.error('FAIL: js/vision/pipeline.js not found (use --stub for a protocol-only smoke test)'); process.exit(2); }
 if (USE_STUB && pipelineExists) console.warn('note: --stub ignored because js/vision/pipeline.js exists');
@@ -155,7 +173,7 @@ try {
   // 5. watchdog
   const r5 = await page.evaluate(async () => {
     const states = [];
-    const c = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 30, onState: (s) => states.push(s) });
+    const c = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 30, timeoutPerMegapixelMs: 0, onState: (s) => states.push(s) });
     await c.init();
     let msg = null;
     try { await c.analyze(T.makeImage(2048, 2), {}); } catch (e) { msg = e.message; }
@@ -199,14 +217,100 @@ try {
   check('same 2048² image twice on a fresh worker → identical count > 0 (heap growth must not change results)', r6b.a === r6b.b && r6b.a > 0,
     `first ${r6b.a}, second ${r6b.b}, heap ${(r6b.before / 2 ** 20).toFixed(0)} → ${(r6b.hA / 2 ** 20).toFixed(0)} MB during first job`);
 
-  // 7. heap stability over 10 jobs
+  // 7. N7 leak check by Mat accounting inside the worker (Proxy over self.cv counts live embind objects); heap = info only
+  const wk7 = await newWorkerOf(page, () => page.evaluate(async () => { window.c7 = new T.VisionClient({ url: '/workers/vision.worker.js' }); await c7.init(); }));
+  await wk7.evaluate(COUNTING_CV);
   const r7 = await page.evaluate(async () => {
     const img = T.makeImage(1024, 11); const heaps = [];
-    for (let i = 0; i < 2; i++) await client.analyze(img, {});    // warm-up
-    for (let i = 0; i < 10; i++) { await client.analyze(img, {}); heaps.push((await client.memory()).heap); }
+    for (let i = 0; i < 2; i++) await c7.analyze(img, {});
+    for (let i = 0; i < 10; i++) { await c7.analyze(img, {}); await c7.qc(img, {}); heaps.push((await c7.memory()).heap); }
     return heaps;
   });
-  check('heap stable across 10 jobs (1024², after 2 warm-ups)', r7.every((h) => h === r7[0]), `heap MB ${r7.map((h) => (h / 2 ** 20).toFixed(0)).join(',')}`);
+  const acct = await wk7.evaluate(() => ({ tracked: self.__acct.tracked.length, live: self.__acct.live() }));
+  await page.evaluate(() => c7.dispose());
+  check('no leaked OpenCV objects after 12 analyze + 10 qc jobs (Mat accounting in worker)', acct.tracked > 100 && acct.live === 0,
+    `tracked ${acct.tracked} objects, live ${acct.live}; heap MB (info) ${r7.map((h) => (h / 2 ** 20).toFixed(0)).join(',')}`);
+
+  // ---------------- D15 / Probe regression tests ----------------
+  // R1 (B2) worker source never calls cv.exceptionFromPtr
+  const src = fs.readFileSync(path.join(ROOT, 'workers/vision.worker.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  check('B2 worker never calls cv.exceptionFromPtr', !/exceptionFromPtr/.test(src));
+
+  // R2 (B1) raw worker: undecodable numeric throw → fatal:true, exceptionFromPtr untouched, module poisoned for later requests
+  const wkR = await newWorkerOf(page, () => page.evaluate(async () => { window.rw = T.rawWorker('/workers/vision.worker.js'); await rw.call({ type: 'init' }); }));
+  await wkR.evaluate(() => { self.__efp = 0; self.cv.exceptionFromPtr = () => { self.__efp++; return { msg: 'OpenCV(x)' }; }; self.MSRLPipeline.analyze = () => { throw 120; }; });
+  const rr = await page.evaluate(async () => {
+    const img = T.makeImage(128); const a = await rw.call({ type: 'analyze', imageData: { data: img.data, width: 128, height: 128 }, config: {} });
+    const b = await rw.call({ type: 'qc', imageData: { data: img.data, width: 128, height: 128 }, config: {} });
+    const m = await rw.call({ type: 'memory' });
+    return { a, b, m };
+  });
+  const efp = await wkR.evaluate(() => self.__efp);
+  await page.evaluate(() => rw.w.terminate());
+  check('B1 undecodable numeric throw → error fatal:true; later requests fatal (poisoned); exceptionFromPtr not called',
+    rr.a.type === 'error' && rr.a.fatal === true && rr.b.type === 'error' && rr.b.fatal === true && rr.m.result && rr.m.result.poisoned === true && efp === 0,
+    `first: "${rr.a.message}" [${rr.a.code}/${rr.a.stage}]; next qc: "${String(rr.b.message).slice(0, 90)}…" [${rr.b.code}]; efp calls ${efp}`);
+
+  // R3 (B1) client: fatal → reason 'fatal', restart, next job succeeds (numeric throw and RuntimeError 'null function')
+  for (const [label, inject] of [['numeric 120', 'throw 120;'], ['RuntimeError null function', "throw new WebAssembly.RuntimeError('null function or function signature mismatch');"]]) {
+    const wkF = await newWorkerOf(page, () => page.evaluate(async () => {
+      window.cf = new T.VisionClient({ url: '/workers/vision.worker.js' }); window.cfStates = []; cf.onState = (s) => { if (cfStates.at(-1) !== s) cfStates.push(s); };
+      await cf.init(); window.cfCreated = __w.created; }));
+    await wkF.evaluate(`self.MSRLPipeline.analyze = () => { ${inject} };`);
+    const rf = await page.evaluate(async () => {
+      let e1 = null; try { await cf.analyze(T.makeImage(256), {}); } catch (e) { e1 = { message: e.message, reason: e.reason, code: e.code, stage: e.stage }; }
+      const next = await cf.analyze(T.makeImage(256, 2), {});
+      const out = { e1, next: next.count, states: cfStates.join('→'), spawned: __w.created - cfCreated, state: cf.state }; cf.dispose(); return out;
+    });
+    check(`B1 client fatal (${label}) → reject reason 'fatal', worker restarted, next job OK`,
+      rf.e1 && rf.e1.reason === 'fatal' && rf.next > 0 && rf.spawned === 1 && /error→recovering→ready/.test(rf.states) && !/error→ready→processing→error/.test(rf.states),
+      `${rf.e1 && rf.e1.message} | states ${rf.states} | spawned ${rf.spawned} | next count ${rf.next}`);
+  }
+
+  // R4 (B2) pre-flight refusals: client (no worker message) and worker (raw, before any Wasm call)
+  const rp = await page.evaluate(async () => {
+    const out = {}; const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); await c.init(); const made = __w.created;
+    try { const n = 14000; await c.analyze({ data: new Uint8ClampedArray(n * n * 4), width: n, height: n }, {}); out.big = 'resolved'; }
+    catch (e) { out.big = { reason: e.reason, code: e.code, stage: e.stage, message: e.message }; }
+    try { await c.analyze({ data: new Uint8Array(4), width: 1.5, height: 1 }, {}); } catch (e) { out.badDims = e.message; }
+    try { await c.analyze({ data: [1, 2, 3, 4], width: 1, height: 1 }, {}); } catch (e) { out.badType = e.message; }
+    out.rgba = (() => { try { T.preflight(14500, 14500, 2048); return 'allowed'; } catch (e) { return e.message; } })();
+    out.footprint = (() => { try { T.preflight(13000, 13000, 2048); return 'allowed'; } catch (e) { return e.message; } })();
+    out.next = (await c.analyze(T.makeImage(256), {})).count; out.spawned = __w.created - made; out.heap = c.info.heap; c.dispose();
+    const rw2 = T.rawWorker('/workers/vision.worker.js'); await rw2.call({ type: 'init' });
+    const n = 14000; const buf = new Uint8Array(n * n * 4);
+    out.worker = await rw2.call({ type: 'analyze', imageData: { data: buf, width: n, height: n }, config: {} }, [buf.buffer]);
+    out.workerNext = (await rw2.call({ type: 'memory' })).type; rw2.w.terminate();
+    return out;
+  });
+  check('B2 client pre-flight refuses 14000² plain RGBA (748 MiB; est. 1072 MB) with reason too-large; no respawn; next job OK',
+    rp.big && rp.big.reason === 'too-large' && rp.big.stage === 'preflight' && rp.next > 0 && rp.spawned === 0, rp.big && rp.big.message);
+  check('B2 RGBA rule refuses 14500² (802 MiB > 768 MiB)', /limit 768 MiB/.test(rp.rgba), rp.rgba);
+  check('B2 footprint rule refuses 13000² (845+92 MB est.)', /Estimated Wasm memory/.test(rp.footprint), rp.footprint);
+  check('B2 worker pre-flight refuses 14000² before Wasm (code too-large, not fatal)', rp.worker.type === 'error' && rp.worker.code === 'too-large' && !rp.worker.fatal && rp.workerNext === 'result',
+    `${rp.worker.message} [${rp.worker.stage}]`);
+  check('N4 plain-object validation (safe-integer dims, typed data)', /safe integers/.test(rp.badDims) && /Uint8ClampedArray or Uint8Array/.test(rp.badType), `${rp.badDims} | ${rp.badType}`);
+
+  // R5 N1 snapshot at enqueue; N2 coalesced restarts; N6 heap on error; N8 scaled watchdog
+  const rn = await page.evaluate(async () => {
+    const out = {}; const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); await c.init();
+    const img = T.makeImage(256, 5); const expected = (await c.analyze(img, {})).count;
+    const slow = c.analyze(T.makeImage(1024, 1), {});
+    const plain = { data: new Uint8ClampedArray(img.data), width: 256, height: 256 }; const qp = c.analyze(plain, {}); plain.data.fill(0);
+    const id2 = new ImageData(new Uint8ClampedArray(img.data), 256, 256); const qi = c.analyze(id2, {}); id2.data.fill(0);
+    const b = await createImageBitmap(img); const qb = c.analyze(b, {}); b.close();
+    await slow; out.snap = [(await qp).count, (await qi).count, (await qb).count]; out.expected = expected;
+    const made = __w.created; for (let i = 0; i < 40; i++) c.restart(); c.cancel(); c.cancel();
+    while (c.state !== 'ready') await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 200)); out.spawned = __w.created - made;
+    c.info.heap = -1; try { await c.analyze(T.makeImage(64), { threshold: { method: 'nope' } }); } catch (_) {} out.heapAfterError = c.info.heap;
+    out.timeout4096 = c._jobTimeout({ analysis: T.preflight(4096, 4096, 4096) }); out.timeout512 = c._jobTimeout({ analysis: T.preflight(512, 512, 2048) });
+    c.dispose(); return out;
+  });
+  check('N1 source snapshotted at enqueue (caller zeroes/closes after call)', rn.snap.every((x) => x === rn.expected), `counts ${rn.snap.join(',')} expected ${rn.expected}`);
+  check('N2 42 synchronous restart/cancel calls spawn exactly one worker', rn.spawned === 1, `spawned ${rn.spawned}`);
+  check('N6 info.heap updated by error replies', rn.heapAfterError > 0, `heap ${rn.heapAfterError}`);
+  check('N8 watchdog scales with pixels (10 s/MP, floor 60 s)', rn.timeout512 === 60000 && Math.round(rn.timeout4096) === 167772, `512²: ${rn.timeout512} ms, 4096² full: ${Math.round(rn.timeout4096)} ms`);
 } catch (e) {
   check('test harness', false, e && e.stack || String(e));
 } finally {
@@ -217,6 +321,12 @@ try {
   server.close();
 }
 
+async function newWorkerOf(page, start) {
+  const before = new Set(page.workers());
+  await start();
+  for (let i = 0; i < 200; i++) { const w = page.workers().find((x) => !before.has(x)); if (w) return w; await new Promise((r) => setTimeout(r, 10)); }
+  throw new Error('new worker not found');
+}
 function dedupe(a) { return a.filter((s, i) => s !== a[i - 1]).join('→'); }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} checks passed${pipelineExists ? '' : ' (STUB pipeline — protocol smoke test only)'}`);
