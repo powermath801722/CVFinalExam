@@ -181,7 +181,7 @@ sentence reworded), `docs/test-plan.md` (paths and D19 row), `docs/reviews/forge
 `knowledge/netlify-deploy/examples/03-post-deploy-check.sh`, `knowledge/netlify-deploy/docs/02-caching-mime-csp.md`,
 `knowledge/opencv-expert/docs/01-loading-and-readiness.md`, `tools/skills_content.py`, `tools/gen_knowledge_index.py`,
 `tests/adversarial/wren/t8.mjs`, `.claude/skills/opencv-js/SKILL.md` (generated), and `vendor/opencv-4.12.0/` (moved).
-Not changed: `CLAUDE.md` (restored to its original text; line 10 still names `vendor/opencv/opencv.js`, for the owner to decide).
+`CLAUDE.md` line 10 updated by Atlas to `vendor/opencv-4.12.0/opencv.js` (factual path per D19; handoff row 89).
 
 Commit state: at the time of this section, Step 11 changes are in the shared working tree and partly included in other agents'
 snapshot commits on the same branch (for example `85eef9a`, `dc9f539`). This report did not commit or push anything.
