@@ -1,7 +1,13 @@
 # 22 — Mathematical reference
 
 ## Filtering
-* Gaussian: `G_σ(x,y) = (1/2πσ²) exp(−(x²+y²)/2σ²)`; kernel size ≈ `2⌈3σ⌉+1`.
+* Gaussian: `G_σ(x,y) = (1/2πσ²) exp(−(x²+y²)/2σ²)`. With `ksize = Size(0, 0)` (every `GaussianBlur` call in
+  `js/vision/pipeline.js`) OpenCV derives the kernel from σ and the **input depth**: ≈ `6σ+1` (rounded, odd) for 8-bit input,
+  ≈ `8σ+1` for 32F input. Measured [measured, synthetic] (OpenCV.js 4.12.0, Node; `Size(0,0)` output compared bit-for-bit with
+  explicit odd sizes on a random 256×64 image): 8U σ = 1/2/5 → identical to ksize 7/13/31 (smallest identical size; larger
+  sizes can also match because 8-bit rounding zeroes the tails), 32F σ = 1/2/5 → identical only to ksize 9/17/41. In the
+  pipeline the 32F case applies to the gaussianDivide background (σ = radius) and the watershed smoothing of the distance map;
+  every other Gaussian runs on 8-bit data.
 * Laplacian: `∇²I = ∂²I/∂x² + ∂²I/∂y²`; 3×3 kernel `[[0,1,0],[1,−4,1],[0,1,0]]`.
 * Bilateral: `I'(p) = (1/W) Σ_q G_σs(‖p−q‖) G_σr(|I_p − I_q|) I_q`.
 
@@ -18,6 +24,13 @@
 * Erosion `A ⊖ B = {z | B_z ⊆ A}`; dilation `A ⊕ B = {z | (B̂)_z ∩ A ≠ ∅}`.
 * Opening `A ∘ B = (A ⊖ B) ⊕ B`; closing `A • B = (A ⊕ B) ⊖ B`.
 * White top-hat `I − (I ∘ B)`.
+  **Implemented** (preprocessing, `tophatOctagon` in `js/vision/pipeline.js`): `T = max(0, I − (G_2 * I) ∘ B_oct(r))`, i.e. three
+  deviations from the textbook form: (i) B is an **octagon** of radius r built from r alternating 3×3 cross / 3×3 square
+  erosions followed by the mirrored dilations, O(N·r) instead of O(N·r²) for an exact disc (D13; area change vs the exact
+  ellipse mean 0.11 %, p95 0.45 % [measured, synthetic, Lumen]); (ii) the opening is estimated on a **Gaussian σ = 2 copy**
+  `G_2 * I` and subtracted from the unsmoothed I (D18; keeps a background estimate on noisy, zero-clipped images, K11);
+  (iii) the subtraction saturates at 0 (8-bit `cv.subtract`). The M9 QC top-hat (D17) uses no σ2 smoothing and a
+  'regular' octagon (≈ round(r(√2−1)) square steps spread among crosses), closer to a disc on the diagonals.
 
 ## Distance transform
 `D(p) = min_{q ∈ background} ‖p − q‖₂`. The pipeline calls `cv.distanceTransform(bin, dist, DIST_L2, 5)`
@@ -42,8 +55,10 @@ Implemented definitions (js/vision/pipeline.js):
   `fillConvexPoly` (D10). Both are pixel counts, so solidity ≤ 1 and holes lower it.
 * `P` = `arcLength` of the **outer** 8-connected contour through boundary-pixel centres (`RETR_EXTERNAL`,
   `CHAIN_APPROX_NONE`). Holes add nothing. P = 0 for a 1-px object, and then circularity = `null`.
-* Moments: pixel-centre sums with `μ20 += 1/12`, `μ02 += 1/12` (unit-square pixel extent). Orientation
-  `θ = ½ atan2(2μ11, μ20 − μ02)` in degrees, in (−90°, 90°], measured from +x toward +y with y down.
+* Moments: binary pixel-centre sums; the unit-square pixel extent adds `1/12` to the **normalised** moments,
+  `c20 = μ20/μ00 + 1/12`, `c02 = μ02/μ00 + 1/12`, `c11 = μ11/μ00` (equivalently μ20 += μ00/12; code: `sxx/A − x̄² + 1/12`).
+  Hence λ2 ≥ 1/12. Orientation `θ = ½ atan2(2c11, c20 − c02)` (the 1/12 terms cancel in the difference) in degrees, in
+  (−90°, 90°], measured from +x toward +y with y down; numerically arbitrary when aspect ratio ≈ 1.
 * Units: with s = µm/px and analysis-to-original scale f, areas × (f·s)², lengths × f·s, centroid
   `(c + ½)·f − ½` (pixel-centre convention), bbox `[x0·f, y0·f, w·f, h·f]` (pixel-edge convention).
   Integrated intensity = Σ I × f² (INTER_AREA keeps the block mean).

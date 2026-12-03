@@ -18,19 +18,22 @@ const ERR = (message, reason, extra) => Object.assign(new Error(message), { reas
 
 // D15 limits (mirrored in workers/vision.worker.js; keep in sync). Footprint coefficients recalibrated in D15 amendment 2
 // (Forge, K8) from the measured sbrk high-water mark of pipeline 1.1.0 on a fresh module per case (docs/performance-report.md §5):
-//   original-size copies (RGBA Mat + grey)      5.0 B per original px      (measured 5.00)
-//   analysis-size work, any non-gaussianDivide  ≤ 43.4 B per analysis px   (default, tophat r=250, bilateral 21, CLAHE, adaptive, watershed)
-//   gaussianDivide adds five 32F temporaries    ≤ +20.0 B per analysis px  (measured 63.4 total)
+//   original-size copies (RGBA Mat + grey)      5.0 B per original px      (exact allocation count: NO margin)
+//   analysis-size work, any non-gaussianDivide  42–46 B per analysis px    (typical 42–44; worst config incl. invert + close 46)
+//   gaussianDivide adds five 32F temporaries    ≈ +19–20 B per analysis px (worst config 65 total)
 //   static data + break at init                 6.8 MiB
-// The coefficients below carry ≈10 % margin; with the 900 MB limit every accepted job peaks ≤ 858 MiB, i.e. ≥ 166 MiB below the
-// build's fixed 1024 MiB WebAssembly.Memory maximum (vendored opencv.js: maximum 1073741824; no trimming, break never shrinks).
+// Typical and worst-CONFIG accepted jobs peak ≤ 858 MiB (the 900 MB limit). Known pathological CONTENT exceeds the estimate:
+// ~N/4 isolated 1-px objects cost +36 B per component (stats + centroids), c ≈ 49 B/px, 870.8 MiB at 4096² vs 856 MiB
+// estimated (K16, Iris N1). No pre-flight term can see the object count; safety there rests on the hard headroom to the build's
+// fixed 1024 MiB WebAssembly.Memory maximum (≥ 153 MiB in every measured case; no trimming, the break never shrinks).
+// The same hard headroom covers the zero-margin original-size term (12971²@1024: peak 853.2 vs estimate 858.3 MiB).
 export const LIMITS = Object.freeze({
   maxRgbaBytes: 768 * 1024 * 1024,      // width·height·4
   maxFootprintBytes: 900 * 1000 * 1000, // baseBytes + 5·W·H + (48 [+22 gaussianDivide])·w·h  (w×h = analysis size after maxSide)
   baseBytes: 8 * 1024 * 1024,           // static data + initial break (measured 6.77 MiB)
-  bytesPerAnalysisPx: 48,               // measured ≤ 43.4 (was 22 before amendment 2: under-estimated ~2×, K8)
-  bytesPerAnalysisPxGaussianDivide: 22, // added when background.method === 'gaussianDivide' (measured ≤ 20.0)
-  bytesPerOriginalPx: 5,
+  bytesPerAnalysisPx: 48,               // measured 42–46 by config (49 for pathological 1-px-object content, K16); was 22 (K8)
+  bytesPerAnalysisPxGaussianDivide: 22, // added when background.method === 'gaussianDivide' (measured ≈ 19–20)
+  bytesPerOriginalPx: 5,                // exact (RGBA 4 + grey 1); no margin — covered by the hard headroom
   wasmHeapMaxBytes: 1024 * 1024 * 1024, // fixed maximum of the vendored build's WebAssembly.Memory (information)
   defaultMaxSide: 2048,                 // pipeline DEFAULT_CONFIG.maxSide
   maxMaxSide: 4096,                     // pipeline PARAM_SCHEMA.maxSide upper clamp (D15c)

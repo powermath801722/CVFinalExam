@@ -14,8 +14,10 @@
  *  - Pre-flight (before ANY Wasm call): refuse with code 'too-large' when width·height·4 > 768 MiB, or when the estimated
  *    in-heap footprint 8 MiB + 5·W·H (RGBA + grey copy at original size) + 48·w·h (analysis size w×h after maxSide;
  *    +22·w·h for background 'gaussianDivide') > 900 MB. Coefficients from the measured sbrk high-water mark of pipeline
- *    1.1.0 (D15 amendment 2, K8; docs/performance-report.md §5): ≤ 43.4 / 63.4 B per analysis px + 5.0 per original px +
- *    6.8 MiB, so an accepted job peaks ≤ 858 MiB under this build's fixed 1024 MiB WebAssembly.Memory maximum.
+ *    1.1.0 (D15 amendment 2, K8; docs/performance-report.md §5): 42–46 / ≈ 65 B per analysis px (worst config), 5.0 per
+ *    original px (exact, no margin), 6.8 MiB. Typical and worst-config accepted jobs peak ≤ 858 MiB; pathological content
+ *    (millions of isolated 1-px objects, K16) reaches ≈ 49 B/px (870.8 MiB at 4096²) and relies on the hard headroom
+ *    (≥ 153 MiB measured) to this build's fixed 1024 MiB WebAssembly.Memory maximum.
  *  - `cv.exceptionFromPtr` is NEVER called (crashes the renderer on a garbage pointer, Probe B2); only a bounds-checked reader.
  *  - Fatal errors (numeric throw that does not decode to "OpenCV(", WebAssembly.RuntimeError, abort, "null function",
  *    out-of-bounds, OpenCV out-of-memory) reply with fatal:true and poison this worker: every later request is answered
@@ -40,9 +42,9 @@ try {
 var MAX_RGBA_BYTES = 768 * 1024 * 1024;     // D15
 var MAX_FOOTPRINT_BYTES = 900 * 1000 * 1000; // D15 ("900 MB")
 var BASE_BYTES = 8 * 1024 * 1024;            // static data + initial break (measured 6.77 MiB)
-var BYTES_PER_ANALYSIS_PX = 48;              // D15 amendment 2: measured ≤ 43.4 B/analysis px (was 22)
-var BYTES_PER_ANALYSIS_PX_GDIV = 22;         // extra for background 'gaussianDivide' (five 32F temporaries; measured ≤ 20.0)
-var BYTES_PER_ORIGINAL_PX = 5;               // RGBA Mat + grey channel at original size, before INTER_AREA downsampling (measured 5.00)
+var BYTES_PER_ANALYSIS_PX = 48;              // D15 amendment 2: measured 42–46 B/analysis px by config, 49 pathological (K16); was 22
+var BYTES_PER_ANALYSIS_PX_GDIV = 22;         // extra for background 'gaussianDivide' (five 32F temporaries; measured ≈ 19–20)
+var BYTES_PER_ORIGINAL_PX = 5;               // RGBA Mat + grey channel at original size, before INTER_AREA downsampling (exact; no margin)
 var HINT = ' — try a smaller maxSide or downscale the image';
 
 var cvReadyPromise = null;
