@@ -26,9 +26,10 @@ test('default (clean fluorescence) = docs/21 D pipeline, medium confidence, sugg
     instance: { method: 'watershed', alpha: 0.4, smoothSigma: 1.0 },
   });
   assert.match(out.reasons[0], /suggested starting point/);
-  // suggestion note + default description + fluorescence channel tip; no rule fired
-  assert.equal(out.reasons.length, 3, out.reasons.join('\n'));
+  // suggestion note + default description + fluorescence channel tip + "focus not assessed" note; no rule fired
+  assert.equal(out.reasons.length, 4, out.reasons.join('\n'));
   assert.match(out.reasons[2], /single channel that carries the nuclear stain/);
+  assert.match(out.reasons[3], /Focus not assessed/);
 });
 
 test('never claims suitability and never returns high confidence', () => {

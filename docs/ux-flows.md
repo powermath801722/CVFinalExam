@@ -191,9 +191,12 @@ Placeholders are in `{braces}`. Strings are final English copy. Use curly quotes
 ### 2.7 Stage labels (worker `progress.stage` → visible text)
 `decode` → "Reading image"; `channel` → "Selecting channel"; `background` → "Correcting background"; `denoise` → "Smoothing";
 `clahe` → "Enhancing contrast"; `threshold` → "Thresholding"; `morphology` → "Cleaning mask"; `instance` → "Separating objects";
-`measure` → "Measuring objects"; `qc` → "Checking image quality". Any unknown key → the key with its first letter capitalised.
-**[U]** The final stage keys and whether `pct` is overall or per stage must be confirmed against Iris's `pipeline.js` and Forge's
-worker. This spec assumes `pct` is overall 0–100.
+`measure` → "Measuring objects"; `qc` → "Checking image quality"; `preview` → "Preparing preview"; `done` → "Finishing".
+Any unknown key → the key with its first letter capitalised. Verified against `js/vision/pipeline.js` (`PROGRESS` table: decode 2,
+channel 5, background 15, denoise 30, clahe 38, threshold 45, morphology 55, instance 65, measure 82, qc 92, preview 97, done 100).
+So `pct` is **overall** 0–100. The worker forwards `{stage, pct}` and may send `pct: null`; show the previous percentage in that
+case. For the "stage {k} of {n}" text, n = the number of stages enabled by the config (skip `background`, `denoise` and `clahe`
+when they are off), and k = the position of the current stage in that list.
 
 ---
 
@@ -222,14 +225,19 @@ Each step is written as **User action → System response (exact text)**. Probe'
 1. Open the app → shell with skeleton cards. Pill: `Loading`, then `Initialising OpenCV`.
 2. Projects shows the empty state (§6.1): "No projects yet" with **Open sample project** as the primary button.
 3. **Open sample project** → creates the project "Nuclei demo (synthetic)" from `samples/synthetic/MANIFEST.json`. It imports
-   each image, then imports each `*_labels.png` as an annotation with `source: 'synthetic-ground-truth'`, and fills `group`,
-   `bioReplicate` and `batch` from the manifest. Progress is shown inline: `Importing samples… {i} of {n}`. When done:
+   each image, then imports each `*_labels.png` as an annotation with `source: 'synthetic-ground-truth'`. Metadata from the
+   manifest entry: `modality` ← `params.modality` (`fluorescence` → Fluorescence, `brightfield-like` → Brightfield),
+   `polarity` ← `polarity` (`bright-on-dark` / `dark-on-bright`), `notes` ← `Synthetic: condition “{condition}”, seed {seed}, {n_objects} objects`.
+   The manifest has **no** group, replicate or batch fields (checked in `samples/MANIFEST.json`), so `group` stays empty and
+   `bioReplicate` defaults to the image itself. Quantify then shows its "Assign a group" empty state, which is honest: the
+   samples are single images per condition, not replicated experiments. Images with `polarity: 'dark-on-bright'` get the
+   Analyze hint `This image has dark objects on a bright background. Turn on Advanced › Invert.` Progress is shown inline: `Importing samples… {i} of {n}`. When done:
    `Sample project created: {n} synthetic images with exact ground-truth masks.` Focus moves to the new project's `<h1>`.
 4. When the engine is ready, the pill shows `Ready` and the announcement is `Image engine ready · OpenCV 4.12.0 · pipeline 1.0.0`.
 
 ### J2 — Analyze one image
 1. In the project, activate a thumbnail → `#/analyze/:imageId`. Focus goes to the `<h1>` “nuclei_dense_01.png”.
-2. The Basic panel shows the preset **Recommended: Top-hat → Otsu → Watershed** and three sliders (§7.1). If the Method Advisor has
+2. The Basic panel shows the preset **Otsu + Watershed (recommended default)** and three sliders (§7.1). If the Method Advisor has
    run QC, a suggestion card appears: `Suggestion (confidence: {low/medium}): {preset}. Reasons: {reasons}. This is a starting point, not a validated choice.`
    Button: **Use suggestion**.
 3. **Run analysis** (or Mod+Enter) → pill `Processing — Thresholding 45%`, then `Completed`. The result view shows the overlay, the
@@ -376,7 +384,7 @@ Layout regions are listed top to bottom (in a wide view, left to right). "Primar
   shortcuts work **only while the stage has focus** (WCAG 2.1.4). The stage is one tab stop, and Tab leaves it.
 
 ### 6.4 `#/compare/:imageId` — Pipeline comparison
-* **Purpose:** run all 10 pipelines (§7.1 presets 2–11) on one image and compare them side by side. Each pipeline uses its frozen
+* **Purpose:** run all 10 pipelines (§7.1 all ten presets) on one image and compare them side by side. Each pipeline uses its frozen
   preset config (owner: Lumen). The image's calibration and maxSide are applied the same way to all of them.
 * **Regions:** (1) `<h1>Compare pipelines — {image name}</h1>` + **Run all 10 pipelines** (primary, Mod+Enter) + **Cancel**
   (while running); (2) reference selector: `Reference mask: {None / Synthetic ground truth / Annotation #{id} by {annotator}}`;
@@ -484,28 +492,33 @@ typed input. Ranges are UI limits [R]. **`P.normalizeConfig` is authoritative**:
 `config`). The preset ids must match Lumen's frozen configs **[U]**.
 
 ### 7.1 Basic (visible by default)
-1. **Method preset** (select):
-   1. `Recommended: Top-hat → Otsu → Watershed` (default; docs/21 §D)
-   2. `Global threshold + Connected components`
-   3. `Global threshold + Watershed`
-   4. `Otsu + Connected components`
-   5. `Otsu + Watershed`
-   6. `Triangle + Connected components`
-   7. `Triangle + Watershed`
-   8. `Adaptive mean + Connected components`
-   9. `Adaptive mean + Watershed`
-   10. `Adaptive Gaussian + Connected components`
-   11. `Adaptive Gaussian + Watershed`
-   12. `Custom` (appears and is selected automatically when an Advanced value differs from the preset; it is not selectable
-       directly). The note under the select says `Modified from “{preset}”.` with **Reset to preset**.
+1. **Method preset** (select). The option values are the frozen pipeline ids in `benchmarks/configs.json` (Lumen; all ten share the
+   same preprocessing: top-hat background, Gaussian smoothing):
+
+   | Option label | Pipeline id |
+   |---|---|
+   | `Otsu + Watershed (recommended default)` — listed first and pre-selected | `otsu+dtws` (`isDefault: true`) |
+   | `Global threshold + Connected components` | `global+cc` |
+   | `Global threshold + Watershed` | `global+dtws` |
+   | `Otsu + Connected components` | `otsu+cc` |
+   | `Triangle + Connected components` | `triangle+cc` |
+   | `Triangle + Watershed` | `triangle+dtws` |
+   | `Adaptive mean + Connected components` | `adaptive-mean+cc` |
+   | `Adaptive mean + Watershed` | `adaptive-mean+dtws` |
+   | `Adaptive Gaussian + Connected components` | `adaptive-gaussian+cc` |
+   | `Adaptive Gaussian + Watershed` | `adaptive-gaussian+dtws` |
+   | `Custom` | — appears and is selected automatically when any value differs from the preset; it cannot be chosen directly. The note under the select says `Modified from “{preset}”.` with **Reset to preset**. |
+
+   When the Advisor has a suggestion, the matching option gets the suffix ` — suggested` (text, not only an icon).
 
    Under the select: a one-sentence description of the preset, e.g. `Automatic global threshold; splits touching round objects using the distance transform.`
 2. **Smoothing (σ)**: slider 0–5, step 0.1, unit `px`. 0 sets `denoise.method = 'none'`. A value > 0 with method `none` sets
    `gaussian`. If Advanced sets `median`, this slider is replaced by **Smoothing kernel** (select 3, 5, 7, 9, 11 `px`).
    Help: `Reduces noise before thresholding. Too much merges nearby objects.`
 3. **Minimum object area**: slider 0–5,000, step 1, unit `px²` (`morphology.minArea`). Help:
-   `Objects smaller than this are removed. Measured in analysis-resolution px².` **[U]** Confirm with Iris whether `minArea`
-   applies at analysis resolution or original resolution. The label must state which one.
+   `Objects smaller than this are removed. Measured in px² of the analysed image (after any downsampling).` Verified: the
+   `js/vision/pipeline.js` header states that radii, `minArea` and `smoothSigma` are in analysis pixels. When `scale > 1`, the
+   label reads `Minimum object area (analysis px²)`, and the help adds `≈ {minArea·scale²} px² in the original image.`
 4. **Method key parameter** (one slider whose label depends on the preset):
 
    | Preset threshold / instance | Slider label | Config key | Range | Unit |
@@ -849,15 +862,22 @@ inserted as text nodes.
   not yet covered by that self-check **[U]**: Juno or Probe should add them to the KEYMAP and re-run it.
 * `knowledge/ux-designer-apple-hig/examples/03-check-in-chromium.mjs` (Playwright Chromium) measured that `<dialog>`'s `close`
   event is asynchronous and that `showModal()` returned focus to the opener in that run (§8.4).
-* No app UI exists yet, so **no** flow in this document has been tested in the app.
+* Re-run in this session (node v22.23.5): example 01 → `OK: 10 states, all reachable, all have message + next action`;
+  example 02 → `OK: no duplicates, no reserved keys, SC 2.1.4 scoping respected`.
+* Cross-checked against files other experts wrote in parallel (read on 2026-12-03): `js/vision/pipeline.js` (`PROGRESS`,
+  analysis-pixel units), `workers/vision.worker.js` (progress message), `benchmarks/configs.json` (10 frozen ids, default
+  `otsu+dtws`) and `samples/MANIFEST.json` / `samples/README.md` (fields, labels encoding, synthetic flag).
+* The app UI (`js/app.js`, views) did not exist when this was written, so **no** flow in this document has been tested in the app.
 
 ## 16. Open items and proposed deltas (need Atlas or another owner)
 1. **Picker state for routes without an id** (`#/analyze/` etc., §1.3): the router must accept an empty param. This is a
    proposed delta to architecture §6. Atlas should log it.
-2. **Stage keys and `pct` semantics** (§2.7): Iris and Forge to confirm.
-3. **Unit of `morphology.minArea`** (analysis vs original px²) (§7.1): Iris to confirm.
-4. **Preset ids ↔ frozen configs** (§7.1): Lumen to provide the ids. The labels here are final.
+2. ~~Stage keys and `pct` semantics~~ resolved from `js/vision/pipeline.js` (§2.7). Re-check if Iris changes `PROGRESS`.
+3. ~~Unit of `morphology.minArea`~~ resolved: analysis px (§7.1).
+4. ~~Preset ids~~ resolved from `benchmarks/configs.json` (§7.1). The Basic sliders change a copy of the frozen config, which
+   makes it `Custom`. Frozen files are never edited.
 5. **Replicate threshold for group comparison** (2 to compare, warning at 2, §6.5): Quinn to confirm.
 6. **Undo for deletes** (§8.1) is implemented as a deferred commit, so no db API change is needed.
-7. **Sample manifest fields** (`group`, `bioReplicate`, `batch`, labels file name) for J1: Verity to confirm.
+7. **Sample manifest** has no group or replicate fields (J1 handles this). If Verity wants a Quantify demo, a replicated
+   synthetic set with `group` and `bioReplicate` fields would be needed. That is an optional addition, not a blocker.
 8. `docs/10` §3 uses "(2 714 cells)". UI copy uses "(2,714 objects)" (§9.3): Scribe/Quinn to align.
