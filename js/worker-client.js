@@ -1,23 +1,52 @@
-// MicroScope Research Lab — VisionClient (ESM). Owner: Forge. Contract: docs/architecture.md §3.
-// The only module that touches the Worker object. Promise RPC with ids, one job at a time, init timeout, per-job watchdog,
-// cancel/restart = terminate + respawn, error/messageerror recovery.
+// MicroScope Research Lab — VisionClient (ESM). Owner: Forge. Contract: docs/architecture.md §3; semantics:
+// docs/notes/worker-client-api.md. The only module that touches the Worker object. Promise RPC with ids, one job at a time,
+// init timeout, per-job watchdog (scaled by pixel count), cancel/restart = terminate + respawn (coalesced), fatal-error
+// restart, error/messageerror recovery, D15 pre-flight size refusal before any Wasm call.
 //
 // States: 'idle' | 'loading' | 'ready' | 'processing' | 'cancelled' | 'error' | 'recovering'
 // onState(state, detail) is called on every transition and, while processing, on every progress message
 // (detail = { stage, pct }). Typical sequences:
 //   init:      idle → loading → ready
 //   job:       ready → processing (×progress) → ready
-//   job error: processing → error {message, stage} → ready            (worker still healthy)
+//   job error: processing → error {message, stage} → ready                 (worker still healthy)
+//   fatal:     processing → error {message, stage, fatal:true} → recovering → ready   (worker restarted)
 //   cancel():  processing → cancelled → recovering → ready
 //   watchdog:  processing → recovering {reason:'timeout'} → ready
 //   crash:     → error {message} (worker discarded; the next call respawns it)
 
 const ERR = (message, reason, extra) => Object.assign(new Error(message), { reason }, extra || {});
 
+// D15 limits (mirrored in workers/vision.worker.js; keep in sync).
+export const LIMITS = Object.freeze({
+  maxRgbaBytes: 768 * 1024 * 1024,      // width·height·4
+  maxFootprintBytes: 900 * 1000 * 1000, // 5·W·H + 22·w·h (w×h = analysis size after maxSide)
+  bytesPerAnalysisPx: 22,
+  bytesPerOriginalPx: 5,
+  defaultMaxSide: 2048,                 // pipeline DEFAULT_CONFIG.maxSide
+  heapWarnBytes: 768 * 1024 * 1024,     // docs/14: warn above 768 MB; the Wasm heap never shrinks → restart()
+});
+const HINT = ' — try a smaller maxSide or downscale the image';
+
+/** Pure pre-flight. Returns { aw, ah, analysisPixels } or throws Error{reason:'too-large', code:'too-large', stage:'preflight'}. */
+export function preflight(width, height, maxSide) {
+  const ms = Number.isFinite(maxSide) ? Math.max(64, Math.round(maxSide)) : LIMITS.defaultMaxSide;
+  const rgba = width * height * 4;
+  const tooLarge = (m) => ERR(m, 'too-large', { code: 'too-large', stage: 'preflight', name: 'ImageTooLargeError' });
+  if (rgba > LIMITS.maxRgbaBytes)
+    throw tooLarge(`Image too large for in-browser analysis: ${width}×${height} RGBA = ${Math.round(rgba / 2 ** 20)} MiB (limit 768 MiB). Downscale the image before importing it.`);
+  const big = Math.max(width, height), f = big > ms ? ms / big : 1;
+  const aw = Math.max(1, Math.round(width * f)), ah = Math.max(1, Math.round(height * f));
+  const est = LIMITS.bytesPerOriginalPx * width * height + LIMITS.bytesPerAnalysisPx * aw * ah;
+  if (est > LIMITS.maxFootprintBytes)
+    throw tooLarge(`Estimated Wasm memory for this analysis is ${Math.round(est / 1e6)} MB (${width}×${height}, analysed at ${aw}×${ah}; limit 900 MB)${HINT}.`);
+  return { aw, ah, analysisPixels: aw * ah };
+}
+
 export class VisionClient {
-  constructor({ url = 'workers/vision.worker.js', timeoutMs = 60000, initTimeoutMs = 45000, onState = () => {} } = {}) {
+  constructor({ url = 'workers/vision.worker.js', timeoutMs = 60000, initTimeoutMs = 45000, timeoutPerMegapixelMs = 10000, onState = () => {} } = {}) {
     this.url = url;
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = timeoutMs;                     // floor of the per-job watchdog
+    this.timeoutPerMegapixelMs = timeoutPerMegapixelMs; // watchdog = max(timeoutMs, this × analysis megapixels); 0 disables scaling
     this.initTimeoutMs = initTimeoutMs;
     this.onState = typeof onState === 'function' ? onState : () => {};
     this.state = 'idle';
@@ -29,6 +58,7 @@ export class VisionClient {
     this._current = null;        // job currently in the worker
     this._initPromise = null;
     this._epoch = 0;             // bumps on every terminate; stale callbacks compare against it
+    this._recoverScheduled = false;
     this._disposed = false;
   }
 
@@ -60,6 +90,7 @@ export class VisionClient {
         kind: 'init', timer,
         resolve: (msg) => {
           this.info = { opencv: msg.opencv, pipelineVersion: msg.pipelineVersion, heap: msg.heap };
+          this._noteHeap(msg.heap);
           this._setState('ready', { ...this.info });
           resolve(this.info);
           this._pump();
@@ -74,11 +105,11 @@ export class VisionClient {
     return p;
   }
 
-  async analyze(source, config, { onProgress, transfer = false } = {}) {
+  analyze(source, config, { onProgress, transfer = false } = {}) {
     return this._enqueue('analyze', source, config, onProgress, transfer);
   }
 
-  async qc(source, config, { transfer = false } = {}) {
+  qc(source, config, { transfer = false } = {}) {
     return this._enqueue('qc', source, config, null, transfer);
   }
 
@@ -105,6 +136,15 @@ export class VisionClient {
     try { this.onState(state, detail || {}); } catch (e) { console.error('VisionClient onState handler threw', e); }
   }
 
+  _noteHeap(heap) {
+    if (typeof heap !== 'number' || !this.info) return;
+    this.info.heap = heap;
+    this.info.heapHigh = heap > LIMITS.heapWarnBytes;
+    this.info.heapWarning = this.info.heapHigh
+      ? `Wasm heap is ${Math.round(heap / 2 ** 20)} MB and cannot shrink; call restart() (Reset worker) to release it.`
+      : null;
+  }
+
   _spawn() {
     const w = new Worker(this.url); // classic worker (uses importScripts)
     const epoch = this._epoch;
@@ -129,6 +169,7 @@ export class VisionClient {
 
   _onMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
+    if (typeof msg.heap === 'number') this._noteHeap(msg.heap);
     const p = this._pending.get(msg.id);
     if (!p) return;
     if (msg.type === 'progress') {
@@ -139,33 +180,51 @@ export class VisionClient {
     clearTimeout(p.timer);
     this._pending.delete(msg.id);
     if (msg.type === 'error') {
-      const e = ERR(msg.message || 'worker error', 'worker', { stage: msg.stage });
-      p.reject(e);
+      const extra = { stage: msg.stage, code: msg.code, fatal: !!msg.fatal };
+      p.reject(msg.fatal ? ERR(msg.message || 'fatal worker error', 'fatal', extra)
+        : ERR(msg.message || 'worker error', msg.code === 'too-large' ? 'too-large' : 'worker', extra));
       return;
     }
-    if (msg.type === 'ready' || msg.type === 'result') {
-      if (typeof msg.heap === 'number' && this.info) this.info.heap = msg.heap;
-      p.resolve(msg);
-      return;
-    }
+    if (msg.type === 'ready' || msg.type === 'result') { p.resolve(msg); return; }
     p.reject(ERR('Unexpected worker message type: ' + msg.type, 'protocol'));
   }
 
   _enqueue(type, source, config, onProgress, transfer) {
     if (this._disposed) return Promise.reject(ERR('disposed', 'dispose'));
+    const job = { type, config: config || {}, onProgress, transfer };
+    // N1: snapshot the source NOW (createImageBitmap / copy start synchronously), so later caller mutation/close is harmless.
+    // D15: refuse oversize inputs before any copy, transfer or Wasm call.
+    if (type !== 'memory') {
+      try {
+        const dims = knownDims(source);
+        if (dims) job.analysis = preflight(dims.width, dims.height, maxSideOf(config));
+        job.payload = toPayload(source, transfer);
+        job.payload.catch(() => {});
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
     return new Promise((resolve, reject) => {
-      this._queue.push({ type, source, config, onProgress, transfer, resolve, reject });
+      job.resolve = resolve; job.reject = reject;
+      this._queue.push(job);
       this._pump();
     });
   }
 
-  async _pump() {
+  _pump() {
+    this._pumpAsync().catch((e) => console.error('VisionClient internal error', e));   // N3: terminal catch
+  }
+
+  async _pumpAsync() {
     if (this._current || !this._queue.length) return;
     const job = this._queue.shift();
     this._current = job;
     let payload, transfer = [];
     try {
-      if (job.type !== 'memory') ({ payload, transfer } = await toPayload(job.source, job.transfer));
+      if (job.payload) {
+        ({ payload, transfer } = await job.payload);
+        if (!job.analysis) job.analysis = preflight(payload.width, payload.height, maxSideOf(job.config)); // Blob: dims known after decode
+      }
       if (job.aborted) { closeTransfer(transfer); return; }
       if (!this._worker || !this.info) await this.init();
       if (job.aborted) { closeTransfer(transfer); return; }
@@ -177,21 +236,35 @@ export class VisionClient {
       return;
     }
     const id = this._nextId++;
-    const timer = setTimeout(() => this._watchdog(id), this.timeoutMs);
+    const timeout = this._jobTimeout(job);
+    const timer = setTimeout(() => this._watchdog(id), timeout);
     job.id = id;
     this._pending.set(id, {
       kind: 'job', timer, onProgress: job.onProgress,
-      resolve: (msg) => { this._finishJob(job); this._setState('ready', { heap: msg.heap }); job.resolve(msg.result); this._pump(); },
+      resolve: (msg) => {
+        this._finishJob(job);
+        this._setState('ready', { heap: msg.heap, heapWarning: this.info && this.info.heapWarning || null });
+        job.resolve(msg.result);
+        this._pump();
+      },
       reject: (e) => {
         this._finishJob(job);
-        if (e.reason === 'worker') { this._setState('error', { message: e.message, stage: e.stage }); this._setState('ready', {}); }
+        if (e.reason === 'fatal') {
+          // B1: the Wasm module may be poisoned → never report 'ready' on it; terminate + respawn, then reject.
+          this._setState('error', { message: e.message, stage: e.stage, fatal: true });
+          this._kill();
+          this._recover('fatal');
+        } else if (e.reason === 'worker' || e.reason === 'too-large') {
+          this._setState('error', { message: e.message, stage: e.stage }); this._setState('ready', {});
+        }
         job.reject(e);
         this._pump();
       },
     });
     this._setState('processing', { stage: 'queued', pct: 0, type: job.type });
     try {
-      this._worker.postMessage({ id, type: job.type, ...(payload || {}), config: job.config || {} }, transfer);
+      const { width: _w, height: _h, ...wire } = payload || {};
+      this._worker.postMessage({ id, type: job.type, ...wire, config: job.config }, transfer);
     } catch (e) {
       clearTimeout(timer);
       this._pending.delete(id);
@@ -201,6 +274,12 @@ export class VisionClient {
       job.reject(ERR('Could not post job to worker: ' + (e && e.message || e), 'post'));
       this._pump();
     }
+  }
+
+  /** N8: watchdog = max(timeoutMs, timeoutPerMegapixelMs × analysis megapixels). */
+  _jobTimeout(job) {
+    const mp = job.analysis ? job.analysis.analysisPixels / 1e6 : 0;
+    return Math.max(this.timeoutMs, (this.timeoutPerMegapixelMs || 0) * mp);
   }
 
   _finishJob(job) { if (this._current === job) this._current = null; }
@@ -217,7 +296,7 @@ export class VisionClient {
   }
 
   _abortAll(message, reason, stateName) {
-    const hadWorker = !!this._worker || !!this._current || this._queue.length > 0;
+    const hadWorker = !!this._worker || !!this._current || this._queue.length > 0 || this._recoverScheduled;
     this._kill();
     this._rejectEverything(ERR(message, reason));
     if (stateName) this._setState(stateName, { reason });
@@ -225,10 +304,17 @@ export class VisionClient {
     else this._setState('idle');
   }
 
+  /** N2: coalesced — any number of synchronous cancel/restart/fatal calls spawn at most one new worker. */
   _recover(reason) {
     if (this._disposed) return;
     this._setState('recovering', { reason });
-    this.init().catch(() => { /* state already 'error' */ });
+    if (this._recoverScheduled) return;
+    this._recoverScheduled = true;
+    queueMicrotask(() => {
+      this._recoverScheduled = false;
+      if (this._disposed) return;
+      this.init().catch(() => { /* state already 'error' */ });
+    });
   }
 
   _crash(message) {
@@ -239,7 +325,7 @@ export class VisionClient {
 
   _failQueue(err) {
     const q = this._queue.splice(0);
-    for (const j of q) j.reject(err);
+    for (const j of q) { closePayload(j); j.reject(err); }
   }
 
   _rejectEverything(err) {
@@ -259,29 +345,60 @@ export class VisionClient {
 // ---------------- helpers ----------------
 const BITMAP_OPTS = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
-async function toPayload(source, transferOwned) {
+function maxSideOf(config) {
+  const m = config && config.maxSide;
+  return typeof m === 'number' && Number.isFinite(m) ? Math.min(16384, Math.max(64, Math.round(m))) : LIMITS.defaultMaxSide;
+}
+
+function isPlain(source) {
+  return source && typeof source === 'object' && !(typeof Blob !== 'undefined' && source instanceof Blob)
+    && !(typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap)
+    && !(typeof ImageData !== 'undefined' && source instanceof ImageData);
+}
+
+/** N4: strict validation of plain {data,width,height}. */
+function checkPlain(source) {
+  const { data, width, height } = source;
+  if (!(Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0))
+    throw ERR('Image width and height must be positive safe integers', 'input', { stage: 'decode' });
+  if (!(data instanceof Uint8ClampedArray || data instanceof Uint8Array))
+    throw ERR('Image data must be a Uint8ClampedArray or Uint8Array (RGBA)', 'input', { stage: 'decode' });
+  if (data.length !== width * height * 4)
+    throw ERR(`Image data length ${data.length} != width*height*4 (${width * height * 4})`, 'input', { stage: 'decode' });
+}
+
+function knownDims(source) {
   if (source == null) throw ERR('No image source given', 'input');
+  if (typeof Blob !== 'undefined' && source instanceof Blob) return null;     // known only after decode
+  if ((typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) || (typeof ImageData !== 'undefined' && source instanceof ImageData)) {
+    if (!source.width || !source.height) throw ERR('Image is empty or the ImageBitmap was already closed', 'input', { stage: 'decode' });
+    return { width: source.width, height: source.height };
+  }
+  if (isPlain(source)) { checkPlain(source); return { width: source.width, height: source.height }; }
+  throw ERR('Unsupported image source (expected ImageBitmap, ImageData, Blob or {data,width,height})', 'input');
+}
+
+/** Starts the snapshot synchronously (createImageBitmap / copy are invoked before the first await). */
+async function toPayload(source, transferOwned) {
   if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
     // Transfer the caller's bitmap only if asked; otherwise transfer a copy so the caller can reuse it (e.g. Compare view).
     const bmp = transferOwned ? source : await createImageBitmap(source);
-    return { payload: { bitmap: bmp }, transfer: [bmp] };
+    return { payload: { bitmap: bmp, width: bmp.width, height: bmp.height }, transfer: [bmp] };
   }
-  if (typeof Blob !== 'undefined' && source instanceof Blob) {
+  if ((typeof Blob !== 'undefined' && source instanceof Blob) || (typeof ImageData !== 'undefined' && source instanceof ImageData)) {
     const bmp = await createImageBitmap(source, BITMAP_OPTS);
-    return { payload: { bitmap: bmp }, transfer: [bmp] };
+    return { payload: { bitmap: bmp, width: bmp.width, height: bmp.height }, transfer: [bmp] };
   }
-  if (typeof ImageData !== 'undefined' && source instanceof ImageData) {
-    const bmp = await createImageBitmap(source, BITMAP_OPTS);
-    return { payload: { bitmap: bmp }, transfer: [bmp] };
-  }
-  if (source && source.data && source.width > 0 && source.height > 0) {
-    // Plain {data,width,height}: structured-cloned (copied); transferred only when the caller passes { transfer: true }.
-    const imageData = { data: source.data, width: source.width, height: source.height };
-    return { payload: { imageData }, transfer: transferOwned && source.data.buffer ? [source.data.buffer] : [] };
-  }
-  throw ERR('Unsupported image source (expected ImageBitmap, ImageData, Blob or {data,width,height})', 'input');
+  // Plain {data,width,height}: copied now (snapshot) and the copy transferred; with { transfer: true } the caller's buffer is moved.
+  const own = transferOwned && source.data.byteOffset === 0 && source.data.byteLength === source.data.buffer.byteLength;
+  const data = own ? source.data : new Uint8ClampedArray(source.data);
+  return { payload: { imageData: { data, width: source.width, height: source.height }, width: source.width, height: source.height }, transfer: [data.buffer] };
 }
 
 function closeTransfer(list) {
   for (const t of list || []) if (typeof ImageBitmap !== 'undefined' && t instanceof ImageBitmap) { try { t.close(); } catch (_) {} }
+}
+
+function closePayload(job) {
+  if (job && job.payload) job.payload.then((r) => closeTransfer(r.transfer), () => {});
 }

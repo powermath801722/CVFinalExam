@@ -14,11 +14,11 @@
 //   laplacianVar        grey levels², variance of the 3×3 Laplacian of the analysis channel
 //   pctSaturated        PERCENT (0..100) of pixels at 255
 
-export const ADVISOR_VERSION = '1.0.0';
+export const ADVISOR_VERSION = '1.1.0';   // 1.1.0: rule B1 (sparse → Triangle) only without background correction (review N2)
 
 // Rule thresholds. Evidence labels: see docs/algorithm-decisions.md §7.
 export const THRESHOLDS = Object.freeze({
-  sparseForegroundFraction: 0.05,   // [R] docs/08, docs/21 B; Otsu failure measured on synthetic (knowledge example 02)
+  sparseForegroundFraction: 0.05,   // [R] docs/08, docs/21 B; Otsu failure measured only on an un-denoised synthetic image (knowledge example 02); B1 applies only with background 'none' (decisions doc §7, §8c)
   backgroundCV: 0.15,               // [R] docs/21 B; NOT calibrated: inactive on the tuning set with the shipped estimator (decisions doc §8b)
   denseForegroundFraction: 0.35,    // [H] above this, top-hat's opening rarely reaches true background between objects
   noiseSigma: 8,                    // [R]/[H] grey levels; checked on the docs/23 tuning set (decisions doc §8b)
@@ -63,6 +63,31 @@ export function classifyPolarity(polarity) {
   if (/^dark-?on-?bright$|^dark-objects|^dark$/.test(p)) return 'dark-on-bright';
   if (/^bright-?on-?dark$|^bright-objects|^bright$/.test(p)) return 'bright-on-dark';
   return 'unknown';
+}
+
+/**
+ * Rule B1 v1.1 (review N2). Pure. Returns null when the image is not sparse, otherwise { threshold?, reason }.
+ * Triangle is suggested ONLY when no background correction is applied. Measured on SYNTHETIC tuning seeds 21–23
+ * (decisions doc §8c): after a top-hat (or Gaussian division) the background peak sits near 0 (or is flattened) and
+ * Triangle cuts its tail (T ≈ 19 after top-hat) → masks dilated (Dice ≈ 0.84 vs Otsu 0.99); Otsu did not fail at any
+ * sparsity tried (0.17–2.4 % foreground, photons 15–200). Otsu's sparse failure was measured only on an un-denoised image.
+ * @param {number} ff               foreground fraction 0..1
+ * @param {string} backgroundMethod 'none' | 'tophat' | 'gaussianDivide'
+ */
+export function sparseThresholdRule(ff, backgroundMethod) {
+  if (!isNum(ff) || ff >= THRESHOLDS.sparseForegroundFraction) return null;
+  if (backgroundMethod === 'none') {
+    return {
+      threshold: { method: 'triangle' },
+      reason: `Foreground fraction ${pct(ff)} is below ${pct(THRESHOLDS.sparseForegroundFraction)} and no background correction is applied → Triangle threshold. ` +
+        'Otsu assumes a two-peaked histogram and can threshold the background noise when objects cover few pixels. Compare with Otsu on the overlay.',
+    };
+  }
+  return {
+    reason: `Foreground fraction ${pct(ff)} is below ${pct(THRESHOLDS.sparseForegroundFraction)}, but a ${backgroundMethod} background correction is applied → Otsu kept. ` +
+      'After background correction the background peak sits near zero and Triangle sets the threshold on its tail, which enlarges objects; ' +
+      'on synthetic test images Otsu stayed accurate at every sparsity tried. Compare with Triangle on the overlay if objects look too small.',
+  };
 }
 
 /**
@@ -153,16 +178,8 @@ export function advise(qc, metadata) {
     }
   }
 
-  // ---- 2. Foreground fraction → threshold method --------------------------------------------------
   const ff = q.foregroundFraction;
   const isPhaseOrDic = modality === 'phase' || modality === 'dic';
-  if (!isNum(ff)) {
-    reasons.push('Foreground fraction unknown (no mask yet) → the sparse-foreground rule was not evaluated. Run one segmentation and ask again.');
-  } else if (ff < THRESHOLDS.sparseForegroundFraction && !isPhaseOrDic) {
-    config.threshold = { method: 'triangle' };
-    reasons.push(`Foreground fraction ${pct(ff)} is below ${pct(THRESHOLDS.sparseForegroundFraction)} → Triangle threshold. ` +
-      'Otsu assumes a two-peaked histogram and tends to threshold the background noise when objects cover few pixels.');
-  }
 
   // ---- 3. Noise → denoising -----------------------------------------------------------------------
   const ns = q.noiseSigma;
@@ -195,6 +212,17 @@ export function advise(qc, metadata) {
         : ' An adaptive Gaussian threshold (block larger than the largest object) is the alternative to compare.';
       reasons.push(r);
     }
+  }
+
+  // ---- 2. Foreground fraction → threshold method (evaluated AFTER the background decision) --------
+  // Rule B1 v1.1 (docs/algorithm-decisions.md §7, review N2): see sparseThresholdRule. Within advise() the Triangle
+  // branch is currently unreachable (background 'none' is only proposed for dense images, rule C2); it stays reachable
+  // through sparseThresholdRule for callers that evaluate a user-edited config.
+  if (!isNum(ff)) {
+    reasons.push('Foreground fraction unknown (no mask yet) → the sparse-foreground rule was not evaluated. Run one segmentation and ask again.');
+  } else if (!isPhaseOrDic) {
+    const b1 = sparseThresholdRule(ff, config.background.method);
+    if (b1) { if (b1.threshold) config.threshold = b1.threshold; reasons.push(b1.reason); }
   }
 
   // ---- 5. Focus / blur warning --------------------------------------------------------------------
