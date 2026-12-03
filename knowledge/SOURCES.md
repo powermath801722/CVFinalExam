@@ -65,25 +65,28 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 | <https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/versionchange_event> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/IDBFactory/open> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/IDBObjectStore/createIndex> | indexeddb-expert |
-| <https://developer.mozilla.org/en-US/docs/Web/API/IDBOpenDBRequest/blocked_event> | indexeddb-expert |
+| <https://developer.mozilla.org/en-US/docs/Web/API/IDBOpenDBRequest/blocked_event> | indexeddb-expert, qa-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/ImageBitmap> | wasm-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/ImageData> | frontend-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API> | indexeddb-expert |
-| <https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB> | indexeddb-expert |
+| <https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB> | indexeddb-expert, qa-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Node/textContent> | frontend-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas> | frontend-engineer, wasm-expert |
-| <https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/estimate> | indexeddb-expert |
+| <https://developer.mozilla.org/en-US/docs/Web/API/PerformanceLongTaskTiming> | qa-engineer |
+| <https://developer.mozilla.org/en-US/docs/Web/API/PerformanceObserver> | qa-engineer |
+| <https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/estimate> | indexeddb-expert, qa-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/persist> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API> | wasm-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Structured_clone_algorithm> | indexeddb-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects> | wasm-expert |
-| <https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers> | wasm-expert |
+| <https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers> | qa-engineer, wasm-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap> | frontend-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Window/hashchange_event> | frontend-engineer |
+| <https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame> | qa-engineer |
 | <https://developer.mozilla.org/en-US/docs/Web/API/Worker/Worker> | frontend-engineer |
-| <https://developer.mozilla.org/en-US/docs/Web/API/Worker/terminate> | wasm-expert |
+| <https://developer.mozilla.org/en-US/docs/Web/API/Worker/terminate> | qa-engineer, wasm-expert |
 | <https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-color-scheme> | ui-designer-apple-liquid-glass |
 | <https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion> | ui-designer-apple-liquid-glass |
 | <https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency> | ui-designer-apple-liquid-glass |
@@ -124,10 +127,19 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 | <https://docs.opencv.org/4.x/da/dc1/tutorial_js_contour_properties.html> | morphology-expert |
 | <https://docs.opencv.org/4.x/dc/dcf/tutorial_js_contour_features.html> | morphology-expert, opencv-expert |
 | <https://docs.opencv.org/4.x/de/d06/tutorial_js_basic_ops.html> | opencv-expert |
+| <https://nodejs.org/api/assert.html> | qa-engineer |
+| <https://nodejs.org/api/cli.html> | qa-engineer |
+| <https://nodejs.org/api/test.html> | qa-engineer |
 | <https://onnxruntime.ai/docs/tutorials/web/> | ml-evaluation-expert |
 | <https://onnxruntime.ai/docs/tutorials/web/deploy.html> | ml-evaluation-expert |
 | <https://onnxruntime.ai/docs/tutorials/web/env-flags-and-session-options.html> | ml-evaluation-expert |
 | <https://onnxruntime.ai/docs/tutorials/web/large-models.html> | ml-evaluation-expert |
+| <https://playwright.dev/docs/api/class-browsercontext> | qa-engineer |
+| <https://playwright.dev/docs/api/class-browsertype> | qa-engineer |
+| <https://playwright.dev/docs/api/class-page> | qa-engineer |
+| <https://playwright.dev/docs/evaluating> | qa-engineer |
+| <https://playwright.dev/docs/intro> | qa-engineer |
+| <https://playwright.dev/docs/library> | qa-engineer |
 | <https://webassembly.org/> | wasm-expert |
 | <https://www.w3.org/TR/WCAG22/> | ui-designer-apple-liquid-glass, ux-designer-apple-hig |
 | <https://www.w3.org/TR/WCAG22/#dfn-relative-luminance> | ui-designer-apple-liquid-glass |
@@ -146,6 +158,7 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 
 | URL | Used by |
 |---|---|
+| <http://localhost:<port> | qa-engineer |
 | <https://bbbc.broadinstitute.org/BBBC039> | validation-expert |
 | <https://cellprofiler-manual.s3.amazonaws.com/CellProfiler-4.2.6/modules/measurement.html> | morphology-expert |
 | <https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html> | frontend-engineer |
@@ -157,6 +170,8 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 | <https://spdx.org/licenses/> | ml-evaluation-expert |
 | <https://spec.commonmark.org/0.31.2/> | docs-writer |
 | <https://toml.io/en/v1.0.0#array-of-tables> | netlify-deploy |
+| <https://web.dev/articles/inp> | qa-engineer |
+| <https://web.dev/articles/optimize-long-tasks> | qa-engineer |
 | <https://www.crossref.org/documentation/> | docs-writer |
 | <https://www.itl.nist.gov/div898/handbook/> | statistics-expert |
 | <https://www.microscopyu.com/microscopy-basics> | microscopy-segmentation-expert |

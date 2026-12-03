@@ -7,7 +7,9 @@
      Sources: [D] https://developer.apple.com/design/human-interface-guidelines/alerts ;
      [D] https://www.w3.org/WAI/ARIA/apg/patterns/alertdialog/ ; [D] https://www.w3.org/TR/WCAG22/ (SC 3.3.4, 2.1.2, 4.1.3) ;
      [D] https://developer.mozilla.org/en-US/docs/Web/HTML/Element/dialog
-     Check: node knowledge/ux-designer-apple-hig/examples/03-check-in-chromium.mjs -->
+     Check: node knowledge/ux-designer-apple-hig/examples/03-check-in-chromium.mjs
+     Note: inline <style>/<script> keep this demo self-contained; in the app they live in external files because the page CSP
+     (style-src/script-src 'self') blocks inline code. -->
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

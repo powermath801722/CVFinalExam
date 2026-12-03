@@ -35,11 +35,14 @@ export function h(tag, attrs = {}, ...children) {          // tiny element helpe
 ## CSP basics ([D] MDN, applied [R])
 * CSP is delivered as an HTTP header (Netlify `[[headers]]`), restricting where scripts, styles, images, workers etc. may load from.
   Inline `<script>` and `eval` are blocked unless explicitly allowed — another reason to keep all JS in files.
-* WebAssembly compilation needs `'wasm-unsafe-eval'` in `script-src` (instead of the much broader `'unsafe-eval'`).
-* A candidate policy for this app (owner: Harbor, who sets it in `netlify.toml`; [R], must be tested in Chromium with the real worker + Wasm):
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:;
+* WebAssembly compilation needs `'wasm-unsafe-eval'` in `script-src` (instead of the much broader `'unsafe-eval'`) [D].
+  **Project exception (measured, `docs/decision-log.md` D2):** OpenCV.js's Embind bindings use `new Function`, so with
+  `'wasm-unsafe-eval'` alone the worker failed with `EvalError` in Chromium. Decision: the **page** policy stays strict; only the
+  same-origin worker script's response carries `'wasm-unsafe-eval' 'unsafe-eval'` (the worker never evaluates user input).
+* Page policy shape (owner: Harbor, who sets the authoritative headers in `netlify.toml` — check there, not here):
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:;
   style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`
-  — `blob:` for image previews of local files; no third-party origins (privacy rule: no analytics, no CDNs).
+  — `blob:` for previews of local files; no third-party origins (privacy rule: no analytics, no CDNs). [R]
 * `style-src 'self'` forbids `<style>` blocks and `style="…"` attributes in HTML, but setting `el.style.width = …` from JS (CSSOM) is
   allowed. Prefer classes + CSS custom properties.
 * Test the policy with `Content-Security-Policy-Report-Only` first; violations appear in the DevTools console.

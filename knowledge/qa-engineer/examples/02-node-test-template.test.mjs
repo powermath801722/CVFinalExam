@@ -1,7 +1,8 @@
 // Example 02 — node:test unit-test template (Probe). Copy, rename, replace the System Under Test.
 // Sources: [D] Node.js test runner https://nodejs.org/api/test.html ; [D] node:assert (strict) https://nodejs.org/api/assert.html
 // Run one file:  node --test knowledge/qa-engineer/examples/02-node-test-template.test.mjs
-// Run a folder:  node --test tests/            (Node 22 discovers *.test.mjs etc. under the given path)
+// Run a folder:  node --test "tests/**/*.test.mjs"   (quote the glob; on Node 22 `node --test tests/` FAILS with
+//                "Cannot find module …/tests" — positional args are files/globs, not directories. Bare `node --test` searches cwd.)
 // Filter:        node --test --test-name-pattern="edge" <file>
 import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,3 +54,6 @@ describe('mocking timers and functions (node:test mock)', () => {
 });
 
 it.todo('add a regression test for every bug fixed (link the bug report id in the test name)');
+// Verified: ran `node --test knowledge/qa-engineer/examples/02-node-test-template.test.mjs` with node v22.23.5 on 2026-12-03 →
+//   "# tests 10  # pass 9  # fail 0  # todo 1". Also measured: `node --test knowledge/qa-engineer/examples/` → fails with
+//   "Cannot find module '…/examples'"; `node --test "knowledge/qa-engineer/examples/**/*.test.mjs"` → 10 tests, 9 pass, 1 todo.
