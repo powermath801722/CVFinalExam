@@ -135,8 +135,9 @@ tukeyOutliers(arr) -> indices
 replicateSummary(rows, { valueKey, groupKey='group', replicateKey='bioReplicate', summary='median' }) -> [{group, replicate, value, nCells}]
 compareGroups(rows, { valueKey, groupA, groupB, ... }) -> { unit:'biological replicate', nA, nB, cellsA, cellsB, meanA, meanB, diff, diffCI, welch, mannWhitney, hedges, warnings: [] }
 // validation.js
-evaluate(predLabels, refLabels) -> { dice, iou, precision, recall, objTP, objFP, objFN, objPrecision, objRecall, objF1, dsb, merges, splits, countPred, countRef, countError, boundaryF1, matched: [{p, r, iou}] }
-binaryToInstances(binaryOrGrey, width, height) -> Int32Array   // 8-connected labelling in pure JS (for imported binary masks)
+evaluate(predLabels, refLabels, { width, height, tolerance = 2 } = {}) ->   // geometry needed for boundaryF1 (null without it) (D5)
+//   { dice, iou, precision, recall, objTP, objFP, objFN, objPrecision, objRecall, objF1, dsb, merges, splits, countPred, countRef, countError, boundaryF1, matched: [{p, r, iou}] }
+binaryToInstances(binaryOrGrey, width, height, { mode: 'binary'|'byValue' } = {}) -> Int32Array; aggregate(results) -> macro/micro summary   // 8-connected labelling in pure JS (for imported binary masks)
 // advisor.js
 advise(qc, metadata) -> { config: partialConfig, reasons: [string], confidence: 'low'|'medium' }   // suggestion only
 ```

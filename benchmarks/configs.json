@@ -1,0 +1,487 @@
+{
+  "schema": "msrl-frozen-pipelines/1",
+  "frozenBy": "Lumen (microscopy-segmentation-expert)",
+  "frozenOn": "2026-12-03",
+  "status": "FROZEN before any test-set image was generated or viewed (docs/23 Part A step 2). Do not edit after test results are seen; any change needs a new file + decision-log entry.",
+  "provenance": "Parameters are a-priori defaults from docs/21 D and docs/algorithm-decisions.md, NOT tuned on the docs/23 tuning set. Shared preprocessing for all ten; only threshold.method x instance.method varies. Parameters unused by a method (e.g. threshold.value for Otsu) are kept so every config is complete per docs/architecture.md section 1.",
+  "hashMethod": "SHA-256 (hex) of canonical JSON of `config`: object keys sorted recursively, no whitespace, numbers as JSON.stringify prints them (1.0 -> 1). Must equal js/provenance.js sha256Hex(canonicalJSON(config)); re-check once that module exists.",
+  "pipelineVersionExpected": "1.0.0",
+  "modalityNote": "The docs/23 brightfield-like (inverted) condition is pre-declared here: run it with the same ten configs AND with invert:true (variant id suffix \"+inv\"), and report both. This rule is fixed now, before test data exist.",
+  "preDeclaredVariants": {
+    "brightfieldInverted": {
+      "invert": true
+    }
+  },
+  "pipelines": [
+    {
+      "id": "global+cc",
+      "threshold": "global",
+      "instance": "cc",
+      "isDefault": false,
+      "configSha256": "732b5e956154a4183176c22f4d5a069f8f91f89b845f5d286c6b496f3637c6ba",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "global",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "cc",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "global+dtws",
+      "threshold": "global",
+      "instance": "watershed",
+      "isDefault": false,
+      "configSha256": "7e1513e14a93fdea121e076b68e5b12ab0e5bae7d01d0f9f489091e0f1bd9467",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "global",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "watershed",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "otsu+cc",
+      "threshold": "otsu",
+      "instance": "cc",
+      "isDefault": false,
+      "configSha256": "10ac79bc6a9f912dded729242c59be81fab8609dca23c36838e57bcb1d7346c3",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "otsu",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "cc",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "otsu+dtws",
+      "threshold": "otsu",
+      "instance": "watershed",
+      "isDefault": true,
+      "configSha256": "b8387d6d7cbf504b86419e4afbd3b9df275db889f8bedb4955be5b25ac3d1dfd",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "otsu",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "watershed",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "triangle+cc",
+      "threshold": "triangle",
+      "instance": "cc",
+      "isDefault": false,
+      "configSha256": "5ab1fd08b7b811754e6f10cb2197a22784d478af7c824e33c2e6077110eded2b",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "triangle",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "cc",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "triangle+dtws",
+      "threshold": "triangle",
+      "instance": "watershed",
+      "isDefault": false,
+      "configSha256": "85b9cc5a4ba164694c991314be16c3db16dd92e98281459cbd42e6d26841222d",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "triangle",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "watershed",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "adaptive-mean+cc",
+      "threshold": "adaptiveMean",
+      "instance": "cc",
+      "isDefault": false,
+      "configSha256": "913f316af8a384bf0e9561918378ec9c64855a849070badc1e5846a15f8dc237",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveMean",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "cc",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "adaptive-mean+dtws",
+      "threshold": "adaptiveMean",
+      "instance": "watershed",
+      "isDefault": false,
+      "configSha256": "1ac2878ea9110728d2d2a2afbfc541c126bc4de9ab31934c73500ad5bb05641f",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveMean",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "watershed",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "adaptive-gaussian+cc",
+      "threshold": "adaptiveGaussian",
+      "instance": "cc",
+      "isDefault": false,
+      "configSha256": "8f9d842456ed5cf6c8901626ebc54759916c22b8c57de9a6691a834516b21438",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveGaussian",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "cc",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    },
+    {
+      "id": "adaptive-gaussian+dtws",
+      "threshold": "adaptiveGaussian",
+      "instance": "watershed",
+      "isDefault": false,
+      "configSha256": "7c0c4e0d3bb29b7ee24d72c63505fedaf4ee878d54c7999128e63749c6fdea08",
+      "config": {
+        "channel": "luminance",
+        "invert": false,
+        "maxSide": 2048,
+        "background": {
+          "method": "tophat",
+          "radius": 25
+        },
+        "denoise": {
+          "method": "gaussian",
+          "sigma": 1,
+          "ksize": 3
+        },
+        "clahe": {
+          "enabled": false,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveGaussian",
+          "value": 100,
+          "blockSize": 51,
+          "C": -5
+        },
+        "morphology": {
+          "openRadius": 1,
+          "closeRadius": 0,
+          "fillHoles": true,
+          "minArea": 20,
+          "removeBorder": false
+        },
+        "instance": {
+          "method": "watershed",
+          "alpha": 0.4,
+          "smoothSigma": 1
+        },
+        "calibration": {
+          "umPerPixel": null
+        }
+      }
+    }
+  ]
+}

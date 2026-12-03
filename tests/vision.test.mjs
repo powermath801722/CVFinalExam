@@ -1,0 +1,255 @@
+// Unit tests for js/vision/pipeline.js (Iris). Run: node --test tests/vision.test.mjs
+// All images are SYNTHETIC (discs rendered in JS, deterministic noise from a seeded PRNG).
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const loadOpenCV = require('../knowledge/_shared/load-opencv.cjs');
+const P = require('../js/vision/pipeline.js');
+
+let cv;
+before(async () => { cv = await loadOpenCV(); });
+
+// ------------------------------------------------------------------ synthetic image helpers
+function mulberry32(seed) {
+  return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/** Discs [cx, cy, r] at intensity fg on background bg, optional Gaussian-ish noise (sum of uniforms) of SD ≈ noise. */
+function makeImage(W, H, discs, { bg = 20, fg = 200, noise = 0, seed = 1 } = {}) {
+  const rnd = mulberry32(seed), d = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let v = bg;
+    for (const [cx, cy, r] of discs) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) { v = fg; break; }
+    if (noise) v += noise * ((rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3));
+    const j = (y * W + x) * 4; d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255;
+  }
+  return { data: d, width: W, height: H };
+}
+function grid(nx, ny, spacing, r0, offset = spacing / 2) {
+  const discs = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) discs.push([offset + i * spacing, offset + j * spacing, r0 + ((i + j) % 4) * 2]);
+  return discs;
+}
+function assertContiguous(res) {
+  const seen = new Uint8Array(res.count + 1);
+  for (const v of res.labels) { assert.ok(v >= 0 && v <= res.count, 'label in range'); seen[v] = 1; }
+  for (let i = 1; i <= res.count; i++) assert.equal(seen[i], 1, `label ${i} present`);
+  assert.equal(res.objects.length, res.count);
+  res.objects.forEach((o, i) => assert.equal(o.id, i + 1));
+}
+const pixelArea = (W, H, [cx, cy, r]) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) n++; return n; };
+const plain = { background: { method: 'none' }, denoise: { method: 'none' }, morphology: { openRadius: 0 } };
+
+// ------------------------------------------------------------------ API surface
+test('exports match the contract', () => {
+  assert.equal(P.VERSION, '1.0.0');
+  assert.deepEqual([...P.METHODS.threshold], ['global', 'otsu', 'triangle', 'adaptiveMean', 'adaptiveGaussian']);
+  assert.deepEqual([...P.METHODS.instance], ['cc', 'watershed']);
+  assert.equal(P.METHODS.pipelines.length, 10);
+  assert.deepEqual(P.normalizeConfig({}), JSON.parse(JSON.stringify(P.DEFAULT_CONFIG)));
+});
+
+test('all 10 pipelines run and return a contract-shaped result (synthetic)', () => {
+  const W = 320, H = 240, discs = grid(5, 4, 60, 12, 40);
+  const img = makeImage(W, H, discs, { noise: 6, seed: 7 });
+  for (const p of P.METHODS.pipelines) {
+    const res = P.analyze(cv, img, { threshold: { method: p.threshold }, instance: { method: p.instance } });
+    assert.equal(res.width, W); assert.equal(res.height, H); assert.equal(res.scale, 1);
+    assert.ok(res.labels instanceof Int32Array && res.labels.length === W * H);
+    assert.ok(res.processed instanceof Uint8ClampedArray && res.processed.length === W * H * 4);
+    assert.equal(res.opencv, '4.12.0'); assert.equal(res.pipelineVersion, '1.0.0');
+    assert.ok(res.count > 0, p.id + ' finds objects');
+    assertContiguous(res);
+    if (['global', 'otsu', 'triangle'].includes(p.threshold)) assert.equal(typeof res.threshold, 'number');
+    else assert.equal(res.threshold, null);
+    for (const k of ['meanIntensity', 'medianIntensity', 'rmsContrast', 'michelson', 'pctSaturated', 'pctZero', 'dynamicRange',
+      'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV', 'foregroundFraction', 'cnr', 'warnings']) assert.ok(k in res.qc, 'qc.' + k);
+    const o = res.objects[0];
+    for (const k of ['id', 'area', 'perimeter', 'eqDiameter', 'circularity', 'aspectRatio', 'eccentricity', 'solidity', 'extent',
+      'cx', 'cy', 'orientation', 'bbox', 'meanIntensity', 'integratedIntensity', 'touchesBorder', 'small']) assert.ok(k in o, 'object.' + k);
+    assert.ok(res.timings.total > 0);
+  }
+});
+
+test('counts are exact on well-separated discs for all 10 pipelines (synthetic, noise SD≈6)', () => {
+  const discs = grid(6, 5, 64, 10);   // 30 discs, r = 10..16, gaps ≥ 32 px
+  const img = makeImage(384, 320, discs, { noise: 6, seed: 3 });
+  const got = {};
+  for (const p of P.METHODS.pipelines) got[p.id] = P.analyze(cv, img, { threshold: { method: p.threshold }, instance: { method: p.instance } }).count;
+  for (const [id, n] of Object.entries(got)) assert.equal(n, 30, `${id}: ${JSON.stringify(got)}`);
+});
+
+test('DT watershed splits touching pairs that connected components merge (synthetic)', () => {
+  const discs = [];
+  for (let k = 0; k < 4; k++) { const cy = 40 + k * 70; discs.push([50, cy, 20], [86, cy, 20]); }   // centre distance 36 < 2r
+  const img = makeImage(160, 300, discs, { noise: 3 });
+  const cfg = { ...plain, morphology: { openRadius: 1 } };
+  const cc = P.analyze(cv, img, { ...cfg, instance: { method: 'cc' } });
+  const ws = P.analyze(cv, img, { ...cfg, instance: { method: 'watershed' } });
+  assert.equal(cc.count, 4);
+  assert.equal(ws.count, 8);
+  // Watershed keeps the mask: total labelled area identical to CC.
+  const area = r => r.objects.reduce((s, o) => s + o.area, 0);
+  assert.equal(area(ws), area(cc));
+});
+
+test('single disc morphometry: area within 2% of πr², circularity/solidity/eccentricity plausible (synthetic)', () => {
+  const W = 120, H = 120, disc = [60, 60, 20];
+  const res = P.analyze(cv, makeImage(W, H, [disc]), { ...plain, threshold: { method: 'global', value: 110 } });
+  assert.equal(res.count, 1);
+  const o = res.objects[0];
+  assert.equal(o.area, pixelArea(W, H, disc));
+  assert.ok(Math.abs(o.area - Math.PI * 400) / (Math.PI * 400) < 0.02, 'area ' + o.area);
+  assert.ok(Math.abs(o.cx - 60) < 1e-9 && Math.abs(o.cy - 60) < 1e-9);
+  assert.ok(o.eccentricity < 0.1 && o.aspectRatio < 1.01);
+  assert.ok(o.solidity > 0.95 && o.solidity <= 1);
+  assert.ok(o.circularity > 0.85 && o.circularity < 1.05, 'circularity ' + o.circularity);
+  assert.equal(o.meanIntensity, 200);
+  assert.equal(o.integratedIntensity, 200 * o.area);
+  assert.equal(o.touchesBorder, false); assert.equal(o.small, false);
+});
+
+test('intensity is measured on the unprocessed channel even with invert + CLAHE + top-hat (synthetic)', () => {
+  const img = makeImage(160, 160, [[80, 80, 25]], { bg: 200, fg: 60 });   // dark object on bright background
+  const res = P.analyze(cv, img, { invert: true, clahe: { enabled: true }, background: { method: 'tophat', radius: 40 } });
+  assert.equal(res.count, 1);
+  assert.ok(Math.abs(res.objects[0].meanIntensity - 60) < 3, 'mean ' + res.objects[0].meanIntensity);
+});
+
+test('maxSide downsampling: scale recorded, objects reported in original pixel units (synthetic)', () => {
+  const W = 1000, H = 600, discs = [[200, 200, 40], [600, 300, 60], [850, 450, 50]];
+  const res = P.analyze(cv, makeImage(W, H, discs), { ...plain, maxSide: 500 });
+  assert.equal(res.width, 500); assert.equal(res.height, 300); assert.equal(res.scale, 2);
+  assert.equal(res.count, 3);
+  assert.ok(res.qc.warnings.some(w => /reduced resolution/.test(w)));
+  res.objects.forEach((o, i) => {
+    const [cx, cy, r] = discs[i], A = Math.PI * r * r;
+    assert.ok(Math.abs(o.area - A) / A < 0.03, `area ${o.area} vs ${A}`);
+    assert.ok(Math.abs(o.cx - cx) < 1 && Math.abs(o.cy - cy) < 1, `centroid ${o.cx},${o.cy}`);
+    assert.ok(Math.abs(o.eqDiameter - 2 * r) < 2);
+  });
+});
+
+test('calibration adds µm fields; absent without calibration (synthetic)', () => {
+  const img = makeImage(120, 120, [[60, 60, 20]]);
+  const a = P.analyze(cv, img, { ...plain, calibration: { umPerPixel: 0.5 } });
+  const o = a.objects[0];
+  assert.ok(Math.abs(o.areaUm2 - o.area * 0.25) < 1e-9);
+  assert.ok(Math.abs(o.perimeterUm - o.perimeter * 0.5) < 1e-9);
+  assert.ok(Math.abs(o.eqDiameterUm - o.eqDiameter * 0.5) < 1e-9);
+  const b = P.analyze(cv, img, plain).objects[0];
+  assert.equal(b.areaUm2, undefined); assert.equal(b.perimeterUm, undefined); assert.equal(b.eqDiameterUm, undefined);
+});
+
+test('normalizeConfig: invalid config throws, out-of-range values are clamped', () => {
+  assert.throws(() => P.normalizeConfig({ threshold: { method: 'magic' } }), /threshold.method/);
+  assert.throws(() => P.normalizeConfig({ channel: 'alpha' }), /channel/);
+  assert.throws(() => P.normalizeConfig({ bogus: 1 }), /unknown config key/);
+  assert.throws(() => P.normalizeConfig({ denoise: { sigmaa: 1 } }), /unknown config key/);
+  assert.throws(() => P.normalizeConfig({ instance: { alpha: NaN } }), /instance.alpha/);
+  assert.throws(() => P.normalizeConfig({ maxSide: '2048' }), /maxSide/);
+  assert.throws(() => P.normalizeConfig({ invert: 'yes' }), /invert/);
+  assert.throws(() => P.normalizeConfig({ calibration: { umPerPixel: -1 } }), /umPerPixel/);
+  assert.throws(() => P.normalizeConfig([]), /object/);
+  assert.throws(() => P.analyze(cv, makeImage(10, 10, []), { instance: { method: 'stardist' } }), /instance.method/);
+  assert.throws(() => P.analyze(cv, { data: new Uint8ClampedArray(10), width: 5, height: 5 }, {}), /length/);
+  const c = P.normalizeConfig({ threshold: { blockSize: 50 }, denoise: { ksize: 4 }, instance: { alpha: 2 }, maxSide: 10 });
+  assert.equal(c.threshold.blockSize, 51); assert.equal(c.denoise.ksize, 5); assert.equal(c.instance.alpha, 0.95); assert.equal(c.maxSide, 64);
+  // input not mutated, defaults not shared
+  const partial = { morphology: { minArea: 5 } };
+  const n = P.normalizeConfig(partial); n.morphology.minArea = 99;
+  assert.equal(partial.morphology.minArea, 5); assert.equal(P.DEFAULT_CONFIG.morphology.minArea, 20);
+});
+
+test('empty and constant images return count 0 without crashing, for every pipeline', () => {
+  const black = makeImage(64, 48, [], { bg: 0 });
+  const grey = makeImage(64, 48, [], { bg: 128 });
+  for (const img of [black, grey]) for (const p of P.METHODS.pipelines) {
+    const r = P.analyze(cv, img, { threshold: { method: p.threshold }, instance: { method: p.instance } });
+    assert.equal(r.count, 0, p.id); assert.equal(r.objects.length, 0);
+    assert.ok(r.labels.every(v => v === 0));
+    assert.ok(r.qc.warnings.some(w => /No objects/.test(w)));
+  }
+});
+
+test('removeBorder drops border-touching objects; touchesBorder flagged otherwise (synthetic)', () => {
+  const img = makeImage(200, 200, [[10, 100, 20], [100, 100, 20]]);
+  const keep = P.analyze(cv, img, plain);
+  assert.equal(keep.count, 2);
+  assert.deepEqual(keep.objects.map(o => o.touchesBorder), [true, false]);
+  const drop = P.analyze(cv, img, { ...plain, morphology: { openRadius: 0, removeBorder: true } });
+  assert.equal(drop.count, 1); assert.equal(drop.objects[0].touchesBorder, false);
+});
+
+test('fillHoles fills ring interiors; minArea removes specks (synthetic)', () => {
+  const W = 120, H = 120, d = makeImage(W, H, [[60, 60, 25], [10, 10, 2]]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - 60) ** 2 + (y - 60) ** 2 <= 100) { const j = (y * W + x) * 4; d.data[j] = d.data[j + 1] = d.data[j + 2] = 20; }
+  const filled = P.analyze(cv, d, { ...plain, threshold: { method: 'global', value: 110 } });
+  const open = P.analyze(cv, d, { ...plain, threshold: { method: 'global', value: 110 }, morphology: { openRadius: 0, fillHoles: false } });
+  assert.equal(filled.count, 1);   // speck (13 px) < minArea 20
+  assert.equal(filled.objects[0].area, pixelArea(W, H, [60, 60, 25]));
+  assert.ok(open.objects[0].area < filled.objects[0].area - 250);
+});
+
+test('labels are deterministic across runs', () => {
+  const img = makeImage(256, 256, grid(4, 4, 64, 12).concat([[100, 30, 14]]), { noise: 8, seed: 11 });
+  const a = P.analyze(cv, img, {}), b = P.analyze(cv, img, {});
+  assert.equal(a.count, b.count);
+  assert.deepEqual(a.labels, b.labels);
+  assert.deepEqual(a.objects, b.objects);
+  assert.equal(a.threshold, b.threshold);
+});
+
+test('qualityMetrics matches analyze().qc on image-level fields; focus decreases with blur (synthetic)', () => {
+  const img = makeImage(200, 200, grid(3, 3, 64, 12), { noise: 4, seed: 5 });
+  const q = P.qualityMetrics(cv, img, {});
+  const a = P.analyze(cv, img, {}).qc;
+  for (const k of ['meanIntensity', 'medianIntensity', 'rmsContrast', 'michelson', 'pctSaturated', 'pctZero', 'dynamicRange', 'laplacianVar', 'tenengrad', 'noiseSigma', 'backgroundCV'])
+    assert.equal(q[k], a[k], k);
+  assert.equal(q.foregroundFraction, null); assert.equal(q.cnr, null);
+  assert.ok(a.foregroundFraction > 0 && a.cnr > 3);
+  assert.ok(q.noiseSigma > 2 && q.noiseSigma < 6, 'noise ' + q.noiseSigma);
+  // blur → lower focus measures
+  const t = P.scope();
+  try {
+    const m = t(cv.matFromImageData(img)), bl = t(new cv.Mat());
+    cv.GaussianBlur(m, bl, new cv.Size(0, 0), 2);
+    const blurred = { data: new Uint8ClampedArray(bl.data), width: 200, height: 200 };
+    const qb = P.qualityMetrics(cv, blurred, {});
+    assert.ok(qb.laplacianVar < q.laplacianVar && qb.tenengrad < q.tenengrad);
+  } finally { t.free(); }
+});
+
+test('onProgress reports increasing pct ending at done/100; timings per stage', () => {
+  const calls = [];
+  const r = P.analyze(cv, makeImage(100, 100, [[50, 50, 15]]), {}, (s, p) => calls.push([s, p]));
+  assert.equal(calls[0][0], 'decode'); assert.deepEqual(calls.at(-1), ['done', 100]);
+  for (let i = 1; i < calls.length; i++) assert.ok(calls[i][1] > calls[i - 1][1]);
+  for (const s of ['channel', 'background', 'denoise', 'clahe', 'threshold', 'morphology', 'instance', 'measure', 'qc', 'preview'])
+    assert.equal(typeof r.timings[s], 'number', s);
+});
+
+test('leak test: Wasm heap unchanged over 20 analyze calls on 1024² after warm-up (synthetic, default config)', () => {
+  const img = makeImage(1024, 1024, grid(14, 14, 72, 10, 50), { noise: 6, seed: 9 });
+  for (let i = 0; i < 2; i++) P.analyze(cv, img, {});
+  const h0 = cv.HEAPU8.length;
+  let last;
+  for (let i = 0; i < 20; i++) last = P.analyze(cv, img, {});
+  const h1 = cv.HEAPU8.length;
+  console.log(`# leak test: heap ${h0} -> ${h1} bytes (growth ${h1 - h0}); count=${last.count}; total ${last.timings.total.toFixed(0)} ms/run`);
+  assert.equal(h1, h0);
+  assert.equal(last.count, 196);
+});
+
+test('leak test (error path): Mats freed when OpenCV throws mid-pipeline', () => {
+  const img = makeImage(512, 512, grid(7, 7, 72, 10, 40));
+  const failing = new Proxy(cv, { get: (o, k) => (k === 'watershed' ? () => { throw new Error('injected'); } : o[k]) });
+  for (let i = 0; i < 2; i++) assert.throws(() => P.analyze(failing, img, {}), /injected/);
+  const h0 = cv.HEAPU8.length;
+  for (let i = 0; i < 20; i++) {
+    try { P.analyze(failing, img, {}); assert.fail('should throw'); } catch (e) { assert.equal(e.message, 'injected'); assert.equal(e.stage, 'instance'); }
+  }
+  assert.equal(cv.HEAPU8.length, h0);
+});

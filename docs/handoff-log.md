@@ -21,3 +21,7 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 13 | B | Atlas → Forge | Harbor's config | Peer review (Forge reviews Harbor) | queued after Forge's build task |
 | 14 | B | Quinn → Atlas | js/stats.js, tests/stats.test.mjs | Statistics | 13/13 tests pass; API notes forwarded to Juno |
 | 15 | B | Atlas → Euler (morphology-expert) | js/stats.js | Independent peer review (reviewer per matrix) | launched |
+| 16 | B | Euler → Atlas | review of stats.js | Peer review | ACCEPT WITH CHANGES: 0 blocking, 7 non-blocking (N1 '' coerced to 0, N2 null outlier, N3 p underflow, N4 exact MW for unbalanced n, N5 tinv(0.5), N6 shared replicate ids, N7 bootstrap at n=3). Checked vs scipy to ~1e-12, CI coverage 95.55% (20k sims) |
+| 17 | B | Atlas → Quinn | Euler's findings N1–N6 | Fix round | sent |
+| 18 | B | Verity → Atlas | generate.py, 10 synthetic samples + MANIFEST, js/validation.js | Ground truth + metrics | 15/15 tests; mutation test catches >= bug; deterministic manifest. Contract change accepted as D5; docs/09 corrected to ">" |
+| 19 | B | Atlas → Juno, Probe | Verity's API notes | Integration inputs | queued for stage C |

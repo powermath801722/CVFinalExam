@@ -113,7 +113,12 @@ function errorMessage(e) {
     var msg = decodeCvException(e);
     return msg || ('OpenCV error (exception pointer ' + e + '); possibly out of Wasm memory — try a smaller maxSide');
   }
-  if (e && typeof e.message === 'string' && e.message) return e.message;
+  if (e && typeof e.message === 'string' && e.message) {
+    // pipeline.js wraps numeric exceptions as Error('OpenCV error <ptr>') when cv.exceptionFromPtr is missing: decode here.
+    var m = /^OpenCV error (\d+)$/.exec(e.message);
+    if (m) { var decoded = decodeCvException(+m[1]); if (decoded) return decoded; }
+    return e.message;
+  }
   if (e && e.msg) return String(e.msg);
   try { return String(e); } catch (_) { return 'Unknown worker error'; }
 }
@@ -217,7 +222,7 @@ function handle(msg) {
         throw new Error('Unknown request type: ' + type);
     }
   }).catch(function (e) {
-    var stage = currentStage;
+    var stage = e && typeof e.stage === 'string' && e.stage ? e.stage : currentStage;
     if (loadError && stage === 'init') stage = loadStage;
     postError(id, e, stage);
   }).then(function () { currentStage = 'idle'; });

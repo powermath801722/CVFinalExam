@@ -1,0 +1,619 @@
+/*
+ * MicroScope Research Lab — vision pipeline (Iris).
+ * UMD module: classic Web Worker via importScripts (self.MSRLPipeline) and Node via require().
+ * Pure functions that take an initialised OpenCV.js `cv` object. No DOM access.
+ *
+ * Contract: docs/architecture.md §1. API facts: docs/13-opencvjs-reference.md (verified in the vendored
+ * OpenCV 4.12.0 build). Every cv.Mat / MatVector / CLAHE is registered in a scope tracker and deleted in `finally`.
+ *
+ * Unit conventions
+ *  - All SPATIAL CONFIG PARAMETERS (background.radius, denoise.ksize/sigma, threshold.blockSize, morphology radii,
+ *    minArea, instance.smoothSigma) are in ANALYSIS pixels, i.e. after maxSide downsampling.
+ *  - Result.objects lengths/areas/positions are in ORIGINAL pixel units (× scale, × scale²); µm fields if calibrated.
+ *  - Intensity features are measured on the unprocessed analysis channel (selected channel, downsampled, NOT inverted,
+ *    NOT background-corrected / denoised / equalised).
+ *
+ * Research/education tool — not a diagnostic device. Counts are algorithm outputs, not validated biology.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.MSRLPipeline = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const VERSION = '1.0.0';
+
+  const METHODS = Object.freeze({
+    channel: Object.freeze(['luminance', 'red', 'green', 'blue', 'max']),
+    background: Object.freeze(['none', 'tophat', 'gaussianDivide']),
+    denoise: Object.freeze(['none', 'gaussian', 'median', 'bilateral']),
+    threshold: Object.freeze(['global', 'otsu', 'triangle', 'adaptiveMean', 'adaptiveGaussian']),
+    instance: Object.freeze(['cc', 'watershed']),
+    // The 10 comparable pipelines (docs/05, docs/21 §D): threshold × instance.
+    pipelines: Object.freeze(
+      ['global', 'otsu', 'triangle', 'adaptiveMean', 'adaptiveGaussian'].flatMap(t =>
+        ['cc', 'watershed'].map(i => Object.freeze({ id: t + '+' + i, threshold: t, instance: i })))
+    ),
+  });
+
+  // Default = docs/21 §D: top-hat background → Gaussian σ=1 → Otsu → open/fill → DT-watershed α=0.4.
+  const DEFAULT_CONFIG = deepFreeze({
+    channel: 'luminance', invert: false, maxSide: 2048,
+    background: { method: 'tophat', radius: 25 },
+    denoise: { method: 'gaussian', sigma: 1.0, ksize: 3 },
+    clahe: { enabled: false, clipLimit: 2.0, tiles: 8 },
+    threshold: { method: 'otsu', value: 128, blockSize: 51, C: -5 },
+    morphology: { openRadius: 1, closeRadius: 0, fillHoles: true, minArea: 20, removeBorder: false },
+    instance: { method: 'watershed', alpha: 0.4, smoothSigma: 1.0 },
+    calibration: { umPerPixel: null },
+  });
+
+  // Numeric parameter schema: [min, max, kind]. Out-of-range values are clamped; non-finite / wrong type throws.
+  const PARAM_SCHEMA = deepFreeze({
+    maxSide: [64, 16384, 'int'],
+    'background.radius': [1, 250, 'int'],
+    'denoise.sigma': [0.1, 20, 'num'],
+    'denoise.ksize': [3, 31, 'odd'],
+    'clahe.clipLimit': [0.1, 40, 'num'],
+    'clahe.tiles': [1, 64, 'int'],
+    'threshold.value': [0, 255, 'num'],
+    'threshold.blockSize': [3, 1001, 'odd'],
+    'threshold.C': [-255, 255, 'num'],
+    'morphology.openRadius': [0, 50, 'int'],
+    'morphology.closeRadius': [0, 50, 'int'],
+    'morphology.minArea': [0, 1e9, 'int'],
+    'instance.alpha': [0.05, 0.95, 'num'],
+    'instance.smoothSigma': [0, 20, 'num'],
+  });
+
+  const SMALL_AREA_PX = 30;          // objects below this many ANALYSIS pixels: shape descriptors unreliable (docs/07)
+  const BILATERAL_SIGMA_COLOR = 25;  // fixed intensity sigma for the bilateral filter (8-bit grey levels)
+  const QC_BG_SIDE = 128;            // background-uniformity estimate computed on a ≤128 px copy
+
+  // ---------------------------------------------------------------------------------------------- utilities
+  function deepFreeze(o) {
+    Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); });
+    return Object.freeze(o);
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
+  /** Scope tracker: t(mat) registers and returns mat; t.free() deletes everything once (LIFO). */
+  function scope() {
+    const xs = [];
+    const t = m => { xs.push(m); return m; };
+    t.free = () => {
+      while (xs.length) {
+        const m = xs.pop();
+        try { if (m && typeof m.delete === 'function' && !(m.isDeleted && m.isDeleted())) m.delete(); } catch (_) { /* already freed */ }
+      }
+    };
+    return t;
+  }
+
+  function cvErrorMessage(cv, e) {
+    if (typeof e === 'number') {
+      try { const ex = cv && cv.exceptionFromPtr ? cv.exceptionFromPtr(e) : null; if (ex && ex.msg) return ex.msg; } catch (_) { /* ignore */ }
+      return 'OpenCV error ' + e;
+    }
+    return e && e.message ? e.message : String(e);
+  }
+  function wrapError(cv, e, stage) {
+    const err = e instanceof Error ? e : new Error(cvErrorMessage(cv, e));
+    if (!err.stage) err.stage = stage;
+    return err;
+  }
+
+  function opencvVersion(cv) {
+    try { const m = /Version control:\s*(\S+)/.exec(cv.getBuildInformation()); if (m) return m[1]; } catch (_) { /* ignore */ }
+    return 'unknown';
+  }
+
+  // ---------------------------------------------------------------------------------------------- config
+  function normalizeConfig(partial) {
+    if (partial == null) partial = {};
+    if (typeof partial !== 'object' || Array.isArray(partial)) throw new Error('config must be an object');
+    const cfg = clone(DEFAULT_CONFIG);
+    for (const key of Object.keys(partial)) {
+      if (!(key in cfg)) throw new Error('unknown config key: ' + key);
+      const v = partial[key];
+      if (cfg[key] !== null && typeof cfg[key] === 'object') {
+        if (v == null) continue;
+        if (typeof v !== 'object' || Array.isArray(v)) throw new Error('config.' + key + ' must be an object');
+        for (const sub of Object.keys(v)) {
+          if (!(sub in cfg[key])) throw new Error('unknown config key: ' + key + '.' + sub);
+          if (v[sub] !== undefined) cfg[key][sub] = v[sub];
+        }
+      } else if (v !== undefined) cfg[key] = v;
+    }
+    const en = (path, val, list) => { if (!list.includes(val)) throw new Error(`invalid ${path}: ${JSON.stringify(val)} (expected one of ${list.join(', ')})`); };
+    const bool = (path, val) => { if (typeof val !== 'boolean') throw new Error(`invalid ${path}: must be boolean`); };
+    en('channel', cfg.channel, METHODS.channel);
+    bool('invert', cfg.invert);
+    en('background.method', cfg.background.method, METHODS.background);
+    en('denoise.method', cfg.denoise.method, METHODS.denoise);
+    bool('clahe.enabled', cfg.clahe.enabled);
+    en('threshold.method', cfg.threshold.method, METHODS.threshold);
+    bool('morphology.fillHoles', cfg.morphology.fillHoles);
+    bool('morphology.removeBorder', cfg.morphology.removeBorder);
+    en('instance.method', cfg.instance.method, METHODS.instance);
+    for (const [path, [lo, hi, kind]] of Object.entries(PARAM_SCHEMA)) {
+      const parts = path.split('.');
+      const obj = parts.length === 1 ? cfg : cfg[parts[0]];
+      const k = parts[parts.length - 1];
+      let x = obj[k];
+      if (typeof x !== 'number' || !Number.isFinite(x)) throw new Error(`invalid ${path}: must be a finite number`);
+      if (kind === 'int' || kind === 'odd') x = Math.round(x);
+      x = Math.min(hi, Math.max(lo, x));
+      if (kind === 'odd' && x % 2 === 0) x = x + 1 <= hi ? x + 1 : x - 1;   // OpenCV requires odd apertures
+      obj[k] = x;
+    }
+    const u = cfg.calibration.umPerPixel;
+    if (u !== null && (typeof u !== 'number' || !Number.isFinite(u) || u <= 0)) throw new Error('invalid calibration.umPerPixel: must be null or a positive number');
+    return cfg;
+  }
+
+  function validateImageData(imageData) {
+    if (!imageData || typeof imageData !== 'object') throw new Error('imageData must be {data, width, height}');
+    const { data, width, height } = imageData;
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error('imageData width/height must be positive integers');
+    if (!data || typeof data.length !== 'number' || data.length !== width * height * 4) throw new Error('imageData.data must be RGBA with length width*height*4');
+  }
+
+  // ---------------------------------------------------------------------------------------------- stages
+  /** Selected channel as 8UC1 at analysis resolution (caller owns). Returns {mat, scale}. */
+  function extractChannel(cv, t, imageData, cfg) {
+    const { data, width: W, height: H } = imageData;
+    let full;
+    if (cfg.channel === 'luminance') {
+      const rgba = t(cv.matFromImageData(imageData));
+      full = t(new cv.Mat());
+      cv.cvtColor(rgba, full, cv.COLOR_RGBA2GRAY);   // OpenCV BT.601 weights 0.299 R + 0.587 G + 0.114 B
+    } else {
+      full = t(new cv.Mat(H, W, cv.CV_8UC1));
+      const out = full.data, n = W * H;
+      if (cfg.channel === 'max') {
+        for (let i = 0, j = 0; i < n; i++, j += 4) { const r = data[j], g = data[j + 1], b = data[j + 2]; out[i] = r > g ? (r > b ? r : b) : (g > b ? g : b); }
+      } else {
+        const off = cfg.channel === 'red' ? 0 : cfg.channel === 'green' ? 1 : 2;
+        for (let i = 0, j = off; i < n; i++, j += 4) out[i] = data[j];
+      }
+    }
+    const big = Math.max(W, H);
+    if (big <= cfg.maxSide) return { mat: full, scale: 1 };
+    const f = cfg.maxSide / big;
+    const nw = Math.max(1, Math.round(W * f)), nh = Math.max(1, Math.round(H * f));
+    const small = t(new cv.Mat());
+    cv.resize(full, small, new cv.Size(nw, nh), 0, 0, cv.INTER_AREA);
+    return { mat: small, scale: big / Math.max(nw, nh) };
+  }
+
+  function ellipse(cv, t, r) {
+    return t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(2 * r + 1, 2 * r + 1)));
+  }
+
+  /** Preprocessing chain on the analysis channel. Returns new 8UC1 (registered in t). */
+  function preprocess(cv, t, raw, cfg, mark) {
+    let cur = raw;
+    if (cfg.invert) { const inv = t(new cv.Mat()); cv.bitwise_not(cur, inv); cur = inv; }
+    mark('background');
+    if (cfg.background.method === 'tophat') {
+      const out = t(new cv.Mat());
+      cv.morphologyEx(cur, out, cv.MORPH_TOPHAT, ellipse(cv, t, cfg.background.radius));   // I − open(I, B)
+      cur = out;
+    } else if (cfg.background.method === 'gaussianDivide') {
+      const f = t(new cv.Mat()); cur.convertTo(f, cv.CV_32F);
+      const bg = t(new cv.Mat()); cv.GaussianBlur(f, bg, new cv.Size(0, 0), cfg.background.radius, cfg.background.radius, cv.BORDER_REFLECT);
+      const bgMean = cv.mean(bg)[0];
+      const one = t(new cv.Mat(bg.rows, bg.cols, cv.CV_32F, new cv.Scalar(1)));
+      const den = t(new cv.Mat()); cv.add(bg, one, den);                     // +1 avoids division by zero
+      const q = t(new cv.Mat()); cv.divide(f, den, q, bgMean + 1);           // I / (B+1) × mean(B+1)
+      const out = t(new cv.Mat()); q.convertTo(out, cv.CV_8U);               // saturating, rounded
+      cur = out;
+    }
+    mark('denoise');
+    if (cfg.denoise.method === 'gaussian') {
+      const out = t(new cv.Mat()); cv.GaussianBlur(cur, out, new cv.Size(0, 0), cfg.denoise.sigma, cfg.denoise.sigma, cv.BORDER_REFLECT); cur = out;
+    } else if (cfg.denoise.method === 'median') {
+      const out = t(new cv.Mat()); cv.medianBlur(cur, out, cfg.denoise.ksize); cur = out;
+    } else if (cfg.denoise.method === 'bilateral') {
+      const out = t(new cv.Mat()); cv.bilateralFilter(cur, out, cfg.denoise.ksize, BILATERAL_SIGMA_COLOR, cfg.denoise.sigma, cv.BORDER_REFLECT); cur = out;
+    }
+    mark('clahe');
+    if (cfg.clahe.enabled) {
+      const clahe = t(new cv.CLAHE(cfg.clahe.clipLimit, new cv.Size(cfg.clahe.tiles, cfg.clahe.tiles)));
+      const out = t(new cv.Mat()); clahe.apply(cur, out); cur = out;
+    }
+    if (cur === raw) { const c = t(raw.clone()); cur = c; }
+    return cur;
+  }
+
+  /**
+   * Foreground mask (8UC1, 0/255; objects BRIGHT after optional inversion). Rule for every method: fg ⇔ I(x) > T(x).
+   *  global: T = threshold.value; otsu/triangle: T computed by OpenCV (returned);
+   *  adaptive*: T(x) = localMean_W(x) − C (box or Gaussian-weighted mean over blockSize²). With the default C = −5 a pixel
+   *  must exceed its local mean by 5 grey levels; C > 0 is more permissive.
+   */
+  function thresholdStage(cv, t, img, cfg) {
+    const th = cfg.threshold, bin = t(new cv.Mat());
+    let T = null;
+    if (th.method === 'global') T = cv.threshold(img, bin, th.value, 255, cv.THRESH_BINARY);
+    else if (th.method === 'otsu' || th.method === 'triangle') {
+      const mm = cv.minMaxLoc(img);
+      if (mm.minVal === mm.maxVal) {
+        // Constant image: the histogram has one bin, so no automatic threshold exists. Return an empty mask instead of
+        // OpenCV's degenerate T (which can mark the whole frame as one object).
+        img.copyTo(bin); bin.setTo(new cv.Scalar(0)); T = mm.minVal;
+      } else {
+        T = cv.threshold(img, bin, 0, 255, cv.THRESH_BINARY | (th.method === 'otsu' ? cv.THRESH_OTSU : cv.THRESH_TRIANGLE));
+      }
+    }
+    else {
+      const m = th.method === 'adaptiveMean' ? cv.ADAPTIVE_THRESH_MEAN_C : cv.ADAPTIVE_THRESH_GAUSSIAN_C;
+      cv.adaptiveThreshold(img, bin, 255, m, cv.THRESH_BINARY, th.blockSize, th.C);
+    }
+    return { bin, T };
+  }
+
+  /** Hole filling: background not reachable from the (padded) border → foreground. */
+  function fillHoles(cv, t, bin) {
+    const pad = t(new cv.Mat());
+    cv.copyMakeBorder(bin, pad, 1, 1, 1, 1, cv.BORDER_CONSTANT, new cv.Scalar(0));
+    const empty = t(new cv.Mat());
+    cv.floodFill(pad, empty, new cv.Point(0, 0), new cv.Scalar(255));   // reachable background → 255
+    const W = bin.cols, H = bin.rows, PW = W + 2, src = pad.data, dst = bin.data;
+    for (let y = 0; y < H; y++) {
+      const ro = (y + 1) * PW + 1, bo = y * W;
+      for (let x = 0; x < W; x++) if (src[ro + x] === 0) dst[bo + x] = 255;   // unreached = hole
+    }
+  }
+
+  /** Open → close → fill holes → minArea. Returns {bin, cc: Int32Array, nComp} with cc ids 1..nComp (contiguous). */
+  function morphologyStage(cv, t, bin0, cfg) {
+    const m = cfg.morphology;
+    let bin = bin0;
+    if (m.openRadius > 0) { const o = t(new cv.Mat()); cv.morphologyEx(bin, o, cv.MORPH_OPEN, ellipse(cv, t, m.openRadius)); bin = o; }
+    if (m.closeRadius > 0) { const o = t(new cv.Mat()); cv.morphologyEx(bin, o, cv.MORPH_CLOSE, ellipse(cv, t, m.closeRadius)); bin = o; }
+    if (bin === bin0) bin = t(bin0.clone());
+    if (m.fillHoles) fillHoles(cv, t, bin);
+    const lab = t(new cv.Mat()), stats = t(new cv.Mat()), cents = t(new cv.Mat());
+    const n = cv.connectedComponentsWithStats(bin, lab, stats, cents, 8, cv.CV_32S);
+    const remap = new Int32Array(n);
+    let k = 0;
+    for (let i = 1; i < n; i++) remap[i] = stats.intAt(i, cv.CC_STAT_AREA) >= m.minArea ? ++k : 0;
+    const src = lab.data32S, N = src.length, cc = new Int32Array(N), bd = bin.data;
+    for (let p = 0; p < N; p++) { const v = remap[src[p]]; cc[p] = v; bd[p] = v ? 255 : 0; }
+    return { bin, cc, nComp: k };
+  }
+
+  /**
+   * Distance-transform marker watershed (docs/06), with two documented refinements:
+   *  (1) markers = D_s > α·max(D_s) where the max is taken PER CONNECTED COMPONENT of the mask (a global max would give
+   *      small objects no marker and silently delete them); every component therefore keeps ≥ 1 marker;
+   *  (2) the result is constrained to the mask: watershed dam pixels (−1) and mask pixels captured by the background
+   *      marker are reassigned to the geodesically nearest object (BFS), so the union of labels equals the mask and
+   *      object areas are not biased by 1-px dams.
+   */
+  function watershedStage(cv, t, bin, cc, nComp, cfg) {
+    const W = bin.cols, H = bin.rows, N = W * H, bd = bin.data;
+    if (nComp === 0) return new Int32Array(N);
+    const dist = t(new cv.Mat());
+    cv.distanceTransform(bin, dist, cv.DIST_L2, 5);
+    let D = dist;
+    if (cfg.instance.smoothSigma > 0) {
+      const s = t(new cv.Mat());
+      cv.GaussianBlur(dist, s, new cv.Size(0, 0), cfg.instance.smoothSigma, cfg.instance.smoothSigma, cv.BORDER_REFLECT);
+      D = s;
+    }
+    const d = D.data32F;
+    const compMax = new Float32Array(nComp + 1);
+    let gmax = 0;
+    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && d[p] > compMax[c]) compMax[c] = d[p]; }
+    for (let c = 1; c <= nComp; c++) if (compMax[c] > gmax) gmax = compMax[c];
+    const alpha = cfg.instance.alpha;
+    const seed = t(new cv.Mat(H, W, cv.CV_8UC1, new cv.Scalar(0)));
+    const sd = seed.data;
+    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && compMax[c] > 0 && d[p] >= alpha * compMax[c]) sd[p] = 255; }
+    const markers = t(new cv.Mat());
+    cv.connectedComponents(seed, markers, 8, cv.CV_32S);
+    const md = markers.data32S;
+    const relief = t(new cv.Mat(H, W, cv.CV_8UC1));
+    const rd = relief.data, inv = gmax > 0 ? 255 / gmax : 0;
+    for (let p = 0; p < N; p++) {
+      if (bd[p]) { md[p] = sd[p] ? md[p] + 1 : 0; const v = 255 - Math.round(d[p] * inv); rd[p] = v < 0 ? 0 : v; }
+      else { md[p] = 1; rd[p] = 255; }
+    }
+    const rgb = t(new cv.Mat());
+    cv.cvtColor(relief, rgb, cv.COLOR_GRAY2RGB);
+    cv.watershed(rgb, markers);
+    const out = new Int32Array(N);
+    for (let p = 0; p < N; p++) if (bd[p] && md[p] > 1) out[p] = md[p] - 1;
+    // BFS: assign unlabelled mask pixels to the nearest labelled neighbour (8-connectivity, raster-ordered seeds).
+    const queue = new Int32Array(N);
+    let qh = 0, qt = 0;
+    const isFrontier = p => {
+      const x = p % W, y = (p - x) / W;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W || (dx === 0 && dy === 0)) continue;
+          const q = yy * W + xx; if (bd[q] && out[q] === 0) return true; } }
+      return false;
+    };
+    for (let p = 0; p < N; p++) if (out[p] > 0 && isFrontier(p)) queue[qt++] = p;
+    while (qh < qt) {
+      const p = queue[qh++], l = out[p], x = p % W, y = (p - x) / W;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue;
+          const q = yy * W + xx; if (bd[q] && out[q] === 0) { out[q] = l; queue[qt++] = q; } } }
+    }
+    return out;
+  }
+
+  /** Drop instances (minArea, border) and relabel contiguously 1..count in raster order of first pixel. */
+  function finalizeLabels(lab, W, H, cfg) {
+    const N = W * H;
+    let maxId = 0;
+    for (let p = 0; p < N; p++) if (lab[p] > maxId) maxId = lab[p];
+    const area = new Int32Array(maxId + 1), border = new Uint8Array(maxId + 1);
+    for (let p = 0; p < N; p++) {
+      const l = lab[p]; if (!l) continue; area[l]++;
+      const x = p % W; if (x === 0 || x === W - 1 || p < W || p >= N - W) border[l] = 1;
+    }
+    const keep = new Uint8Array(maxId + 1);
+    for (let l = 1; l <= maxId; l++) keep[l] = area[l] > 0 && area[l] >= cfg.morphology.minArea && !(cfg.morphology.removeBorder && border[l]) ? 1 : 0;
+    const remap = new Int32Array(maxId + 1);
+    let k = 0;
+    for (let p = 0; p < N; p++) {
+      const l = lab[p]; if (!l) continue;
+      if (!keep[l]) { lab[p] = 0; continue; }
+      if (!remap[l]) remap[l] = ++k;
+      lab[p] = remap[l];
+    }
+    return k;
+  }
+
+  /** Per-object morphometry. `raw` = unprocessed analysis channel (8UC1). */
+  function measure(cv, labels, count, raw, W, H, scale, umPerPixel) {
+    const n = count + 1;
+    const area = new Float64Array(n), sx = new Float64Array(n), sy = new Float64Array(n);
+    const sxx = new Float64Array(n), syy = new Float64Array(n), sxy = new Float64Array(n), si = new Float64Array(n);
+    const x0 = new Int32Array(n).fill(W), y0 = new Int32Array(n).fill(H), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1);
+    const I = raw.data;
+    for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) {
+      const l = labels[p]; if (!l) continue;
+      area[l]++; sx[l] += x; sy[l] += y; sxx[l] += x * x; syy[l] += y * y; sxy[l] += x * y; si[l] += I[p];
+      if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y;
+    }
+    const objects = [];
+    for (let l = 1; l <= count; l++) {
+      const A = area[l], cx = sx[l] / A, cy = sy[l] / A;
+      // Central second moments of the pixel set, + 1/12 for the unit-square extent of each pixel.
+      const mu20 = sxx[l] / A - cx * cx + 1 / 12, mu02 = syy[l] / A - cy * cy + 1 / 12, mu11 = sxy[l] / A - cx * cy;
+      const tr = (mu20 + mu02) / 2, dt = Math.sqrt(((mu20 - mu02) / 2) ** 2 + mu11 * mu11);
+      const l1 = tr + dt, l2 = Math.max(tr - dt, 1e-12);
+      const orientation = 0.5 * Math.atan2(2 * mu11, mu20 - mu02) * 180 / Math.PI;
+      const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1;
+      const shape = contourShape(cv, labels, l, x0[l], y0[l], bw, bh, W);
+      const P = shape.perimeter;
+      const touches = x0[l] === 0 || y0[l] === 0 || x1[l] === W - 1 || y1[l] === H - 1;
+      const o = {
+        id: l,
+        area: A * scale * scale,
+        perimeter: P * scale,
+        eqDiameter: Math.sqrt(4 * A / Math.PI) * scale,
+        circularity: P > 0 ? 4 * Math.PI * A / (P * P) : null,
+        aspectRatio: Math.sqrt(l1 / l2),
+        eccentricity: Math.sqrt(Math.max(0, 1 - l2 / l1)),
+        solidity: shape.solidity,
+        extent: A / (bw * bh),
+        cx: (cx + 0.5) * scale - 0.5,
+        cy: (cy + 0.5) * scale - 0.5,
+        orientation: orientation === -90 ? 90 : orientation,
+        bbox: [x0[l] * scale, y0[l] * scale, bw * scale, bh * scale],
+        meanIntensity: si[l] / A,
+        integratedIntensity: si[l] * scale * scale,
+        touchesBorder: touches,
+        small: A < SMALL_AREA_PX,
+      };
+      if (umPerPixel) {
+        o.areaUm2 = o.area * umPerPixel * umPerPixel;
+        o.perimeterUm = o.perimeter * umPerPixel;
+        o.eqDiameterUm = o.eqDiameter * umPerPixel;
+      }
+      objects.push(o);
+    }
+    return objects;
+  }
+
+  /** Outer contour (CHAIN_APPROX_NONE) of one label inside its bbox: perimeter = arcLength; solidity = polygon/hull area. */
+  function contourShape(cv, labels, id, bx, by, bw, bh, W) {
+    const t = scope();
+    try {
+      const m = t(new cv.Mat(bh + 2, bw + 2, cv.CV_8UC1, new cv.Scalar(0)));
+      const md = m.data, MW = bw + 2;
+      for (let y = 0; y < bh; y++) { const ro = (by + y) * W + bx, mo = (y + 1) * MW + 1;
+        for (let x = 0; x < bw; x++) if (labels[ro + x] === id) md[mo + x] = 255; }
+      const contours = t(new cv.MatVector()), hier = t(new cv.Mat());
+      cv.findContours(m, contours, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+      let best = null, bestA = -1, bestLen = -1;
+      for (let i = 0; i < contours.size(); i++) {
+        const c = t(contours.get(i));
+        const a = cv.contourArea(c), len = c.rows;
+        if (a > bestA || (a === bestA && len > bestLen)) { best = c; bestA = a; bestLen = len; }
+      }
+      if (!best) return { perimeter: 0, solidity: 1 };
+      const perimeter = cv.arcLength(best, true);
+      const hull = t(new cv.Mat());
+      cv.convexHull(best, hull, false, true);
+      const hullA = cv.contourArea(hull);
+      return { perimeter, solidity: hullA > 0 ? Math.min(1, bestA / hullA) : 1 };
+    } finally { t.free(); }
+  }
+
+  // ---------------------------------------------------------------------------------------------- QC
+  function percentileFromHist(hist, total, q) {
+    const target = q * (total - 1);
+    let cum = 0;
+    for (let v = 0; v < hist.length; v++) { cum += hist[v]; if (cum > target) return v; }
+    return hist.length - 1;
+  }
+
+  /**
+   * Image-level QC on the unprocessed analysis channel `raw` (docs/08). `mask` (Uint8/Int32 array, non-zero = object)
+   * enables foregroundFraction and CNR. `cfg` gives polarity (invert) and background radius.
+   */
+  function computeQC(cv, raw, cfg, scale, mask) {
+    const t = scope();
+    try {
+      const W = raw.cols, H = raw.rows, N = W * H, I = raw.data;
+      const hist = new Float64Array(256);
+      let sum = 0, sum2 = 0;
+      for (let p = 0; p < N; p++) { const v = I[p]; hist[v]++; sum += v; sum2 += v * v; }
+      const mean = sum / N, sd = Math.sqrt(Math.max(0, sum2 / N - mean * mean));
+      const pc = q => percentileFromHist(hist, N, q);
+      const p1 = pc(0.01), p99 = pc(0.99), p001 = pc(0.001), p999 = pc(0.999);
+      // Focus: variance of 3×3 Laplacian; Tenengrad mean(Gx² + Gy²) with 3×3 Sobel.
+      const lap = t(new cv.Mat()); cv.Laplacian(raw, lap, cv.CV_32F, 1, 1, 0, cv.BORDER_REFLECT_101);
+      const lm = t(new cv.Mat()), ls = t(new cv.Mat()); cv.meanStdDev(lap, lm, ls);
+      const lapSd = ls.data64F[0];
+      const gx = t(new cv.Mat()), gy = t(new cv.Mat());
+      cv.Sobel(raw, gx, cv.CV_32F, 1, 0, 3, 1, 0, cv.BORDER_REFLECT_101);
+      cv.Sobel(raw, gy, cv.CV_32F, 0, 1, 3, 1, 0, cv.BORDER_REFLECT_101);
+      let ten = 0; const gxd = gx.data32F, gyd = gy.data32F;
+      for (let p = 0; p < N; p++) ten += gxd[p] * gxd[p] + gyd[p] * gyd[p];
+      // Noise: 1.4826 · MAD(I − median3(I)).
+      const med = t(new cv.Mat()); cv.medianBlur(raw, med, 3);
+      const md = med.data, rh = new Float64Array(511);
+      for (let p = 0; p < N; p++) rh[I[p] - md[p] + 255]++;
+      const rMed = percentileFromHist(rh, N, 0.5) - 255;
+      const ah = new Float64Array(511);
+      for (let v = 0; v < 511; v++) if (rh[v]) ah[Math.abs(v - 255 - rMed)] += rh[v];
+      const noiseSigma = 1.4826 * percentileFromHist(ah, N, 0.5);
+      // Background uniformity: CV of a heavily smoothed background estimate on a ≤128 px copy. The estimate is an
+      // opening in the "objects bright" polarity (removes objects smaller than the background radius), then Gaussian σ=8.
+      const f = Math.min(1, QC_BG_SIDE / Math.max(W, H));
+      const sw = Math.max(1, Math.round(W * f)), sh = Math.max(1, Math.round(H * f));
+      const small = t(new cv.Mat());
+      if (f < 1) cv.resize(raw, small, new cv.Size(sw, sh), 0, 0, cv.INTER_AREA); else raw.copyTo(small);
+      if (cfg.invert) cv.bitwise_not(small, small);
+      const r = Math.max(3, Math.round(cfg.background.radius * f));
+      const opened = t(new cv.Mat()); cv.morphologyEx(small, opened, cv.MORPH_OPEN, ellipse(cv, t, r));
+      const bg = t(new cv.Mat()); cv.GaussianBlur(opened, bg, new cv.Size(0, 0), 8, 8, cv.BORDER_REFLECT);
+      if (cfg.invert) cv.bitwise_not(bg, bg);
+      const bm = t(new cv.Mat()), bs = t(new cv.Mat()); cv.meanStdDev(bg, bm, bs);
+      const backgroundCV = bm.data64F[0] > 0 ? bs.data64F[0] / bm.data64F[0] : null;
+
+      let foregroundFraction = null, cnr = null;
+      if (mask) {
+        let nf = 0, sf = 0, nb = 0, sb = 0, sb2 = 0;
+        for (let p = 0; p < N; p++) { const v = I[p]; if (mask[p]) { nf++; sf += v; } else { nb++; sb += v; sb2 += v * v; } }
+        foregroundFraction = nf / N;
+        if (nf > 0 && nb > 1) {
+          const mb = sb / nb, sdb = Math.sqrt(Math.max(0, sb2 / nb - mb * mb));
+          cnr = sdb > 0 ? Math.abs(sf / nf - mb) / sdb : null;
+        }
+      }
+      const qc = {
+        meanIntensity: mean,
+        medianIntensity: pc(0.5),
+        rmsContrast: sd,
+        michelson: p99 + p1 > 0 ? (p99 - p1) / (p99 + p1) : 0,
+        pctSaturated: 100 * hist[255] / N,
+        pctZero: 100 * hist[0] / N,
+        dynamicRange: (p999 - p001) / 255,
+        laplacianVar: lapSd * lapSd,
+        tenengrad: ten / N,
+        noiseSigma,
+        backgroundCV,
+        foregroundFraction,
+        cnr,
+        warnings: [],
+      };
+      qc.warnings = qcWarnings(qc, cfg, scale);
+      return qc;
+    } finally { t.free(); }
+  }
+
+  /** Heuristic warnings ("possible issue"), never verdicts. Thresholds are engineering heuristics [R] (docs/08). */
+  function qcWarnings(qc, cfg, scale) {
+    const w = [], f = x => (Math.round(x * 100) / 100).toString();
+    if (qc.pctSaturated > 0.5) w.push(`Possible saturation: ${f(qc.pctSaturated)}% of pixels at 255 (> 0.5%); bright intensities are clipped.`);
+    if (qc.pctZero > 0.5) w.push(`Possible clipping at zero: ${f(qc.pctZero)}% of pixels at 0 (> 0.5%); check offset/exposure.`);
+    if (qc.dynamicRange < 0.2) w.push(`Low dynamic range: ${f(qc.dynamicRange * 100)}% of the 8-bit range used (p0.1–p99.9); image may be under-exposed.`);
+    if (qc.noiseSigma > 8) w.push(`High noise estimate: σ ≈ ${f(qc.noiseSigma)} grey levels; consider denoising.`);
+    if (qc.backgroundCV !== null && qc.backgroundCV > 0.15) w.push(`Possibly uneven illumination: background CV ${f(qc.backgroundCV)} (> 0.15); consider background correction or adaptive thresholding.`);
+    if (qc.foregroundFraction !== null) {
+      if (qc.foregroundFraction < 0.05) w.push(`Sparse foreground: ${f(qc.foregroundFraction * 100)}% of pixels (< 5%); Otsu may set the threshold too low — consider Triangle.`);
+      else if (qc.foregroundFraction > 0.6) w.push(`Large foreground fraction: ${f(qc.foregroundFraction * 100)}% (> 60%); check polarity (invert) and threshold.`);
+    }
+    if (qc.cnr !== null && qc.cnr < 3) w.push(`Low contrast-to-noise: CNR ${f(qc.cnr)} (< 3); segmentation may be unreliable (CNR uses the same mask, so it is optimistic).`);
+    if (scale > 1) w.push(`Analysed at reduced resolution: 1 analysis px = ${f(scale)} original px (maxSide ${cfg.maxSide}); small objects lose detail.`);
+    return w;
+  }
+
+  // ---------------------------------------------------------------------------------------------- public API
+  const PROGRESS = { decode: 2, channel: 5, background: 15, denoise: 30, clahe: 38, threshold: 45, morphology: 55, instance: 65, measure: 82, qc: 92, preview: 97, done: 100 };
+
+  function analyze(cv, imageData, config, onProgress) {
+    const cfg = normalizeConfig(config);
+    validateImageData(imageData);
+    const timings = {};
+    let stage = 'decode', t0 = now();
+    const mark = next => {
+      const t1 = now(); timings[stage] = (timings[stage] || 0) + (t1 - t0); t0 = t1; stage = next;
+      if (typeof onProgress === 'function') { try { onProgress(next, PROGRESS[next]); } catch (_) { /* UI errors must not break analysis */ } }
+    };
+    const tStart = now();
+    const t = scope();
+    try {
+      if (typeof onProgress === 'function') { try { onProgress('decode', PROGRESS.decode); } catch (_) { /* ignore */ } }
+      mark('channel');
+      const { mat: raw, scale } = extractChannel(cv, t, imageData, cfg);
+      const W = raw.cols, H = raw.rows, N = W * H;
+      const pre = preprocess(cv, t, raw, cfg, mark);
+      mark('threshold');
+      const { bin: bin0, T } = thresholdStage(cv, t, pre, cfg);
+      mark('morphology');
+      const { bin, cc, nComp } = morphologyStage(cv, t, bin0, cfg);
+      mark('instance');
+      const labels = cfg.instance.method === 'watershed' ? watershedStage(cv, t, bin, cc, nComp, cfg) : cc;
+      const count = finalizeLabels(labels, W, H, cfg);
+      mark('measure');
+      const objects = measure(cv, labels, count, raw, W, H, scale, cfg.calibration.umPerPixel);
+      mark('qc');
+      const qc = computeQC(cv, raw, cfg, scale, labels);
+      if (count === 0) qc.warnings.push('No objects detected with this configuration.');
+      mark('preview');
+      const processed = new Uint8ClampedArray(N * 4), pd = pre.data;
+      for (let p = 0, j = 0; p < N; p++, j += 4) { const v = pd[p]; processed[j] = v; processed[j + 1] = v; processed[j + 2] = v; processed[j + 3] = 255; }
+      mark('done');
+      timings.total = now() - tStart;
+      return {
+        width: W, height: H, scale, labels, count,
+        threshold: T === null ? null : T,
+        objects, qc, processed, timings,
+        config: cfg,
+        opencv: opencvVersion(cv), pipelineVersion: VERSION,
+      };
+    } catch (e) {
+      throw wrapError(cv, e, stage);
+    } finally {
+      t.free();
+    }
+  }
+
+  function qualityMetrics(cv, imageData, config) {
+    const cfg = normalizeConfig(config);
+    validateImageData(imageData);
+    const t = scope();
+    try {
+      const { mat: raw, scale } = extractChannel(cv, t, imageData, cfg);
+      return computeQC(cv, raw, cfg, scale, null);
+    } catch (e) {
+      throw wrapError(cv, e, 'qc');
+    } finally {
+      t.free();
+    }
+  }
+
+  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage };
+});

@@ -193,7 +193,8 @@ export function advise(qc, metadata) {
       let r = `Background coefficient of variation ${fmt(bcv, 3)} exceeds ${THRESHOLDS.backgroundCV} (uneven illumination) → top-hat background correction, radius ${tophatRadius} px` +
         (d ? ` (≈ 2 × expected object radius).` : ' (no expected object diameter given).');
       r += noisy
-        ? ' An adaptive threshold is not suggested because the image is also noisy.'
+        ? ' An adaptive threshold is not suggested because the image is also noisy. On dim, noisy backgrounds this ' +
+          'CV estimate is inflated by noise, so the value may reflect noise rather than uneven illumination.'
         : ' An adaptive Gaussian threshold (block larger than the largest object) is the alternative to compare.';
       reasons.push(r);
     }

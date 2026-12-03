@@ -28,7 +28,7 @@ Edge cases: both empty → define Dice = 1 (reported explicitly), one empty → 
 
 ## 3. Object-level metrics
 1. Compute IoU matrix between every reference object g and predicted object p (only overlapping pairs).
-2. Match pairs with IoU ≥ τ (τ = 0.5 guarantees a unique one-to-one matching, because two objects cannot both
+2. Match pairs with IoU **>** τ (strict; τ = 0.5 guarantees a unique one-to-one matching, because two objects cannot both
    have IoU > 0.5 with the same object).
 3. TP = matched pairs, FP = unmatched predictions, FN = unmatched references.
 4. Object precision, recall, F1; **DSB 2018 score**: mean over τ ∈ {0.5, 0.55, …, 0.95} of TP/(TP+FP+FN) (Caicedo 2019).
