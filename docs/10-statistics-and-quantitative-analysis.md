@@ -44,7 +44,7 @@ is displayed. Exploratory analyses are labelled "exploratory".
 * Segmentation uncertainty is **not** included in these CIs — stated as a limitation (25).
 
 ## Implementation notes (Step 9, Quinn)
-* Mann–Whitney p is **exact** (full enumeration of mid-rank splits, ties handled) when both groups have n ≤ 8; normal approximation otherwise.
+* Mann–Whitney p is **exact** (full enumeration of mid-rank splits, ties handled) when C(N, n₁) ≤ 200 000 (e.g. 9 vs 9); normal approximation otherwise (review N4).
 * With 3 vs 3 replicates the smallest attainable exact Mann–Whitney p is **0.1** — the test cannot reach 0.05 at that size; the UI states this.
 * Rows must carry `configHash` so mixed analysis configurations are detected; complete group/batch confounding is flagged.
 * Bootstrap CIs are not shown for replicate-level n ≤ 5 (they collapse to the range) and are never computed on pooled cells (Euler review N7).

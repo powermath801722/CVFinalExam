@@ -19,9 +19,9 @@ export const ADVISOR_VERSION = '1.0.0';
 // Rule thresholds. Evidence labels: see docs/algorithm-decisions.md §7.
 export const THRESHOLDS = Object.freeze({
   sparseForegroundFraction: 0.05,   // [R] docs/08, docs/21 B; Otsu failure measured on synthetic (knowledge example 02)
-  backgroundCV: 0.15,               // [R]/[H] docs/21 B; synthetic calibration in docs/algorithm-decisions.md §7
+  backgroundCV: 0.15,               // [R] docs/21 B; NOT calibrated: inactive on the tuning set with the shipped estimator (decisions doc §8b)
   denseForegroundFraction: 0.35,    // [H] above this, top-hat's opening rarely reaches true background between objects
-  noiseSigma: 8,                    // [R]/[H] grey levels; synthetic calibration in docs/algorithm-decisions.md §7
+  noiseSigma: 8,                    // [R]/[H] grey levels; checked on the docs/23 tuning set (decisions doc §8b)
   pctSaturated: 0.5,                // [R] docs/08 (percent)
   focusMadK: 3,                     // [R] docs/08: project median − 3·MAD (the only blur rule; see §8 of the decisions doc)
 });

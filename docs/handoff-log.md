@@ -30,3 +30,4 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 22 | B | Scribe → Atlas | js/ui/pages.js (10 pages, 118 resource links, 51 papers copied from docs/19) | In-app science + Resources | 9/9 tests. Flagged docs/06/09 "≥" inconsistency → fixed to ">" (D3). Feature claims in pages to be checked against final UI by Probe |
 | 23 | B | Wren → Atlas | docs/ux-flows.md (status machine, journeys, per-route specs, §7 parameters, §8 destructive patterns, §11 canvas keymap, §13 WCAG) | UX spec | Accepted; open items resolved as D7, D8; docs/10 wording aligned |
 | 24 | B | Atlas → Juno | ux-flows.md + 10 key requirements | Frontend input | queued for stage C |
+| 25 | B | Quinn → Atlas | stats.js fix round | Euler N1–N6 | 16/16 tests; re-run by Atlas confirms. stats.js ACCEPTED |
