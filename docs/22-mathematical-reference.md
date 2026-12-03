@@ -94,7 +94,7 @@ Centroid error ≤ 0.27 px. bbox is quantised to multiples of the scale. Non-squ
 * Hole filling uses a 4-connected flood fill from a padded border, which is the consistent dual of 8-connected
   foreground. It also fills background enclosed by a cluster of touching objects [R].
 * minArea runs per component before watershed and per instance after it. An instance below minArea is deleted, not merged.
-  Measured: mask 1508 px, fragment 331 px, minArea 332 → 331 px unlabelled. removeBorder runs once, per instance.
+  Measured (pipeline 1.1.0): mask 1508 px split 1265/243, minArea 244 → 243 px unlabelled. removeBorder runs once, per instance.
 
 **Consequences [R].** Compare circularity and solidity only between objects of similar size and at the same analysis
 scale. Treat circularity > 1 as a digitisation artefact below about 200 px². Shape thresholds such as "round" must be

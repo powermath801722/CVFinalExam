@@ -434,11 +434,12 @@ export const PAGES = {
           'Default: white top-hat background → Gaussian σ = 1 → Otsu → opening and hole filling → distance-transform ' +
             'watershed with α = 0.4. The Method Advisor suggests a starting pipeline from measured image quality (foreground ' +
             'fraction, background unevenness, noise). It is a suggestion, not a guarantee — check the overlay. [R]',
+          'Background unevenness: the shipped background-variation coefficient of variation depends on camera offset and is not a reliable warning on its own (known issue K2). A replacement, an object-contrast non-uniformity score flagged only above NU 0.35 with a significant surface fit (F > 5), is decided but not yet in the code. Its thresholds were calibrated on synthetic images only and must be re-checked on real data. [planned; measured, synthetic]',
         ],
         bullets: [
           'Fluorescence, dense and touching nuclei: Otsu + watershed, or top-hat → Otsu + watershed.',
           'Uneven illumination: adaptive threshold or top-hat background correction first.',
-          'Very sparse foreground (< 5% of pixels): Triangle rather than Otsu.',
+          'Sparse foreground (few objects on a large background): Otsu is the default. On synthetic tuning images, after background correction, Otsu matched or beat Triangle in every sparse case. Triangle is still available as a manual choice. [measured, synthetic]',
           'Brightfield or phase contrast: invert, use adaptive or top-hat; expect lower accuracy.',
         ],
       },

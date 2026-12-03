@@ -151,6 +151,16 @@ test('morphometry page states the default-off border/small exclusion and the 30-
   assert.ok(!morph.includes('excluded from size statistics by default'), 'old wrong default wording removed');
 });
 
+test('retired advisor rule B1 (sparse → Triangle, D16) is not described as in-app behaviour; D17 is labelled planned', () => {
+  const all = JSON.stringify(PAGES);
+  assert.ok(!all.includes('Triangle rather than Otsu'), 'D16: old sparse→Triangle wording removed');
+  assert.ok(!all.includes('Very sparse foreground'), 'D16: old bullet removed');
+  assert.ok(all.includes('Triangle is still available as a manual choice'), 'D16: manual Triangle stated');
+  const seg = JSON.stringify(PAGES.segmentation);
+  assert.ok(seg.includes('not yet in the code') && seg.includes('K2'), 'D17: replacement measure described as planned');
+  assert.ok(!/NU > 0\.35 is (applied|shipped)/.test(all), 'D17: not claimed as shipped');
+});
+
 // ---- rendering -------------------------------------------------------------------------------------------------
 test('renderPage builds accessible DOM for every page', () => {
   for (const { slug } of PAGE_ORDER) {

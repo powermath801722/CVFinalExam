@@ -253,15 +253,20 @@ test('fillHoles fills enclosed background; holes kept when disabled (synthetic)'
 });
 
 test('minArea after watershed DELETES a small fragment (pixels not merged into neighbour) (synthetic)', () => {
+  // The split sizes depend on the watershed implementation (pipeline 1.0.0 with cv.watershed gave 1177/331; 1.1.0 with the
+  // D11 markers and D12 Meyer flood gives 1265/243), so the test derives the fragment size from the minArea = 0 run and
+  // pins only the deletion semantics and the mask size.
   const img = fromFn(100, 60, (x, y) => ((x - 30) ** 2 + (y - 30) ** 2 <= 400 || (x - 58) ** 2 + (y - 30) ** 2 <= 81 ? 255 : 0));
   const ws = { instance: { method: 'watershed', alpha: 0.4, smoothSigma: 1 } };
   const nz = a => a.reduce((s, v) => s + (v ? 1 : 0), 0);
   const all = run(img, { ...ws, morphology: { minArea: 0 } });
-  assert.deepEqual(all.objects.map(o => o.area), [1177, 331]);
-  assert.equal(nz(all.labels), 1508);
-  const cut = run(img, { ...ws, morphology: { minArea: 332 } });
-  assert.deepEqual(cut.objects.map(o => o.area), [1177]);
-  assert.equal(nz(cut.labels), 1177, '331 mask pixels left unlabelled');
+  assert.equal(all.count, 2, 'two touching discs split into two instances');
+  assert.equal(nz(all.labels), 1508, 'union of instances = mask');
+  const areas = all.objects.map(o => o.area), small = Math.min(...areas), large = Math.max(...areas);
+  assert.equal(small + large, 1508);
+  const cut = run(img, { ...ws, morphology: { minArea: small + 1 } });   // component (1508) passes, fragment does not
+  assert.deepEqual(cut.objects.map(o => o.area), [large], 'large instance keeps its area (fragment not merged in)');
+  assert.equal(nz(cut.labels), 1508 - small, 'fragment pixels left unlabelled');
 });
 
 test('border objects: touchesBorder set; removeBorder drops them for cc and watershed (synthetic)', () => {

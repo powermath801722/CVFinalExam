@@ -56,3 +56,7 @@
 - Context: on noisy images with ≥ 1.3% zero-clipped pixels the opening (minimum filter) collapses and top-hat = none.
 - Decision: compute the opening on a σ2-smoothed copy, subtract from the unsmoothed channel. Part of pipelineVersion 1.1.0 (not yet validated or released).
 - Evidence [measured, synthetic tuning]: falloff 0.6 / photons 50: objF1 0.988 → 1.000, DSB 0.914 → 0.940.
+
+## D15 amendment (Forge) — pre-flight footprint includes original-size copies
+- Estimate = `5·W·H` (RGBA + grey at original size) + `22·w·h` (analysis size after maxSide); refuse above 900 MB; RGBA rule `W·H·4 > 768 MiB`. Client clamps maxSide 64–4096. Watchdog = max(timeoutMs, 10 s × analysis MP).
+- Open: measured peak is higher than 22 B/analysis-px (full 4096² reaches the 1024 MB heap ceiling) → recalibrate after pipeline 1.1.0 is final (K8).

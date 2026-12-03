@@ -52,8 +52,8 @@ measured from +x toward +y with y pointing down (image coordinates).
   integrated intensity is up to −2.0 % lower (partial-volume edge pixels). Compare shape descriptors only between
   analyses run at the same scale.
 * **minArea runs twice:** once per connected component before watershed, then per watershed instance. An instance
-  smaller than minArea is **deleted, not merged** into its neighbour. Measured: two touching discs (mask 1508 px), fragment 331 px,
-  minArea 332 → 1 object and 331 mask pixels left unlabelled. removeBorder runs once, per instance.
+  smaller than minArea is **deleted, not merged** into its neighbour. Measured (pipeline 1.1.0, D11/D12 watershed): two touching discs (mask 1508 px) split 1265/243 px;
+  minArea 244 → 1 object and 243 mask pixels left unlabelled. removeBorder runs once, per instance.
 * **Perimeter on a grid** [R: general digital-geometry result; magnitudes below are measured, synthetic]**:** polygon perimeter of a digitised disc overestimates (staircase) or underestimates
   (chain approximation) the true perimeter; with `CHAIN_APPROX_NONE` a digital circle's 8-connected boundary length
   is biased. Circularity of small objects (< ~50 px²) is therefore unreliable; the app flags objects below a
