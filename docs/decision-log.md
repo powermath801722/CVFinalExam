@@ -81,3 +81,8 @@
 - Effect: 4096² full-res accepted for every non-gaussianDivide config (est. 898 MB; measured peak 759–795 MiB); gaussianDivide full-res ≤ 3447²; originals ≤ 11749² at maxSide 2048 (≤ 10936² gaussianDivide). Newly refused: 8192² at maxSide 4096 (measured peak 1015.6 MiB; it previously completed 8.4 MiB under the ceiling) and gaussianDivide above 3447² at maxSide 4096.
 - Rejected: one worst-case constant (70 B/px for every config) — refuses 4096² full-res default, whose measured peak is 759 MiB; raising the heap maximum — fixed in the vendored build (would need a rebuild, D1).
 - Evidence: `node tests/worker.browser.mjs` 30/30 (K8 boundary + 5 Chromium boundary runs); `node tests/adversarial/probe-worker3.mjs oom efp huge`; docs/performance-report.md §5.
+
+## D19 — Versioned vendor path for OpenCV.js before first deploy
+- Context: Forge review of deploy config N4 — /vendor/* is cached immutable for a year, but the OpenCV version is not in the path, so a future upgrade could be served stale; nothing checks the file against vendor/opencv/SHA256.
+- Decision: move to `vendor/opencv-4.12.0/` before the first deploy (no browser has it cached yet); live checkers verify the SHA-256; worker CSP tightened to `default-src 'none'` + required script-src; drop unused `img-src blob:` from the page CSP only if the download link still works (it uses an `<a href=blob:>` download, which img-src does not govern); worker CSP check exact-match.
+- Owner: Harbor (config, checkers), Forge (worker path). Reviewer: Forge, Probe.

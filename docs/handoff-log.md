@@ -86,3 +86,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 78 | 11 | Atlas → Quinn, Iris, Forge (reviews); Scribe (M1–M4, M7–M9, M11 docs); Kestrel (M10 matrix wins, M11 knowledge); Verity (M12, L1); Atlas (M5, M6) | Audit remediation | in progress |
 | 79 | 11 | Atlas | docs/known-issues.md K2/K11, docs/decision-log.md D9–D15/D18 owners + evidence, D11/D18 closed | Audit M5/M6 | done |
 | 80 | 11 | Kestrel → Atlas | team_data reviewer sets = matrix (M10), check_team.py verifies reviewers (drift test FAIL→PASS), M11 knowledge notes, SOURCES placeholder | Audit M10/M11 | Accepted; TEAM CHECK PASS (team_data edits landed in commit f12f386) |
+| 81 | 11 | Forge → Atlas | docs/reviews/forge-deploy-config.md | Review of Harbor's deploy config (H1) | ACCEPT, 0 blocking; N1 worker CSP default-src 'none'; N3 unused img-src blob:; N4 unversioned immutable vendor path → D19; N5 SHA-256 check; N6 exact worker-CSP check; N7 stale readiness-doc statements |
+| 82 | 11 | Atlas → Harbor | D19 + Forge N1, N3, N5–N7 | Deploy hardening (no deploy) | in progress |
