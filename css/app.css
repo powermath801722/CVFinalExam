@@ -675,7 +675,14 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { width: 18px; height: 
   overflow: auto; max-width: 100%; max-height: var(--table-max-h, 60vh);
   border: 1px solid var(--separator); border-radius: var(--radius-control); background: var(--surface);
 }
-.table-wrap:focus-visible { outline-offset: 2px; }   /* give the wrapper tabindex="0" + aria-label so keyboard users can scroll */
+.table-wrap:focus-visible { outline-offset: 2px; }
+/* scroll cue (Sable review N6): a surface-coloured shadow that hides once scrolled to the edge */
+.table-wrap { background:
+  linear-gradient(to right, var(--surface) 30%, transparent) left / 24px 100% no-repeat local,
+  linear-gradient(to left, var(--surface) 30%, transparent) right / 24px 100% no-repeat local,
+  radial-gradient(farthest-side at 0 50%, var(--separator), transparent) left / 10px 100% no-repeat scroll,
+  radial-gradient(farthest-side at 100% 50%, var(--separator), transparent) right / 10px 100% no-repeat scroll,
+  var(--surface); }   /* give the wrapper tabindex="0" + aria-label so keyboard users can scroll */
 .table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-small); }
 .table caption { caption-side: top; text-align: start; padding: var(--space-2) var(--space-3); font-weight: 600; color: var(--text); }
 .table th, .table td { padding: var(--space-2) var(--space-3); text-align: start; vertical-align: top; border-bottom: 1px solid var(--separator); }
@@ -1031,7 +1038,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { width: 18px; height: 
 .nav__text { display: flex; flex-direction: column; min-width: 0; }
 .nav__sub { font-size: var(--fs-caption); font-weight: 400; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18ch; }
 .nav__link.is-busy .nav__text::after { content: "(processing)"; }
-.limits { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.limits { margin: var(--space-2) 0 0; padding-inline-start: 0; list-style-position: inside; display: grid; gap: var(--space-1) var(--space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 .view { min-width: 0; }
 .view:focus { outline: none; }
 #main:focus { outline: none; }
@@ -1059,6 +1066,15 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { width: 18px; height: 
 @media (max-width: 1023.98px) { .analyze-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 759.98px) { .breadcrumb__list li { max-width: 16ch; } .nav__sub { display: none; } }
 a.list__title { display: block; }
+.image-list { list-style: none; margin: 0; padding: 0; }
 .image-list > li, .image-list .list__main { min-width: 0; }
 .image-list .list__main { flex: 1 1 140px; }
 .image-list .list__meta { overflow-wrap: anywhere; }
+
+/* ---- Sable review fixes (2026-12-03) ---- */
+/* B1: long button labels must wrap on phones (WCAG 1.4.10 reflow at 320 px). */
+.btn { max-width: 100%; }
+@media (max-width: 479.98px) { .btn { white-space: normal; text-align: center; line-height: 1.25; padding-block: var(--space-2); height: auto; min-height: var(--control-h); } }
+/* N4: charts keep a readable minimum width and scroll sideways inside their own box (wrapper markup: Juno). */
+.chart__scroll { overflow-x: auto; max-width: 100%; }
+.chart__scroll svg { min-width: 480px; }

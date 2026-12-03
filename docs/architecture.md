@@ -77,7 +77,8 @@ Parameter limits (pipeline 1.1.0; `P.PARAM_SCHEMA` gives `[min, max, kind]`, out
 (D15); `background.radius` 1–250 (N8: octagon top-hat r=250 measured 4.7 s, gaussianDivide r=250 17.0 s at 2048² in Node);
 `denoise.ksize` odd 3–31, but ≤ 21 for `bilateral` (N8: d=31, σ=1 measured 37.5 s); `threshold.C` integer −255…255 (N3).
 Spatial parameters are in analysis pixels (after downsampling).
-Algorithms (1.1.0): `tophat` = I − opening with an octagonal SE of radius r (alternating 3×3 cross/square, D13);
+Algorithms (1.1.0): `tophat` = I − opening with an octagonal SE of radius r (alternating 3×3 cross/square, D13), the
+opening estimated on a Gaussian σ2 copy and subtracted from the unsmoothed channel (D18);
 `watershed` = markers D_s ≥ α·globalMax plus per-component rescue for components without a marker (D11), then an in-mask
 hierarchical-queue (Meyer) flood on the quantised −D relief: labels partition the mask exactly, no dams, no background
 marker (D12). minArea is applied again to the final instances; smaller fragments are deleted, not merged.

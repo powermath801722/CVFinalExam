@@ -49,6 +49,8 @@ export const TEXT_PAIRS = [
   ['warning', 'bg', ''], ['warning', 'surface', ''], ['warning', 'warning-bg', 'warning pill, badge--synthetic'],
   ['neutral', 'neutral-bg', 'cancelled pill'],
   ['on-canvas', 'canvas-backdrop', 'text on empty image stage'],
+  ['text-secondary', 'accent-bg', '.nav__sub inside the current nav link'], ['accent', 'accent-bg', '.subnav__link[aria-current=page]'],
+  ['text-secondary', 'bg', '.breadcrumb list, separator and links on the page background'], ['text', 'bg', '.breadcrumb [aria-current]'],
   ['chart-text', 'chart-bg', 'tick labels'], ['text', 'chart-bg', 'axis titles, labels'],
 ];
 // SC 1.4.11 — 3:1
