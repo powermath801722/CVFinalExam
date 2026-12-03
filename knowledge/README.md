@@ -2,7 +2,7 @@
 
 Every agent reads its folder before answering (see the *Before you answer* section of each `.claude/agents/<id>.md`).
 Each folder: `docs/` = reference notes with source links; `examples/` = worked examples (executable ones were run — outputs recorded in the notes or file headers).
-Shared helper: `_shared/load-opencv.cjs` (loads `vendor/opencv/opencv.js` in Node). Source registry: [SOURCES.md](SOURCES.md).
+Shared helper: `_shared/load-opencv.cjs` (loads `vendor/opencv-4.12.0/opencv.js` in Node). Source registry: [SOURCES.md](SOURCES.md).
 
 | Agent | Notes | Examples |
 |---|---|---|

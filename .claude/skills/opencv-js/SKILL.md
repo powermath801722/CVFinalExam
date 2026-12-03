@@ -11,7 +11,7 @@ description: OpenCV.js loading, verified API surface, Mat lifecycle, worker-safe
 Any code that calls `cv.*`.
 
 ## Procedure
-1. Load once per worker: `importScripts('../vendor/opencv/opencv.js')`; await readiness (Promise or onRuntimeInitialized).
+1. Load once per worker: `importScripts('../vendor/opencv-4.12.0/opencv.js')`; await readiness (Promise or onRuntimeInitialized).
 2. Never use `cv.imread/imshow` in workers (DOM). Use `cv.matFromImageData(imageData)` and return typed arrays.
 3. Wrap each function body in a scope: `const t = scope(); try { const a = t(new cv.Mat()); ... } finally { t.free(); }`.
 4. Check availability against `docs/13-opencvjs-reference.md` (e.g. `new cv.CLAHE(clip, size)`; no `createCLAHE`, no NL-means).

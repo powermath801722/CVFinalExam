@@ -17,7 +17,7 @@
 # tools/check-headers.mjs audits every file in the repo for overlaps under the emulator's matcher.
 # Caveat [U]: the emulator treats `*` as "any characters, including /". The Netlify headers page could NOT be fetched
 # from the build session of 2026-12-03 (DNS ENOTFOUND for docs.netlify.com), so whether `*` also crosses `/` on Netlify
-# is unverified. If it does not, nested files (js/vision/pipeline.js, vendor/opencv/opencv.js) would lose their rule.
+# is unverified. If it does not, nested files (js/vision/pipeline.js, vendor/opencv-4.12.0/opencv.js) would lose their rule.
 # docs/17 post-deploy step 5 checks nested paths on the live site to detect this.
 
 [build]
@@ -33,8 +33,9 @@
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
 
 # ---- 2. Vendored, version-pinned libraries: cache one year, never revalidate ----
-# Safe ONLY because a file never changes under the same URL. Updating OpenCV.js = new folder
-# (e.g. vendor/opencv-4.13.0/) + new importScripts path + decision-log entry.
+# Safe ONLY because a file never changes under the same URL. D19: the version is IN the path (vendor/opencv-4.12.0/).
+# Updating OpenCV.js = new folder (e.g. vendor/opencv-4.13.0/) + new importScripts path + decision-log entry + new SHA256 pin.
+# check-headers and check-assets compare the served opencv.js with <folder>/SHA256 (N5).
 [[headers]]
   for = "/vendor/*"
   [headers.values]
@@ -47,25 +48,25 @@
   for = "/"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 [[headers]]
   for = "/*.html"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 [[headers]]
   for = "/js/*"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 [[headers]]
   for = "/css/*"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 # ---- 4. Worker scripts: the worker's OWN response CSP governs it and everything it importScripts (D2) ----
 # MEASURED (Chromium, knowledge/netlify-deploy/examples/02 --browser): the vendored OpenCV.js 4.12.0 Embind glue
@@ -75,7 +76,7 @@
   for = "/workers/*"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'"
+    Content-Security-Policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'"
 
 # ---- 5. Bundled sample data (synthetic PNG/JPEG images, label PNGs, samples/MANIFEST.json) ----
 # Data files the app fetches by path. They are not versioned by URL, so they revalidate like app code.

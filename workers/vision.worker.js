@@ -29,7 +29,7 @@
 var loadError = null;
 var loadStage = 'load-opencv';
 try {
-  importScripts('../vendor/opencv/opencv.js');
+  importScripts('../vendor/opencv-4.12.0/opencv.js');
   loadStage = 'load-pipeline';
   importScripts('../js/vision/pipeline.js');
   loadStage = 'init';

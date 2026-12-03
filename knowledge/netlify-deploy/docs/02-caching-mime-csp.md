@@ -3,7 +3,7 @@
 [D] RFC 9111 HTTP Caching https://www.rfc-editor.org/rfc/rfc9111 ; [D] RFC 8246 `immutable` https://www.rfc-editor.org/rfc/rfc8246 ;
 [D] MDN CSP script-src https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src ;
 [D] MDN `WebAssembly.instantiateStreaming` https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/instantiateStreaming_static ;
-[D] Netlify headers https://docs.netlify.com/routing/headers/ ; [measured] `vendor/opencv/opencv.js`, example 02 `--browser`.
+[D] Netlify headers https://docs.netlify.com/routing/headers/ ; [measured] `vendor/opencv-4.12.0/opencv.js`, example 02 `--browser`.
 
 ## Caching policy
 | Path | Cache-Control | Why |
@@ -11,7 +11,7 @@
 | `/vendor/*` | `public, max-age=31536000, immutable` | Version-pinned file (10,872,779 bytes, measured); `immutable` (RFC 8246) tells browsers not to revalidate during freshness. Safe **only** if a new version gets a new URL. |
 | `/`, `/index.html`, `/js/*`, `/css/*`, `/workers/*` | `public, max-age=0, must-revalidate` | App code must update on every deploy; revalidation is cheap (ETag/304). |
 
-* Risk [R]: if `vendor/opencv/opencv.js` were ever replaced **in place**, returning users would keep the old copy for a year.
+* Risk [R]: if `vendor/opencv-4.12.0/opencv.js` were ever replaced **in place**, returning users would keep the old copy for a year.
   Rule: changing the vendored build = new folder (e.g. `vendor/opencv-4.13.0/`) + update the importScripts path + decision-log entry.
 * Compression: Netlify's CDN negotiates gzip/brotli itself; `Content-Encoding` cannot be set by custom headers [D].
   Measured locally: `gzip -c opencv.js` = 3,531,595 bytes (≈32% of raw). Verify `content-encoding` on the live site (example 03).

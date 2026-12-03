@@ -24,7 +24,7 @@ const CFG = {
   memWorstG: { background: { method: 'gaussianDivide', radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, instance: { method: 'watershed' } },
   gdivCc: { background: { method: 'gaussianDivide', radius: 250 }, instance: { method: 'cc' } },
 };
-let cv = require(ROOT + '/vendor/opencv/opencv.js');
+let cv = require(ROOT + '/vendor/opencv-4.12.0/opencv.js');
 await new Promise((r) => { if (typeof cv.Mat === 'function') r(); else cv.onRuntimeInitialized = r; }); delete cv.then;
 const P = require(ROOT + '/js/vision/pipeline.js');
 const brk = () => cv.HEAPU32[1754704 >> 2];

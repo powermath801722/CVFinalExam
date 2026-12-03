@@ -19,10 +19,10 @@ verified after a deploy, so it was not run.
 | 1 | `netlify.toml`: `publish = "."`, empty `command`, no env vars, no functions, no redirects | PASS | `netlify.toml` lines 23-25: `publish = "."`, `command = ""`. `grep` for `[[redirects]]`, `[[functions]]`, `build.environment`: 0 matches. |
 | 2 | Page CSP strict: `script-src 'self'`, no inline script or style, no `eval` | PASS | `index.html` has two `<script>` tags, both with `src`, and no `<style>`. `check-headers`: `PASS / exact page CSP` and `PASS / page CSP has no 'unsafe-eval' / 'wasm-unsafe-eval'`. e2e: 0 CSP violations. |
 | 3 | Worker CSP scoped to `/workers/*`: `'wasm-unsafe-eval' 'unsafe-eval'` (D2) | PASS | `check-headers`: `PASS /workers/vision.worker.js content-security-policy ... [worker CSP ... (D2)]`. Page CSP has no `unsafe-eval` (item 2). Measured in Step 7 (`knowledge/netlify-deploy/docs/02`). |
-| 4 | Vendored OpenCV.js: `immutable` cache; app code: `must-revalidate`, so a redeploy is not served stale | PASS | `check-headers`: `PASS /vendor/opencv/opencv.js cache-control: public, max-age=31536000, immutable`; `PASS /js/app.js cache-control: public, max-age=0, must-revalidate`; `check-assets` asserts `must-revalidate` for all 66 non-vendor assets. Validator (ETag) behaviour at Netlify is [U]. |
+| 4 | Vendored OpenCV.js: `immutable` cache; app code: `must-revalidate`, so a redeploy is not served stale | PASS | `check-headers`: `PASS /vendor/opencv-4.12.0/opencv.js cache-control: public, max-age=31536000, immutable`; `PASS /js/app.js cache-control: public, max-age=0, must-revalidate`; `check-assets` asserts `must-revalidate` for all 66 non-vendor assets. Validator (ETag) behaviour at Netlify is [U]. |
 | 5 | Generic headers: `nosniff`, `Referrer-Policy`, `Permissions-Policy` on every path | PASS | `check-headers` SECURITY checks PASS on `/`, `/vendor/...`, `/workers/...`, `/js/app.js`. Overlap audit: `PASS no header is set by two rules for any audited path`. |
-| 6 | MIME types: `.mjs`, `.json` (incl. `.msrl.json`), `.png`, `.wasm` set explicitly | PASS | Rules added in `netlify.toml` section 6. `check-headers`: `PASS /samples/MANIFEST.json content-type: application/json`, `PASS /samples/synthetic/baseline_s1.png content-type: image/png`, `PASS /tools/serve.mjs content-type: text/javascript`; fixture: `PASS /vendor/opencv/opencv.wasm content-type: application/wasm`. |
-| 7 | D1 (SINGLE_FILE): no `opencv.wasm` file, and no runtime code references one | PASS | `check-headers` (was WARN, now an assertion): `PASS vendor/opencv/opencv.wasm absent (D1 ...)`, `PASS /vendor/opencv/opencv.wasm status 404`, `PASS runtime sources (index.html, js/, workers/, css/) never reference opencv.wasm`. |
+| 6 | MIME types: `.mjs`, `.json` (incl. `.msrl.json`), `.png`, `.wasm` set explicitly | PASS | Rules added in `netlify.toml` section 6. `check-headers`: `PASS /samples/MANIFEST.json content-type: application/json`, `PASS /samples/synthetic/baseline_s1.png content-type: image/png`, `PASS /tools/serve.mjs content-type: text/javascript`; fixture: `PASS /vendor/opencv-4.12.0/opencv.wasm content-type: application/wasm`. |
+| 7 | D1 (SINGLE_FILE): no `opencv.wasm` file, and no runtime code references one | PASS | `check-headers` (was WARN, now an assertion): `PASS vendor/opencv-4.12.0/opencv.wasm absent (D1 ...)`, `PASS /vendor/opencv-4.12.0/opencv.wasm status 404`, `PASS runtime sources (index.html, js/, workers/, css/) never reference opencv.wasm`. |
 | 8 | Local emulator applies the same headers as `netlify.toml` | PASS | `tools/serve.mjs` parses 12 `[[headers]]` rules from `netlify.toml` (no change to `serve.mjs` was needed). `node tools/check-headers.mjs` output: `== 56 PASS, 0 WARN, 0 FAIL ==`. |
 | 9 | Every asset referenced by `index.html`, the ES module graph, the worker and the sample manifest is served | PASS | `node tools/check-assets.mjs` output: `== 67 assets crawled: 67 PASS, 0 WARN, 0 FAIL, 2 UNRESOLVED dynamic reference(s) ==`. No local `.js`/`.css` file is unreached (no `INFO` lines). The 2 unresolved references are listed in section 2. |
 | 10 | Full test suite including e2e (local) still green | PASS | `node tests/run.mjs --e2e`: unit `# pass 133 / # fail 0`; `28 passed, 0 failed (Chromium 158.0.8127.36)`; `30/30 checks passed`; `18/18 scenarios passed; 0 CSP violations; 0 console/network problems`; `4/4 test groups passed`. |
@@ -59,7 +59,7 @@ Baseline before this step: `== 41 PASS, 1 WARN, 0 FAIL ==` (the WARN was the mis
 **Asset crawl, local (`node tools/check-assets.mjs`)**
 ```
 == 67 assets crawled: 67 PASS, 0 WARN, 0 FAIL, 2 UNRESOLVED dynamic reference(s) ==   (exit 0)
-UNRESOLVED /vendor/opencv/opencv.js: fetch(wasmBinaryFile,{credentials:"same-origin"}) is dynamic; ...
+UNRESOLVED /vendor/opencv-4.12.0/opencv.js: fetch(wasmBinaryFile,{credentials:"same-origin"}) is dynamic; ...
 UNRESOLVED /js/ui/actions.js: fetch(url) is dynamic; ...
 ```
 The first UNRESOLVED is Emscripten's fallback for `wasmBinaryFile`. The SINGLE_FILE build embeds the Wasm and the browser test
@@ -94,7 +94,7 @@ The earlier baseline run before any change: also `4/4 test groups passed`.
 **Repository visibility (`gh api repos/powermath801722/CVFinalExam --jq ...`):** `{"default_branch":"main","private":false,"visibility":"public"}`.
 
 **Secret and e-mail scan:** tracked files: no e-mail addresses; secret-shaped patterns only inside the base64 Wasm of
-`vendor/opencv/opencv.js` (random fragments such as `AKIABBABAMQYSYA0H0`, not credentials). Full history: `git log --all -G`
+`vendor/opencv-4.12.0/opencv.js` (random fragments such as `AKIABBABAMQYSYA0H0`, not credentials). Full history: `git log --all -G`
 for key patterns returns no commits (excluding `opencv.js`). Commit author addresses: 64 commits use the anthropic noreply
 address; one commit uses a personal address (not reproduced here).
 

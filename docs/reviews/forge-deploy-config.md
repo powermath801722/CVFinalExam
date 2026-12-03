@@ -25,8 +25,8 @@ URL, and stale text in the readiness report.
 | `node tools/serve.mjs --port 8791` + `BASE=http://127.0.0.1:8791 node tests/e2e/e2e.mjs` | `18/18 scenarios passed; 0 CSP violations; 0 console/network problems`, exit 0 (server stopped afterwards; `pgrep` shows no `serve.mjs` left) |
 | `curl -sI http://127.0.0.1:8791/workers/vision.worker.js` | `content-type: application/javascript; charset=utf-8`, `cache-control: public, max-age=0, must-revalidate`, CSP `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'`, nosniff |
 | `node tests/adversarial/probe-worker-csp.mjs` (Probe's probe; 7 CSP variants + real headers) | see table below, exit 0 |
-| `sha256sum vendor/opencv/opencv.js` | `bd0c3e64…b17103`, equals `vendor/opencv/SHA256` |
-| `grep -c SharedArrayBuffer vendor/opencv/opencv.js` | `0` |
+| `sha256sum vendor/opencv-4.12.0/opencv.js` | `bd0c3e64…b17103`, equals `vendor/opencv-4.12.0/SHA256` |
+| `grep -c SharedArrayBuffer vendor/opencv-4.12.0/opencv.js` | `0` |
 
 Probe output (Chromium; init + analyze + qc + Blob input + restart in each variant):
 
@@ -75,16 +75,16 @@ is the input, not a CSP effect.)
   an `<a download>` click, governed by navigation, not `img-src`); there is no `<img>`, `new Image()` or `.src =` in `js/`.
   `data:` is needed (`<link rel="icon" href="data:,">`). Removing `blob:` is optional hardening; keeping it is harmless.
 
-### 3. Cache policy for `vendor/opencv/opencv.js` vs a future upgrade
+### 3. Cache policy for `vendor/opencv-4.12.0/opencv.js` vs a future upgrade
 * `public, max-age=31536000, immutable` on `/vendor/*` with `max-age=0, must-revalidate` on `/workers/*` and `/js/*` is the right
   split [R]: 10.9 MB is not re-downloaded, app code is never stale.
-* The filename is **not versioned** (`vendor/opencv/opencv.js`, version only in `vendor/opencv/README.md` and inside the file).
+* The filename is **not versioned** (`vendor/opencv-4.12.0/opencv.js`, version only in `vendor/opencv-4.12.0/README.md` and inside the file).
   `netlify.toml` and docs/17 state the rule "update = new folder + new importScripts path + decision-log entry". The failure mode if
   that rule is broken: a returning browser keeps the old OpenCV.js for up to a year while `pipeline.js` / the worker revalidate to
   new code → mixed versions; the worker still reports the version it actually loaded (`ready.opencv`) so the mismatch is
   diagnosable, but not prevented.
 * NON-BLOCKING N4: the rule is **not enforced mechanically**. `grep -rln "SHA256\|bd0c3e64" tests tools` → no match: no test
-  compares `vendor/opencv/opencv.js` with `vendor/opencv/SHA256`, and nothing ties the content hash to the URL. Recommend either
+  compares `vendor/opencv-4.12.0/opencv.js` with `vendor/opencv-4.12.0/SHA256`, and nothing ties the content hash to the URL. Recommend either
   (a) rename now to a versioned path (`vendor/opencv-4.12.0/opencv.js`) before the first public deploy, when no browser has cached
   anything yet, which is the cheapest moment; or (b) add a check that fails when the file's SHA-256 differs from `SHA256` (and a
   note that changing `SHA256` requires a new path). (a) is preferred [R].
@@ -93,12 +93,12 @@ is the input, not a CSP effect.)
 * Classic-worker scripts and `importScripts` targets must have a JavaScript MIME type; with `nosniff` a wrong type is fatal [R].
   Local: `application/javascript; charset=utf-8` for the worker, `opencv.js` and `pipeline.js` (curl, check-assets).
 * `netlify.toml` has no explicit `Content-Type` for `*.js`; Netlify's inference is [U]. This is covered: `check-headers --base`
-  asserts `/javascript/` on `/workers/vision.worker.js`, `/vendor/opencv/opencv.js`, `/js/app.js`, `/js/vision/pipeline.js`, and
+  asserts `/javascript/` on `/workers/vision.worker.js`, `/vendor/opencv-4.12.0/opencv.js`, `/js/app.js`, `/js/vision/pipeline.js`, and
   `check-assets --base` asserts extension-matched types on every crawled asset. Acceptable.
 * `.wasm` rule is defensive only; D1 holds (no `opencv.wasm`, 404, not referenced — asserted).
 
 ### 5. Cross-origin isolation not required
-* Correct. `vendor/opencv/README.md`: `USE_PTHREADS=0`; `grep -c SharedArrayBuffer vendor/opencv/opencv.js` = 0; no use of
+* Correct. `vendor/opencv-4.12.0/README.md`: `USE_PTHREADS=0`; `grep -c SharedArrayBuffer vendor/opencv-4.12.0/opencv.js` = 0; no use of
   `SharedArrayBuffer`, `crossOriginIsolated` or `performance.measureUserAgentSpecificMemory` in `js/`, `workers/`, `index.html`.
   Not setting COOP/COEP avoids breaking nothing and keeps the config minimal. If a pthreads build is ever adopted, COOP/COEP
   become mandatory (decision-log entry needed) [D, MDN COEP as cited in docs/17].
@@ -110,12 +110,12 @@ is the input, not a CSP effect.)
 | `workers/vision.worker.js` or `opencv.js` 404 | check-headers, check-assets | status FAIL (negative test in readiness §2 item 13) |
 | Worker/vendor served with non-JS MIME | check-headers, check-assets | `content-type /javascript/` FAIL |
 | Worker CSP lost `'unsafe-eval'` or `'wasm-unsafe-eval'` | check-headers | `hasWorkerEval` FAIL |
-| `*` does not cross `/` on Netlify (nested vendor/pipeline lose rules) | check-headers | cache-control FAIL on `/vendor/opencv/opencv.js` and `/js/vision/pipeline.js` |
+| `*` does not cross `/` on Netlify (nested vendor/pipeline lose rules) | check-headers | cache-control FAIL on `/vendor/opencv-4.12.0/opencv.js` and `/js/vision/pipeline.js` |
 | Page CSP gained an eval keyword | check-headers | exact page CSP + `noEval` FAIL |
 | `opencv.js` corrupted/truncated, or replaced in place | **not** by the header/asset checkers; **only** by `BASE=… e2e` (scenario "worker becomes ready") | see N5 |
 | Worker CSP **widened** (e.g. `default-src *`, extra script origin) | **not caught** | see N6 |
 
-* NON-BLOCKING N5: `check-assets --base` already downloads `opencv.js`; comparing its SHA-256 with `vendor/opencv/SHA256` would
+* NON-BLOCKING N5: `check-assets --base` already downloads `opencv.js`; comparing its SHA-256 with `vendor/opencv-4.12.0/SHA256` would
   catch a corrupt or in-place-changed vendor file without a browser. Note that through a compressing CDN the body that `fetch()`
   returns is decoded, so the hash comparison is valid.
 * NON-BLOCKING N6: the worker CSP check is a presence test (`/'wasm-unsafe-eval'/`, `/'unsafe-eval'/`, `/script-src 'self'/`), while the

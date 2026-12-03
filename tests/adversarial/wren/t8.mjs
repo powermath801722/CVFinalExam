@@ -2,7 +2,7 @@ import { chromium, BASE, check, newPage, audit, focusInfo } from './lib.mjs';
 const b = await chromium.launch();
 const p = await newPage(b);
 let block = true;
-await p.route('**/vendor/opencv/opencv.js', r => block ? r.fulfill({ status: 500, body: 'nope' }) : r.continue());
+await p.route('**/vendor/opencv-4.12.0/opencv.js', r => block ? r.fulfill({ status: 500, body: 'nope' }) : r.continue());
 const live = [];
 await p.exposeFunction('__live', t => live.push(t));
 await p.addInitScript(() => { new MutationObserver(ms => { for (const m of ms) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; const e = t && t.closest && t.closest('#app-status,#app-alert'); if (e) window.__live(e.id + ': ' + e.textContent.trim().slice(0, 250)); } }).observe(document, { childList: true, subtree: true, characterData: true }); });

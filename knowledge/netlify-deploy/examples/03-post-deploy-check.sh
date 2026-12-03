@@ -27,10 +27,10 @@ if [[ "$(hdr / content-security-policy)" == *"'unsafe-eval'"* ]]; then
   echo "FAIL  document CSP must NOT contain 'unsafe-eval'"; FAILS=$((FAILS+1)); else echo "PASS  document CSP has no 'unsafe-eval'"; fi
 check "worker CSP (needed by Embind glue)"   "$(hdr /workers/vision.worker.js content-security-policy)" "'unsafe-eval'"
 check "nosniff"                              "$(hdr / x-content-type-options)"                '^nosniff$'
-check "opencv.js status"                     "$(status /vendor/opencv/opencv.js)"             '^200$'
-check "opencv.js cache-control immutable"    "$(hdr /vendor/opencv/opencv.js cache-control)"  'max-age=31536000.*immutable'
-check "opencv.js content-type"               "$(hdr /vendor/opencv/opencv.js content-type)"   'javascript'
-warn  "opencv.js compressed (br/gzip)"       "$(hdr /vendor/opencv/opencv.js content-encoding -H 'Accept-Encoding: br, gzip')" '^(br|gzip)$'
+check "opencv.js status"                     "$(status /vendor/opencv-4.12.0/opencv.js)"             '^200$'
+check "opencv.js cache-control immutable"    "$(hdr /vendor/opencv-4.12.0/opencv.js cache-control)"  'max-age=31536000.*immutable'
+check "opencv.js content-type"               "$(hdr /vendor/opencv-4.12.0/opencv.js content-type)"   'javascript'
+warn  "opencv.js compressed (br/gzip)"       "$(hdr /vendor/opencv-4.12.0/opencv.js content-encoding -H 'Accept-Encoding: br, gzip')" '^(br|gzip)$'
 check "unknown path is 404"                  "$(status /this-path-should-not-exist-$$)"       '^404$'
 echo "== $FAILS FAIL(s). Then, in a real browser: Console has no CSP errors; worker reports ready 4.12.0. =="
 exit "$FAILS"

@@ -128,7 +128,7 @@ Each row: ID, location, finding, fix and owner. Evidence for each is in sections
 | 64 | re-run peaks 52.78 and 194.82 MiB | `mem-peak.mjs` | match |
 | 65 | pre-flight largest accepted: 4154² / 3447² @4096, 11749² / 10936² @2048, 12971² / 12792² @1024; estimates 858.3 / 857.9 / 858.2 / 858.3 / 858.3 / 858.3 MiB; 8192² @4096 refused (1149 MB); 8192×4096 @4096 579 MB | `js/worker-client.js` `preflight`, `estimateFootprint` | match |
 | 66 | limits: RGBA 768 MiB, 900 MB footprint, heap max 1024 MiB, heap warning 768 MiB | `LIMITS`, `opencv.js` (`"maximum":1073741824/WASM_PAGE_SIZE`) | match |
-| 67–68 | D1: opencv.js 10,872,779 B (≈ 10.9 MB), base64 10,647,536 chars → 7,985,650 B; SHA-256 `bd0c3e64…` equals `vendor/opencv/SHA256` | direct | match |
+| 67–68 | D1: opencv.js 10,872,779 B (≈ 10.9 MB), base64 10,647,536 chars → 7,985,650 B; SHA-256 `bd0c3e64…` equals `vendor/opencv-4.12.0/SHA256` | direct | match |
 | 69 | D12: symmetric pair 979 / 958 px | `tests/adversarial/lumen/p7_pair.mjs` | match (holds at α ≥ 0.7; D12 does not state α) |
 | 70–72 | algorithm-decisions: Otsu T = 32, 27 831 fg px vs ≈ 402 | knowledge example 02 | match |
 | 73–74 | pages: false-positive 87.2 % / 3.0 % | knowledge statistics example 01 | match |
@@ -258,7 +258,7 @@ Not stale (checked): `knowledge/netlify-deploy/examples/01-netlify.toml` (a docu
 | Instruction | Evidence | Status |
 |---|---|---|
 | Objective: browser-only research workbench; never claim biological or clinical conclusions | README:5-9; `index.html` footer; `pages.js:816-817`; limitations L25; scan in §4.1 found 0 such claims | Met |
-| OpenCV.js 4.12.0 vendored, runs only in the Worker; shared pure pipeline | `vendor/opencv/SHA256` matches; loaded only by `importScripts` in `workers/vision.worker.js:32`; `cv.` calls only in `pipeline.js` and the worker; same file used by Node tests | Met |
+| OpenCV.js 4.12.0 vendored, runs only in the Worker; shared pure pipeline | `vendor/opencv-4.12.0/SHA256` matches; loaded only by `importScripts` in `workers/vision.worker.js:32`; `cv.` calls only in `pipeline.js` and the worker; same file used by Node tests | Met |
 | One persistent worker, promise RPC, watchdog, cancel = terminate + respawn | `js/worker-client.js`; `tests/worker.browser.mjs` 30/30 today | Met |
 | IndexedDB `microscope-lab`, versioned schema and migrations, originals immutable with SHA-256 | `js/db.js` `DB_VERSION = 3`; `tests/db.browser.mjs` 28/28 today | Met |
 | Netlify static, `publish = "."`, no build, no env vars, no backend, no API keys | `netlify.toml:24-25` (`command = ""`); check-headers 56/0/0 today; no `fetch` to non-self origins (`js/ui/actions.js:12,19` load samples) | Met |

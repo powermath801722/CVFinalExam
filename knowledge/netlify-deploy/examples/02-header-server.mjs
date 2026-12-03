@@ -106,8 +106,8 @@ async function demo() {
   put('index.html', '<!doctype html><title>demo</title>');
   put('js/app.js', 'export const x = 1;');
   put('workers/vision.worker.js', 'self.onmessage = () => {};');
-  put('vendor/opencv/opencv.js', '/* stand-in */');
-  put('vendor/opencv/opencv.wasm', Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  put('vendor/opencv-4.12.0/opencv.js', '/* stand-in */');
+  put('vendor/opencv-4.12.0/opencv.wasm', Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
   const rules = parseHeaderRules(fs.readFileSync(path.join(here, '01-netlify.toml'), 'utf8'));
   console.log(`parsed ${rules.length} [[headers]] rules from 01-netlify.toml; site = ${site}`);
   const warnings = [];
@@ -117,7 +117,7 @@ async function demo() {
     ['/', 'cache-control', /must-revalidate/], ['/', 'content-security-policy', /'wasm-unsafe-eval'/],
     ['/', 'x-content-type-options', /^nosniff$/], ['/js/app.js', 'cache-control', /max-age=0/],
     ['/workers/vision.worker.js', 'content-security-policy', /'unsafe-eval'/], ['/js/app.js', 'content-security-policy', /^(?!.*'unsafe-eval')/],
-    ['/vendor/opencv/opencv.js', 'cache-control', /immutable/], ['/vendor/opencv/opencv.wasm', 'content-type', /^application\/wasm$/],
+    ['/vendor/opencv-4.12.0/opencv.js', 'cache-control', /immutable/], ['/vendor/opencv-4.12.0/opencv.wasm', 'content-type', /^application\/wasm$/],
     ['/missing.js', null, null],
   ];
   let fails = 0;
@@ -142,11 +142,11 @@ async function browserCsp() {
   const repo = path.resolve(here, '../../..');
   const site = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-csp-'));
   fs.mkdirSync(path.join(site, 'vendor/opencv'), { recursive: true });
-  fs.copyFileSync(path.join(repo, 'vendor/opencv/opencv.js'), path.join(site, 'vendor/opencv/opencv.js'));
+  fs.copyFileSync(path.join(repo, 'vendor/opencv-4.12.0/opencv.js'), path.join(site, 'vendor/opencv-4.12.0/opencv.js'));
   fs.writeFileSync(path.join(site, 'index.html'), '<!doctype html><title>csp</title><script src="main.js"></script>');
   fs.writeFileSync(path.join(site, 'main.js'), `window.result = new Promise(res => { const w = new Worker('w.js');
     w.onmessage = e => res(e.data); w.onerror = e => res('worker error: ' + e.message); setTimeout(() => res('timeout 60s'), 60000); });`);
-  fs.writeFileSync(path.join(site, 'w.js'), `try { importScripts('vendor/opencv/opencv.js');
+  fs.writeFileSync(path.join(site, 'w.js'), `try { importScripts('vendor/opencv-4.12.0/opencv.js');
     const ready = m => { postMessage('ready: ' + (m.getBuildInformation().match(/Version control:\\s*(\\S+)/) || [,'?'])[1]); };
     const go = m => { if (m.Mat) ready(m); else m.onRuntimeInitialized = () => ready(m); };
     if (self.cv instanceof Promise) self.cv.then(go, e => postMessage('reject: ' + e)); else go(self.cv);

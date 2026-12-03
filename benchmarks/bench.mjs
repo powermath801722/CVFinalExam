@@ -22,7 +22,7 @@ const LEAK_REPEATS = +arg('leak', 20);
 const MB = 2 ** 20;
 
 async function loadOpenCV() {
-  let cv = require(path.join(ROOT, 'vendor/opencv/opencv.js'));
+  let cv = require(path.join(ROOT, 'vendor/opencv-4.12.0/opencv.js'));
   if (cv instanceof Promise) cv = await cv;
   else if (typeof cv.Mat !== 'function') await new Promise((r) => { if (typeof cv.then === 'function') cv.then(() => r()); else cv.onRuntimeInitialized = r; });
   if (typeof cv.then === 'function') delete cv.then; // thenable gotcha (knowledge/opencv-expert/docs/01)

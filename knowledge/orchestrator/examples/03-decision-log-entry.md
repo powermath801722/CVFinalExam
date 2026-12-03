@@ -1,5 +1,5 @@
 # Example 03 — decision-log entry: SINGLE_FILE opencv.js vs separate .wasm
-**Sources:** [measured] `vendor/opencv/opencv.js` (commands below, run 2026-12-03, Node 22.23.5) ;
+**Sources:** [measured] `vendor/opencv-4.12.0/opencv.js` (commands below, run 2026-12-03, Node 22.23.5) ;
 [D] MDN `WebAssembly.instantiateStreaming` https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/instantiateStreaming_static ;
 [D] Netlify headers https://docs.netlify.com/routing/headers/ ; [D] docs/17 ; knowledge/wasm-expert/docs/01 ; docs/team-protocol.md §2.6.
 
@@ -35,7 +35,7 @@ Format for `docs/decision-log.md`: **ID · date · decider · question · option
 
 **Trade-off accepted:** ≈0.7–1.0 MB more compressed transfer on the **first** visit (then cached `immutable` for a year) and no streaming
 compile, in exchange for one file, no MIME/locateFile path issues inside the worker, and an already-verified artifact (4.12.0, SHA-256 in
-`vendor/opencv/SHA256`).
+`vendor/opencv-4.12.0/SHA256`).
 
 **Revisit when:** a verified split 4.12+ build is available (official or reproducibly built + tested), or measured first-load time on a
 Deploy Preview exceeds the performance budget in docs/15.
@@ -46,7 +46,7 @@ Deploy Preview exceeds the performance budget in docs/15.
 
 ## Commands that produced the numbers
 ```bash
-node -e "const s=require('fs').readFileSync('vendor/opencv/opencv.js','latin1');const i=s.indexOf('AGFzbQ');let j=i;
+node -e "const s=require('fs').readFileSync('vendor/opencv-4.12.0/opencv.js','latin1');const i=s.indexOf('AGFzbQ');let j=i;
 while(s.charCodeAt(j)!==34)j++;const b=Buffer.from(s.slice(i,j),'base64');console.log(s.length,j-i,b.length,WebAssembly.validate(b))"
 # → 10872779 10647536 7985650 true   (compression figures: same script + zlib.gzipSync(level 9) / zlib.brotliCompressSync)
 ```

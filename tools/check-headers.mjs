@@ -8,7 +8,7 @@
 //                                                      deploy preview or the production URL. GET/HEAD only, read-only.
 // Output: PASS / WARN / FAIL lines; exit code = number of FAILs (0 = all good). WARN never fails the run.
 //
-// D1 (SINGLE_FILE OpenCV.js, docs/decision-log.md): vendor/opencv/opencv.wasm must be ABSENT, must not be referenced by
+// D1 (SINGLE_FILE OpenCV.js, docs/decision-log.md): vendor/opencv-4.12.0/opencv.wasm must be ABSENT, must not be referenced by
 // runtime code, and must answer 404. The earlier WARN ("not present yet") was replaced by this assertion.
 // Also audits every file in the repository for overlapping header rules (local config, both modes).
 //
@@ -17,6 +17,7 @@
 // with docs/17 section "Post-deploy verification". Netlify-specific behaviour not documented in a fetched source is [U].
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,8 +37,13 @@ if (baseIdx >= 0 && !/^https?:\/\/[^/]+$/.test(EXTERNAL ?? '')) {
   process.exit(2);
 }
 
-const PAGE_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; " +
+// Page CSP (N3: no blob: in img-src, the app draws on canvas and downloads via <a href=blob:>, which img-src does not govern).
+const PAGE_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; " +
   "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+// Worker CSP (N1 + N6): exact match. Measured by Forge and Probe (tests/adversarial/probe-worker-csp.mjs) and by worker.browser.
+const WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'";
+// Vendored OpenCV.js (D19): the version is in the path; the pin is the SHA256 file next to the file.
+const VENDOR_DIR = 'vendor/opencv-4.12.0';
 const REVALIDATE = /^public, max-age=0, must-revalidate$/;
 const IMMUTABLE = /^public, max-age=31536000, immutable$/;
 
@@ -53,7 +59,6 @@ const SECURITY = [
   ['referrer-policy', v => v === 'no-referrer'],
   ['permissions-policy', v => v === 'camera=(), microphone=(), geolocation=()'],
 ];
-const hasWorkerEval = v => /'wasm-unsafe-eval'/.test(v) && /'unsafe-eval'/.test(v) && /script-src 'self'/.test(v);
 const noEval = v => !/unsafe-eval/.test(v ?? '');
 
 /**
@@ -72,7 +77,7 @@ const CHECKS = [
     ['cache-control', v => REVALIDATE.test(v)],
     ['content-security-policy', v => v === PAGE_CSP, 'exact page CSP'],
   ], { liveOptional: true }],
-  ['/vendor/opencv/opencv.js', 'vendor/opencv/opencv.js', 200, [
+  ['/vendor/opencv-4.12.0/opencv.js', 'vendor/opencv-4.12.0/opencv.js', 200, [
     ...SECURITY,
     ['cache-control', v => IMMUTABLE.test(v)],
     ['content-type', v => /javascript/.test(v)],
@@ -82,7 +87,7 @@ const CHECKS = [
     ...SECURITY,
     ['cache-control', v => REVALIDATE.test(v)],
     ['content-type', v => /javascript/.test(v)],
-    ['content-security-policy', hasWorkerEval, "worker CSP: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' (D2)"],
+    ['content-security-policy', v => v === WORKER_CSP, 'exact worker CSP (N1/N6, D2)'],
   ]],
   ['/js/app.js', 'js/app.js', 200, [
     ...SECURITY,
@@ -114,8 +119,8 @@ const CHECKS = [
   ]],
   ['/this-path-does-not-exist-check-headers.js', null, 404, []],
 ];
-const WASM_PATH = '/vendor/opencv/opencv.wasm';
-const WASM_FILE = 'vendor/opencv/opencv.wasm';
+const WASM_PATH = '/vendor/opencv-4.12.0/opencv.wasm';
+const WASM_FILE = 'vendor/opencv-4.12.0/opencv.wasm';
 const WASM_HEADERS = [
   ['content-type', v => v === 'application/wasm'],
   ['cache-control', v => IMMUTABLE.test(v)],
@@ -136,6 +141,18 @@ function startServer(root) {
     child.stderr.on('data', d => stderr.push(String(d).trim()));
     child.on('exit', code => { clearTimeout(timer); reject(new Error(`serve.mjs exited (${code}): ${stderr.join(' ')}`)); });
   });
+}
+
+/** N5 (D19): the bytes served at the versioned path must hash to the pin in <root>/VENDOR_DIR/SHA256. */
+async function checkVendorHash(base, root) {
+  const pinFile = path.join(root, VENDOR_DIR, 'SHA256');
+  if (!fs.existsSync(pinFile)) { fail(`${VENDOR_DIR}/SHA256 is missing: no pin to check against`); return; }
+  const pin = fs.readFileSync(pinFile, 'utf8').trim().split(/\s+/)[0].toLowerCase();
+  const r = await fetch(`${base}/${VENDOR_DIR}/opencv.js`);
+  const body = Buffer.from(await r.arrayBuffer());
+  if (r.status !== 200) { fail(`/${VENDOR_DIR}/opencv.js status ${r.status}: cannot hash`); return; }
+  const got = crypto.createHash('sha256').update(body).digest('hex');
+  (got === pin ? pass : fail)(`/${VENDOR_DIR}/opencv.js sha256 ${got.slice(0, 16)}... ${got === pin ? 'equals' : 'DIFFERS from'} ${VENDOR_DIR}/SHA256 (${pin.slice(0, 16)}...)`);
 }
 
 /** Expected: opencv.wasm absent (D1) and 404. Fixture: stand-in present, so the wasm rules are asserted. */
@@ -162,10 +179,10 @@ async function checkWasm(base, root, expectWasm) {
 /** Live only: opencv.js should be sent compressed. Netlify's CDN does this [U]; the local emulator does not compress. */
 async function checkCompression(base) {
   try {
-    const r = await fetch(base + '/vendor/opencv/opencv.js', { headers: { 'accept-encoding': 'br, gzip' } });
+    const r = await fetch(base + '/vendor/opencv-4.12.0/opencv.js', { headers: { 'accept-encoding': 'br, gzip' } });
     await r.arrayBuffer();
     const enc = r.headers.get('content-encoding');
-    (enc && /^(br|gzip)$/.test(enc) ? pass : warn)(`/vendor/opencv/opencv.js content-encoding: ${enc ?? '<absent>'} (expected br or gzip for a 10.9 MB file)`);
+    (enc && /^(br|gzip)$/.test(enc) ? pass : warn)(`/vendor/opencv-4.12.0/opencv.js content-encoding: ${enc ?? '<absent>'} (expected br or gzip for a 10.9 MB file)`);
   } catch (e) {
     warn(`compression probe failed: ${e.message}`);
   }
@@ -189,11 +206,12 @@ async function runChecks(label, root, { expectWasm }) {
         (ok(v) ? pass : fail)(`${urlPath} ${h}: ${short(v)}${desc ? `  [${desc}]` : ''}`);
       }
     }
+    await checkVendorHash(base, root);
     await checkWasm(base, root, expectWasm);
     // HEAD must carry the same headers without a body.
-    const h = await fetch(base + '/vendor/opencv/opencv.js', { method: 'HEAD' });
+    const h = await fetch(base + '/vendor/opencv-4.12.0/opencv.js', { method: 'HEAD' });
     (h.status === 200 && IMMUTABLE.test(h.headers.get('cache-control') ?? '') ? pass : fail)(
-      `HEAD /vendor/opencv/opencv.js ${h.status} cache-control: ${short(h.headers.get('cache-control'))}`);
+      `HEAD /vendor/opencv-4.12.0/opencv.js ${h.status} cache-control: ${short(h.headers.get('cache-control'))}`);
     // Path traversal must not escape the site root. Raw request: fetch() would normalise the path.
     const raw = '/..%2f..%2f..%2f..%2fetc%2fpasswd';
     const mod = base.startsWith('https:') ? https : http;
@@ -224,7 +242,7 @@ function auditOverlaps() {
   walk(repo);
   // Planned files (docs/architecture.md) that may not exist yet, plus a future split Wasm build.
   paths.push('/index.html', '/js/app.js', '/js/vision/pipeline.js', '/css/app.css', '/workers/vision.worker.js',
-    '/vendor/opencv/opencv.wasm', '/samples/synthetic/a.png');
+    '/vendor/opencv-4.12.0/opencv.wasm', '/samples/synthetic/a.png');
   let overlapCount = 0, noSecurity = 0;
   for (const p of new Set(paths)) {
     const { overlaps, headers } = headersFor(rules, p);
@@ -237,7 +255,7 @@ function auditOverlaps() {
   // Self-test of the detector: a deliberately overlapping config must be flagged.
   const bad = parseHeaderRules('[[headers]]\n for = "/*"\n [headers.values]\n Cache-Control = "max-age=0"\n' +
     '[[headers]]\n for = "/vendor/*"\n [headers.values]\n Cache-Control = "max-age=31536000, immutable"\n');
-  const o = headersFor(bad, '/vendor/opencv/opencv.js').overlaps;
+  const o = headersFor(bad, '/vendor/opencv-4.12.0/opencv.js').overlaps;
   (o.length === 1 ? pass : fail)(`overlap detector flags a deliberately bad config: ${o.join('; ') || 'none'}`);
 }
 
@@ -264,8 +282,10 @@ function makeFixture() {
   put('js/vision/pipeline.js', 'export const p = 1;\n');
   put('css/app.css', 'body{}\n');
   put('workers/vision.worker.js', 'self.onmessage = () => {};\n');
-  put('vendor/opencv/opencv.js', '/* stand-in, not OpenCV */\n');
-  put('vendor/opencv/opencv.wasm', Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  const standIn = '/* stand-in, not OpenCV */\n';
+  put('vendor/opencv-4.12.0/opencv.js', standIn);
+  put('vendor/opencv-4.12.0/SHA256', crypto.createHash('sha256').update(standIn).digest('hex') + '  opencv.js\n');
+  put('vendor/opencv-4.12.0/opencv.wasm', Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
   put('samples/MANIFEST.json', '{"images":[]}\n');
   put('samples/synthetic/baseline_s1.png', Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   put('tools/serve.mjs', 'export {};\n');

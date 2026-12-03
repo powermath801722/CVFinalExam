@@ -17,6 +17,7 @@
 // Local files that the crawl never reached are listed as INFO (dead modules or dynamically loaded files).
 // Output: PASS / WARN / FAIL / UNRESOLVED / INFO lines; exit code = number of FAILs.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,9 @@ if (baseIdx >= 0 && !/^https?:\/\/[^/]+$/.test(EXTERNAL ?? '')) {
   process.exit(2);
 }
 
+// D19 (N5): the vendored OpenCV.js lives at a versioned path; its served bytes must match the pin next to it.
+const VENDOR_DIR = 'vendor/opencv-4.12.0';
+let vendorSha = null;
 const REVALIDATE = /^public, max-age=0, must-revalidate$/;
 const IMMUTABLE = /^public, max-age=31536000, immutable$/;
 const CONTENT_TYPE_BY_EXT = [
@@ -117,6 +121,7 @@ async function crawl(base) {
     rec.status = r.status;
     rec.headers = r.headers;
     const buf = Buffer.from(await r.arrayBuffer());
+    if (r.status === 200 && p === `/${VENDOR_DIR}/opencv.js`) vendorSha = crypto.createHash('sha256').update(buf).digest('hex');
     if (r.status !== 200) continue;
     if (p === '/' || /\.(html|m?js|css)$/.test(p)) {
       rec.text = buf.toString('utf8');
@@ -172,6 +177,13 @@ async function main() {
           .filter(Boolean).join(', ');
         fail(`${line}  -> wrong: ${why}  [${from}]`);
       }
+    }
+    const pinFile = path.join(repo, VENDOR_DIR, 'SHA256');
+    if (!fs.existsSync(pinFile)) fail(`${VENDOR_DIR}/SHA256 is missing: no pin to check against`);
+    else if (vendorSha === null) fail(`/${VENDOR_DIR}/opencv.js was not served (200): cannot hash`);
+    else {
+      const pin = fs.readFileSync(pinFile, 'utf8').trim().split(/\s+/)[0].toLowerCase();
+      (vendorSha === pin ? pass : fail)(`/${VENDOR_DIR}/opencv.js sha256 ${vendorSha.slice(0, 16)}... ${vendorSha === pin ? 'equals' : 'DIFFERS from'} ${VENDOR_DIR}/SHA256`);
     }
     const unresolved = [...new Set(unresolvedLines)];
     for (const u of unresolved) console.log(u);

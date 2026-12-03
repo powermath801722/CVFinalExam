@@ -14,7 +14,7 @@ Reviewers: opencv-expert (Iris), qa-engineer (Probe). Each table names the comma
 | Machine | Cloud VM, `Intel(R) Xeon(R) Processor @ 2.10GHz`, 4 cores, 15.7 GB RAM, no swap; Linux 6.18.44-fc-v1157 x64 |
 | Node | v22.23.5 |
 | Browser | Chromium 158.0.8127.36 (Playwright 1.63.0, headless) |
-| OpenCV.js | 4.12.0, SINGLE_FILE (Wasm embedded), single-threaded, no SIMD flags checked; `WebAssembly.Memory` initial 128 MiB, **maximum 1024 MiB** (`"maximum":1073741824/WASM_PAGE_SIZE` in `vendor/opencv/opencv.js`); growth steps 128 → 256 → 512 → 1024 MiB |
+| OpenCV.js | 4.12.0, SINGLE_FILE (Wasm embedded), single-threaded, no SIMD flags checked; `WebAssembly.Memory` initial 128 MiB, **maximum 1024 MiB** (`"maximum":1073741824/WASM_PAGE_SIZE` in `vendor/opencv-4.12.0/opencv.js`); growth steps 128 → 256 → 512 → 1024 MiB |
 | Pipeline | 1.1.0 (D11 markers, D12 Meyer flood, D13 octagon top-hat, D17 M9, D18 smoothed opening) |
 | Date | 2026-12-03 |
 

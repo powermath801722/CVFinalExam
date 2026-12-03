@@ -17,7 +17,7 @@ documentation before relying on them.
 | Topic | Decision | Reason / evidence |
 |---|---|---|
 | Build | **none**: `command = ""`, `publish = "."` | Pure static files; nothing to compile (CLAUDE.md invariant) |
-| opencv.js | vendored at `vendor/opencv/opencv.js` (SINGLE_FILE, Wasm embedded, D1); licence and SHA256 alongside | No CDN; version-pinned. **No `opencv.wasm` file exists or is referenced**: `node tools/check-headers.mjs` asserts this |
+| opencv.js | vendored at `vendor/opencv-4.12.0/opencv.js` (SINGLE_FILE, Wasm embedded, D1); licence and SHA256 alongside | No CDN; version-pinned. **No `opencv.wasm` file exists or is referenced**: `node tools/check-headers.mjs` asserts this |
 | Page CSP | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` | No inline script or style in `index.html`; the app never calls `eval`/`new Function` on the page; `h()` refuses `style=` attributes (`js/ui/dom.js`) |
 | Worker CSP | `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`, set **only** on `/workers/*` | Measured (D2): with `'wasm-unsafe-eval'` alone the worker throws `EvalError`; the vendored Embind glue calls `new Function`. A dedicated worker is governed by its own script response, so the page stays strict |
 | Generic headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` on `/*` | No camera, microphone or location use in the app |
@@ -57,7 +57,7 @@ file is therefore public:
 
 | Group | Tracked files | Bytes | Publish? | Reason |
 |---|---|---|---|---|
-| App: `index.html`, `css/`, `js/`, `workers/`, `vendor/opencv/`, `samples/` | 70 | 13.3 MB | Yes (required) | The app |
+| App: `index.html`, `css/`, `js/`, `workers/`, `vendor/opencv-4.12.0/`, `samples/` | 70 | 13.3 MB | Yes (required) | The app |
 | Docs: `docs/`, `README.md`, `CLAUDE.md` | 52 | 0.49 MB | Yes (accepted) | Explains limits and method; no secrets |
 | Tests: `tests/` | 78 | 0.68 MB | Yes (accepted) | Source; the repository is public |
 | Tools: `tools/` | 10 | 0.09 MB | Yes (accepted) | `serve.mjs` and the checkers |
@@ -82,7 +82,7 @@ file is therefore public:
   already visible on GitHub. Rewriting history is a separate decision for the owner. No such address appears in any file.
 * Scans run for this step: no e-mail addresses in tracked file contents; no secret-shaped strings (`ghp_`, `github_pat_`,
   `AKIA`-style keys, `sk-`, private-key headers) in tracked files or in the full Git history. The few `AKIA`-like matches
-  are random base64 fragments inside the embedded Wasm of `vendor/opencv/opencv.js`.
+  are random base64 fragments inside the embedded Wasm of `vendor/opencv-4.12.0/opencv.js`.
 * `.git/HEAD` is served by the local emulator, because `serve.mjs` serves dotfiles. Whether Netlify serves `.git/` is [U].
   `node tools/check-assets.mjs --base <origin>` reports it as WARN if so.
 
@@ -125,14 +125,14 @@ curl -sI "$SITE/"                              # cache-control: public, max-age=
 curl -sI "$SITE/js/app.js"                     # must-revalidate; no unsafe-eval in CSP
 curl -sI "$SITE/js/vision/pipeline.js"         # nested file: must-revalidate (confirms /js/* reaches sub-folders)
 curl -sI "$SITE/workers/vision.worker.js"      # CSP: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'
-curl -sI "$SITE/vendor/opencv/opencv.js"       # 200; content-type javascript; cache-control: ...max-age=31536000, immutable
+curl -sI "$SITE/vendor/opencv-4.12.0/opencv.js"       # 200; content-type javascript; cache-control: ...max-age=31536000, immutable
 curl -sI "$SITE/samples/MANIFEST.json"         # content-type application/json; must-revalidate
 curl -sI "$SITE/samples/synthetic/baseline_s1.png"   # content-type image/png
-curl -sI "$SITE/vendor/opencv/opencv.wasm"     # 404 (D1: no .wasm file)
+curl -sI "$SITE/vendor/opencv-4.12.0/opencv.wasm"     # 404 (D1: no .wasm file)
 curl -sI "$SITE/this-page-does-not-exist"     # 404
 curl -sI "$SITE/.git/HEAD"                     # informational: not 200 is expected [U]
 curl -sI "$SITE/" | grep -i '^x-content-type-options'   # nosniff, on every path above
-curl -sH 'Accept-Encoding: br, gzip' -o /dev/null -D - "$SITE/vendor/opencv/opencv.js" | grep -i '^content-encoding'   # br or gzip [U]
+curl -sH 'Accept-Encoding: br, gzip' -o /dev/null -D - "$SITE/vendor/opencv-4.12.0/opencv.js" | grep -i '^content-encoding'   # br or gzip [U]
 ```
 
 Every header that the checker asserts is listed in `netlify.toml`; if a header differs, fix `netlify.toml` and re-run locally
