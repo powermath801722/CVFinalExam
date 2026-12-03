@@ -4,18 +4,21 @@
 #          [D] https://docs.netlify.com/routing/headers/   (now served at /manage/routing/headers/)
 # Decisions: docs/decision-log.md D1 (SINGLE_FILE OpenCV.js, Wasm embedded), D2 (CSP split page/worker).
 # Local emulation: `node tools/serve.mjs` parses THIS file; `node tools/check-headers.mjs` asserts the result.
+# Live site: `node tools/check-headers.mjs --base <origin>` and `node tools/check-assets.mjs --base <origin>` (read-only GETs).
 #
 # DESIGN RULE [R]: no two rules that can match the same path may set the same header name.
 # Netlify's headers doc does not define how overlapping rules that set one header are merged [U], so:
 #   "/*"                       -> generic security headers only (no Cache-Control, no CSP, no Content-Type)
 #   "/" , "/*.html", "/js/*", "/css/*" -> Cache-Control (revalidate) + strict page CSP
 #   "/workers/*"               -> Cache-Control (revalidate) + worker CSP (D2)
+#   "/samples/*"               -> Cache-Control (revalidate) only (bundled synthetic images and labels)
 #   "/vendor/*"                -> Cache-Control (immutable) only
-#   "/*.wasm"                  -> Content-Type only
+#   "/*.wasm", "/*.json", "/*.mjs", "/*.png" -> Content-Type only
 # tools/check-headers.mjs audits every file in the repo for overlaps under the emulator's matcher.
-# Caveat [U]: the emulator treats `*` as "any characters, including /"; Netlify documents `*` as matching any
-# character inside a path segment, so "/*.html" and "/*.wasm" may only match root-level files on Netlify.
-# Today the only HTML file is /index.html and no .wasm file exists (D1), so either reading gives the same result.
+# Caveat [U]: the emulator treats `*` as "any characters, including /". The Netlify headers page could NOT be fetched
+# from the build session of 2026-12-03 (DNS ENOTFOUND for docs.netlify.com), so whether `*` also crosses `/` on Netlify
+# is unverified. If it does not, nested files (js/vision/pipeline.js, vendor/opencv/opencv.js) would lose their rule.
+# docs/17 post-deploy step 5 checks nested paths on the live site to detect this.
 
 [build]
   publish = "."
@@ -38,6 +41,8 @@
     Cache-Control = "public, max-age=31536000, immutable"
 
 # ---- 3. Documents and app code: always revalidate + strict page CSP (no eval of any kind) ----
+# max-age=0 + must-revalidate: after a redeploy, a returning browser revalidates (ETag/304 if Netlify sends one [U])
+# before using a cached copy, so new app code is never served stale. There is no service worker to pin old code.
 [[headers]]
   for = "/"
   [headers.values]
@@ -72,9 +77,33 @@
     Cache-Control = "public, max-age=0, must-revalidate"
     Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'"
 
-# ---- 5. Defensive MIME type for a future split (non-SINGLE_FILE) Wasm build ----
+# ---- 5. Bundled sample data (synthetic PNG/JPEG images, label PNGs, samples/MANIFEST.json) ----
+# Data files the app fetches by path. They are not versioned by URL, so they revalidate like app code.
+[[headers]]
+  for = "/samples/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+# ---- 6. Content types set explicitly (reproducible; Netlify infers these from the extension [U]) ----
 # WebAssembly.instantiateStreaming()/compileStreaming() reject a Content-Type other than application/wasm.
+# The .wasm rule is defensive: the D1 build embeds Wasm and ships no .wasm file.
 [[headers]]
   for = "/*.wasm"
   [headers.values]
     Content-Type = "application/wasm"
+
+[[headers]]
+  for = "/*.mjs"
+  [headers.values]
+    Content-Type = "text/javascript; charset=utf-8"
+
+# Also covers the .msrl.json export format (downloaded by the browser, never fetched by the app).
+[[headers]]
+  for = "/*.json"
+  [headers.values]
+    Content-Type = "application/json; charset=utf-8"
+
+[[headers]]
+  for = "/*.png"
+  [headers.values]
+    Content-Type = "image/png"

@@ -13,15 +13,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'msrl-e2e-'));
 
 // ----------------------------------------------------------------------------------------------- server
-const server = spawn(process.execPath, [path.join(ROOT, 'tools', 'serve.mjs'), '--port', '0', '--quiet'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-const BASE = await new Promise((resolve, reject) => {
+// BASE=<origin> (e.g. a deploy preview or the production URL) runs the same scenarios against that site instead of a
+// local tools/serve.mjs. Origin only, no path. Without BASE the behaviour is unchanged. The scenarios use a fresh
+// browser context, so the only data written is in that throw-away profile (IndexedDB of the site, not of the owner).
+const EXTERNAL = (process.env.BASE || '').replace(/\/+$/, '');
+if (EXTERNAL && !/^https?:\/\/[^/]+$/.test(EXTERNAL)) { console.error(`BASE must be an origin such as https://example.netlify.app (got ${EXTERNAL})`); process.exit(2); }
+const server = EXTERNAL ? null : spawn(process.execPath, [path.join(ROOT, 'tools', 'serve.mjs'), '--port', '0', '--quiet'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+const BASE = EXTERNAL || await new Promise((resolve, reject) => {
   let buf = '';
   const t = setTimeout(() => reject(new Error('serve.mjs did not report a URL in 10 s:\n' + buf)), 10000);
   const on = d => { buf += d; const m = /Serving .* at (http:\/\/[^\s]+)/.exec(buf); if (m) { clearTimeout(t); resolve(m[1].replace(/\/$/, '')); } };
   server.stdout.on('data', on); server.stderr.on('data', on);
   server.on('exit', c => reject(new Error('serve.mjs exited with code ' + c + '\n' + buf)));
 });
-console.log(`server: ${BASE}`);
+console.log(`${EXTERNAL ? 'external site (BASE)' : 'server'}: ${BASE}`);
 
 // ----------------------------------------------------------------------------------------------- harness
 const browser = await chromium.launch();
@@ -371,7 +376,7 @@ await scenario('safe DOM: hostile project name is rendered as text, never as mar
 
 // ----------------------------------------------------------------------------------------------- summary
 const csp = await page.evaluate(() => window.__csp).catch(() => []);
-await browser.close(); server.kill();
+await browser.close(); server?.kill();
 const failed = results.filter(r => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} scenarios passed; ${csp.length} CSP violations; ${problems.length} console/network problems`);
 if (csp.length) console.log('CSP violations:\n  ' + csp.join('\n  '));

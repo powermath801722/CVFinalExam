@@ -1,3 +1,6 @@
+# SUPERSEDED (Step 10, Harbor, 2026-12-03): this example predates decision D2 and is NOT the deployed configuration.
+# It puts 'wasm-unsafe-eval' in the page CSP, which the repository deliberately does not use (page = strict, worker = scoped).
+# The authoritative file is /netlify.toml at the repository root. Kept only as the history of the measurement in docs/02.
 # Example 01 — annotated netlify.toml for a static, build-free site (MicroScope Research Lab layout).
 # Sources: [D] https://docs.netlify.com/configure-builds/file-based-configuration/
 #          [D] https://docs.netlify.com/routing/headers/  (now served at /manage/routing/headers/)

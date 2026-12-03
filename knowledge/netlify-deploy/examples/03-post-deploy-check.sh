@@ -22,7 +22,7 @@ warn() { if [[ "$2" =~ $3 ]]; then echo "PASS  $1: $2"; else echo "WARN  $1: '${
 echo "== Post-deploy checklist for $SITE =="
 check "GET / status"                         "$(status /)"                                    '^200$'
 check "GET /index.html cache-control"        "$(hdr /index.html cache-control)"               'must-revalidate'
-check "document CSP has wasm-unsafe-eval"    "$(hdr / content-security-policy)"               "'wasm-unsafe-eval'"
+check "document CSP script-src 'self' (D2)"  "$(hdr / content-security-policy)"               "script-src 'self';"
 if [[ "$(hdr / content-security-policy)" == *"'unsafe-eval'"* ]]; then
   echo "FAIL  document CSP must NOT contain 'unsafe-eval'"; FAILS=$((FAILS+1)); else echo "PASS  document CSP has no 'unsafe-eval'"; fi
 check "worker CSP (needed by Embind glue)"   "$(hdr /workers/vision.worker.js content-security-policy)" "'unsafe-eval'"

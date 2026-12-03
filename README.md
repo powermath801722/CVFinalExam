@@ -173,17 +173,15 @@ all claims are labelled with the evidence standard in `.claude/skills/evidence-s
 
 When the owner approves, deploy with Netlify as follows.
 
-1. In Netlify, choose **Add new site**, then **Import an existing project**, and connect this repository (or drag the
-   folder into Netlify for a one-off deploy).
+1. In Netlify, choose **Add new site**, then **Import an existing project**, and connect the GitHub repository
+   `powermath801722/CVFinalExam` on branch `main`. Do not drag-and-drop the folder: that deploy is not tied to a commit.
 2. Build settings: leave **Build command** empty. Set **Publish directory** to `.` (a single dot). `netlify.toml` already
    sets this, so Netlify should fill it in.
 3. No environment variables and no API keys are needed.
 4. Netlify reads the HTTP headers from `netlify.toml`. Nothing else needs configuring.
-5. Deploy. Then check the site against the verification checklist in [docs/17-netlify-deployment.md](docs/17-netlify-deployment.md):
-   - `curl -sI https://<your-site>/vendor/opencv/opencv.js` returns 200, a JavaScript content type, and an immutable cache header.
-   - The browser console shows no CSP violations, and the worker reports OpenCV 4.12.0 ready.
-   - `opencv.js` is sent compressed (`br` or `gzip`).
-   - Run a sample, reload, and confirm the archive persists.
+5. Deploy. Then run the post-deploy checks in [docs/17-netlify-deployment.md](docs/17-netlify-deployment.md) (section
+   "Post-deploy verification"): `node tools/check-headers.mjs --base <origin>`, `node tools/check-assets.mjs --base <origin>`,
+   and `BASE=<origin> node tests/e2e/e2e.mjs`, followed by the browser checks in that section.
 
 Netlify deploy previews and one-click rollback are described in docs/17.
 
