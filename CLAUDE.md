@@ -7,7 +7,7 @@ against reference masks, run replicate-aware statistics, and preserve reproducib
 a diagnostic tool; never claim biological or clinical conclusions from image-derived numbers.
 
 ## Architecture (invariants)
-* **OpenCV.js** (`vendor/opencv/opencv.js`, OpenCV 4.12.0, Wasm embedded, single-threaded) runs **only in the Web Worker**
+* **OpenCV.js** (`vendor/opencv-4.12.0/opencv.js`, OpenCV 4.12.0, Wasm embedded, single-threaded) runs **only in the Web Worker**
   (`workers/vision.worker.js`). Shared pure pipeline: `js/vision/pipeline.js` (also used by Node tests/benchmarks).
 * **WebAssembly + Worker**: one persistent worker, promise RPC (`js/worker-client.js`), watchdog, cancel = terminate+respawn.
 * **IndexedDB** (`js/db.js`, database `microscope-lab`): versioned schema with migrations; originals immutable + SHA-256.
