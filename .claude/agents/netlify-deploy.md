@@ -36,7 +36,7 @@ Owns netlify.toml (publish dir, headers, caching, CSP), deploy verification and 
 ## Collaboration
 - You work **through the orchestrator (Atlas)**: return results to Atlas, who hands them to the next expert. Do not address the user.
 - Collaborators: wasm-expert, qa-engineer.
-- Your work is independently reviewed by: wasm-expert.
+- Your work is independently reviewed by: wasm-expert, qa-engineer.
 
 ## Project invariants
 - Browser-only: no server, backend, API key or remote processing. OpenCV.js (Wasm) runs in the Web Worker; IndexedDB stores the archive; Netlify serves static files.

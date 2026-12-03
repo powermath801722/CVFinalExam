@@ -14,7 +14,7 @@ output, measurement). One FAIL in a *gate* row = reject. Reviewers: Verity (vali
 | 5 | Memory | Peak worker memory **< 1 GB** at the largest supported image (e.g. 2048²) incl. OpenCV heap | Heap/`performance.memory` or DevTools trace, 3 runs | ☐ |
 | 6 | Offline / privacy | Works with network disabled after first load; no remote inference, no telemetry, no API key | Playwright run with `context.setOffline(true)` | ☐ |
 | 7 | Runtime | Runs in the existing worker with the `wasm` (CPU) execution provider; GPU EPs optional, never required | Worker log of EP + timing | ☐ |
-| 8 | CSP | Works under the deployed CSP (`'wasm-unsafe-eval'`; anything more needs a decision-log entry) | Console free of CSP errors on a Deploy Preview | ☐ |
+| 8 | CSP | Works under the deployed CSP split (D2): page `script-src 'self'` (no eval); the worker response alone carries `'wasm-unsafe-eval' 'unsafe-eval'`; anything more needs a decision-log entry | Console free of CSP errors on a Deploy Preview | ☐ |
 | 9 | Held-out validation | Evaluated on images **not used in training**, from ≥ 1 modality the model was not tuned on; reference masks with stated provenance | Dataset list + licences (docs/20) | ☐ |
 | 10 | Comparator | Compared with the **best tuned classical pipeline** on the same images (not the default one) | Per-image metric table | ☐ |
 | 11 | Effect size | Paired bootstrap 95% CI of mean per-image F1@0.5 (and DSB-style AP) difference; **lower bound > pre-registered δ** (e.g. 0.02) | Output of example 02-style script, seed recorded | ☐ |
@@ -25,3 +25,5 @@ output, measurement). One FAIL in a *gate* row = reject. Reviewers: Verity (vali
 **Decision rule [R]:** accept only if gates 1–3, 5, 6, 9–11 and 13 pass. A model that is merely "better on average" with a CI
 touching δ is *not* accepted; the classical path remains the default. Current status (docs/21 §C): no candidate has passed
 rows 2, 5 or 9 inside this project → **no ML in the core**.
+
+> Updated in Step 11 (audit M11), 2026-12-03: item 8 previously cited a single `'wasm-unsafe-eval'` policy; deployed policy is the page/worker split of decision-log D2 (see `netlify.toml`).

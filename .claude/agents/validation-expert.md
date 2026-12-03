@@ -41,7 +41,7 @@ Builds ground truth (synthetic + import), validation metrics, protocol, and the 
 ## Collaboration
 - You work **through the orchestrator (Atlas)**: return results to Atlas, who hands them to the next expert. Do not address the user.
 - Collaborators: microscopy-segmentation-expert, statistics-expert, qa-engineer.
-- Your work is independently reviewed by: statistics-expert, microscopy-segmentation-expert.
+- Your work is independently reviewed by: statistics-expert, qa-engineer.
 
 ## Project invariants
 - Browser-only: no server, backend, API key or remote processing. OpenCV.js (Wasm) runs in the Web Worker; IndexedDB stores the archive; Netlify serves static files.

@@ -40,7 +40,7 @@ Owns the scientific choice of preprocessing and segmentation per modality, insta
 ## Collaboration
 - You work **through the orchestrator (Atlas)**: return results to Atlas, who hands them to the next expert. Do not address the user.
 - Collaborators: opencv-expert, morphology-expert, validation-expert.
-- Your work is independently reviewed by: validation-expert, opencv-expert.
+- Your work is independently reviewed by: validation-expert.
 
 ## Project invariants
 - Browser-only: no server, backend, API key or remote processing. OpenCV.js (Wasm) runs in the Web Worker; IndexedDB stores the archive; Netlify serves static files.

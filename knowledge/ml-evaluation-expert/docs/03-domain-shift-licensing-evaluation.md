@@ -19,7 +19,7 @@ docs/20-dataset-catalog.md, docs/23-validation-protocol.md.
 * The app is static: anything we vendor is redistributed to every visitor → redistribution rights are mandatory, not optional.
 
 ## Fair comparison design [R, grounded in E]
-1. **Same images, same reference masks**, same matching rule (IoU ≥ 0.5, one-to-one) for both methods.
+1. **Same images, same reference masks**, same matching rule (IoU strictly > 0.5, one-to-one; decision D3) for both methods.
 2. **Best classical, not default classical:** tune the classical pipeline on a *training* split with the same effort/budget the ML
    side got (e.g. a grid over threshold method × α × preprocessing); evaluate both on the held-out split once.
 3. **Metric fit to the task** (Metrics Reloaded): counting/morphometry → object-level F1/AP plus merge/split counts; pixel Dice alone
@@ -29,3 +29,5 @@ docs/20-dataset-catalog.md, docs/23-validation-protocol.md.
 5. **Pre-register δ** (minimum meaningful improvement) and the decision rule before looking at test results.
 6. Report runtime and peak memory beside accuracy — an accurate model that does not fit the 1 GB budget fails the gate.
 7. Label synthetic data as synthetic; synthetic-only wins do not justify shipping a model (domain shift again).
+
+> Updated in Step 11 (audit M11), 2026-12-03: the matching rule is IoU strictly > 0.5 (decision-log D3: `>=` double-matched a merged blob); this file said ≥ 0.5.

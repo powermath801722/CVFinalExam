@@ -40,9 +40,11 @@ export function h(tag, attrs = {}, ...children) {          // tiny element helpe
   `'wasm-unsafe-eval'` alone the worker failed with `EvalError` in Chromium. Decision: the **page** policy stays strict; only the
   same-origin worker script's response carries `'wasm-unsafe-eval' 'unsafe-eval'` (the worker never evaluates user input).
 * Page policy shape (owner: Harbor, who sets the authoritative headers in `netlify.toml` — check there, not here):
-  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:;
-  style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`
+  `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self';
+  object-src 'none'; base-uri 'none'; frame-ancestors 'none'` (as in `netlify.toml`; no `'wasm-unsafe-eval'` on the page, no `form-action`)
   — `blob:` for previews of local files; no third-party origins (privacy rule: no analytics, no CDNs). [R]
 * `style-src 'self'` forbids `<style>` blocks and `style="…"` attributes in HTML, but setting `el.style.width = …` from JS (CSSOM) is
   allowed. Prefer classes + CSS custom properties.
 * Test the policy with `Content-Security-Policy-Report-Only` first; violations appear in the DevTools console.
+
+> Updated in Step 11 (audit M11), 2026-12-03: the page policy above previously listed `'wasm-unsafe-eval'`, `base-uri 'self'` and `form-action 'self'`; the deployed page CSP has none of these (D2). Only the worker script response carries `'wasm-unsafe-eval' 'unsafe-eval'`.

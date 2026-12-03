@@ -9,7 +9,7 @@
 2. **Link text says where it goes** ("validation protocol", not "here"). Screen readers list links out of context.
 3. **Section links** use GitHub's generated anchors: lower-case, punctuation removed, spaces → `-`, duplicates get `-1`, `-2` [D GitHub].
    Renaming a heading breaks inbound anchors → run the link checker after every heading edit.
-4. **External links**: prefer DOIs (`https://doi.org/...`) and official documentation over blogs; record redirects (Netlify docs moved
+4. **External links**: prefer DOIs (doi.org links) and official documentation over blogs; record redirects (Netlify docs moved
    from `/routing/headers/` to `/manage/routing/headers/`; old links still redirect (checked 2026-12-03)).
 5. **One H1 per file**, numbered docs keep their numeric prefix (`17-netlify-deployment.md`) — other docs and the in-app Resources
    page link to those names.

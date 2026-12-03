@@ -105,7 +105,7 @@ configuration owned by **Harbor**.
 
 **Specialised knowledge / skills:** `evidence-standards`, `indexeddb`, `scientific-reproducibility`, `dataset-provenance`
 **Required research sources:** https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API; https://developer.chrome.com/docs/devtools/storage/indexeddb
-**Expected deliverables:** js/db.js; tests/db.test.mjs; docs/16-indexeddb-research-archive.md updates
+**Expected deliverables:** js/db.js; tests/db.browser.mjs; docs/16-indexeddb-research-archive.md updates
 **Collaborates with:** frontend-engineer, validation-expert, wasm-expert
 **Reviewed by:** wasm-expert, qa-engineer
 
@@ -124,7 +124,7 @@ configuration owned by **Harbor**.
 **Required research sources:** docs/01..06; Meijering 2012; Malpica 1997; Caicedo 2019
 **Expected deliverables:** docs/algorithm-decisions.md; Method Advisor rules; Synthetic generator spec
 **Collaborates with:** opencv-expert, morphology-expert, validation-expert
-**Reviewed by:** validation-expert, opencv-expert
+**Reviewed by:** validation-expert
 
 ### Euler — `morphology-expert`
 *Mathematical morphology & morphometry specialist*
@@ -157,7 +157,7 @@ configuration owned by **Harbor**.
 **Required research sources:** docs/09; docs/20; docs/23; Maier-Hein 2024
 **Expected deliverables:** js/validation.js; tests/fixtures/generate.py; benchmarks/run-validation.mjs; docs/validation-report.md
 **Collaborates with:** microscopy-segmentation-expert, statistics-expert, qa-engineer
-**Reviewed by:** statistics-expert, microscopy-segmentation-expert
+**Reviewed by:** statistics-expert, qa-engineer
 
 ### Quinn — `statistics-expert`
 *Biostatistics & experimental-design scientist*
@@ -256,7 +256,7 @@ configuration owned by **Harbor**.
 **Required research sources:** https://playwright.dev/docs/intro; docs/23
 **Expected deliverables:** tests/; benchmarks/; docs/test-*.md; docs/performance-report.md (with Forge)
 **Collaborates with:** all implementers
-**Reviewed by:** orchestrator, validation-expert
+**Reviewed by:** orchestrator
 
 ### Scribe — `docs-writer`
 *Technical documentation & research communication*
@@ -288,7 +288,7 @@ configuration owned by **Harbor**.
 **Required research sources:** https://docs.netlify.com/routing/headers/; https://docs.netlify.com/configure-builds/file-based-configuration/
 **Expected deliverables:** netlify.toml; tools/serve.mjs; docs/17 checklist
 **Collaborates with:** wasm-expert, qa-engineer
-**Reviewed by:** wasm-expert
+**Reviewed by:** wasm-expert, qa-engineer
 
 ### Kestrel — `meta-agent`
 *Meta-agent: agent architecture & knowledge quality*

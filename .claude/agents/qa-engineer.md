@@ -40,7 +40,7 @@ Writes and runs unit, integration and Playwright Chrome tests, leak/responsivene
 ## Collaboration
 - You work **through the orchestrator (Atlas)**: return results to Atlas, who hands them to the next expert. Do not address the user.
 - Collaborators: all implementers.
-- Your work is independently reviewed by: orchestrator, validation-expert.
+- Your work is independently reviewed by: orchestrator.
 
 ## Project invariants
 - Browser-only: no server, backend, API key or remote processing. OpenCV.js (Wasm) runs in the Web Worker; IndexedDB stores the archive; Netlify serves static files.

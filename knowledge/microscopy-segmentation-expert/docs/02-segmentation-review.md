@@ -5,7 +5,7 @@
 * Caicedo (Cytometry A 2019): on BBBC039, deep models reduced merge errors relative to a CellProfiler classical pipeline; classical remained reasonable on well-separated nuclei.
 * DSB 2018: winning solutions were deep ensembles; metric = mean AP over IoU 0.5–0.95.
 * Malpica 1997: distance-transform/marker watershed for clustered nuclei — the classical answer to touching nuclei; over-segmentation is the main failure.
-* Selection heuristics (Method Advisor) [R]: FG fraction < 5% → Triangle; background CV > 0.15 → background correction or adaptive; noise σ̂ high → Gaussian σ=1.5; touching → DT-watershed.
+* Selection heuristics (Method Advisor 1.2.0) [R]: ~~FG fraction < 5% → Triangle~~ (rule B1 removed, D16); ~~background CV > 0.15~~ replaced by the M9 non-uniformity warning (C1, NU > 0.35 and F > 5, D17); noise σ̂ high → Gaussian σ=1.5; touching → DT-watershed.
 
 ## Measured (examples/02, synthetic, noisy background)
 | Nuclei | Otsu T → FG px | Triangle T → FG px | True FG px |
@@ -13,3 +13,5 @@
 | 2 (sparse) | 32 → 27 831 (**fails: thresholds the noise**) | 69 → 441 | ≈ 402 |
 | 40 | 74 → 6 629 | 168 → 6 629 | ≈ 8 042 (rows overlap at image edge, so true is lower) |
 Lesson: Otsu's bimodality assumption breaks when foreground is < ~1% of pixels.
+
+> Updated in Step 11 (audit M11), 2026-12-03: Advisor 1.2.0: B1 (sparse → Triangle) was removed by D16 (Otsu ≥ Triangle in every sparse tuning condition, synthetic); C1 now warns on M9 object-contrast non-uniformity instead of background CV (D17; thresholds synthetic-only, K10).
