@@ -63,7 +63,7 @@ async function analyzeAndSave(name) {
   const count = Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, ''));
   assert(count > 0, `${name}: object count > 0 (got ${count})`);
   await page.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click();
-  await page.getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 });
+  await page.locator('#view').getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 });
   return { img, count };
 }
 
@@ -113,7 +113,7 @@ await scenario('keyboard navigation of the main nav; focus lands on the h1 after
 let projectId;
 await scenario('create a project (dialog: focus, validation, Create) and import a synthetic image file', async () => {
   await goto('#/');
-  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByRole('button', { name: 'New project' }).first().click();
   const dlg = page.getByRole('dialog', { name: 'New project' });
   await dlg.waitFor();
   assert(await page.evaluate(() => document.activeElement.tagName) === 'INPUT', 'dialog focuses the name field');
@@ -166,14 +166,14 @@ await scenario('compare pipelines on one image (all 10 run; table and overlays s
 
 await scenario('validation on a synthetic sample with its labels: Dice reported', async () => {
   await route(`#/validate/${baseline.img.id}`);
-  await page.getByRole('table', { name: /Validation metrics/ }).waitFor({ timeout: 20000 });
+  await page.locator('table:has(caption:has-text("Metrics:"))').waitFor({ timeout: 20000 });
   const t = await page.locator('table:has(caption:has-text("Metrics:"))').innerText();
   const m = /Dice \(pixel overlap\)\s+(\d\.\d{3})/.exec(t);
   assert(m, `Dice shown: ${t.slice(0, 200)}`);
   assert(Number(m[1]) > 0.5, `Dice plausible on SYNTHETIC baseline (${m[1]})`);
   assert((await page.locator('#view').innerText()).includes('SYNTHETIC'), 'synthetic caveat visible');
   await page.getByRole('button', { name: 'Save this validation' }).click();
-  await page.getByText('Validation saved to the archive.').waitFor();
+  await page.locator('#view').getByText('Validation saved to the archive.').waitFor();
   console.log(`      Dice ${m[1]} on SYNTHETIC baseline_s1.png`);
 });
 
@@ -206,10 +206,11 @@ await scenario('statistics refuse inference with 1 replicate per group, then run
 await scenario('quality page measures every image and ranks focus within the project', async () => {
   await route(`#/qc/${projectId}`); await waitReady();
   await page.getByRole('button', { name: 'Measure quality of all images' }).click();
-  await page.getByText(/^Measured \d+ images\.$/).waitFor({ timeout: 120000 });
+  await page.locator('#view').getByText(/^Measured \d+ images\.$/).waitFor({ timeout: 120000 });
   const text = await page.locator('#view').innerText();
   assert(/Focus rank/.test(text) && /possible issue/i.test(text), 'focus rank and "possible issue" wording');
-  assert(!/\bblurry\b/i.test(text.replace(/Known issue K1[^.]*\./, '')), 'no absolute blur verdict');
+  const blurry = /.{0,40}\b(is|are|looks?) (blurry|out of focus)\b.{0,40}/i.exec(text);
+  assert(!blurry, `no absolute blur verdict (found: ${blurry && blurry[0]})`);
 });
 
 await scenario('export then import round-trip verifies hashes', async () => {
@@ -223,11 +224,11 @@ await scenario('export then import round-trip verifies hashes', async () => {
   await page.keyboard.press('Escape').catch(() => {});
   const before = await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; });
   await page.locator('input[type=file]').first().setInputFiles(file);
-  await page.getByText(/All hashes verified\./).waitFor({ timeout: 60000 });
+  await page.locator('#view').getByText(/All hashes verified\./).waitFor({ timeout: 60000 });
   const after = await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; });
   assert(after === before + 1, `project imported as a new project (${before} -> ${after})`);
   await page.getByRole('button', { name: 'Verify archive' }).click();
-  await page.getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 60000 });
+  await page.locator('#view').getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 60000 });
   await page.getByRole('button', { name: 'Reset all local data…' }).click();
   const rd = page.getByRole('dialog', { name: 'Reset all local data?' }); await rd.waitFor();
   assert(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'destructive dialog focuses Cancel');

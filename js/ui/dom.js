@@ -10,7 +10,7 @@ function applyAttrs(el, attrs) {
     if (v === undefined || v === null || v === false) continue;
     if (k !== 'on' && k.startsWith('on')) throw new Error('attach listeners with addEventListener / attrs.on, not "' + k + '"');
     if (k === 'style') throw new Error('inline style is blocked by CSP: use classes or el.style.setProperty');
-    if (k === 'class') el.className = v;
+    if (k === 'class') el.setAttribute('class', v);   // className is read-only on SVG elements
     else if (k === 'text') el.textContent = String(v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);

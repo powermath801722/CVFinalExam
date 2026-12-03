@@ -21,7 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';   // D14: 1.1.0 = D11 markers + D12 Meyer flood + D13 octagon top-hat (outputs differ from 1.0.0)
 
   const METHODS = Object.freeze({
     channel: Object.freeze(['luminance', 'red', 'green', 'blue', 'max']),
@@ -58,7 +58,7 @@
     'clahe.tiles': [1, 64, 'int'],
     'threshold.value': [0, 255, 'num'],
     'threshold.blockSize': [3, 1001, 'odd'],
-    'threshold.C': [-255, 255, 'num'],
+    'threshold.C': [-255, 255, 'int'],   // N3: integer offset in grey levels (8-bit input)
     'morphology.openRadius': [0, 50, 'int'],
     'morphology.closeRadius': [0, 50, 'int'],
     'morphology.minArea': [0, 1e9, 'int'],
@@ -223,8 +223,33 @@
     return { mat: small, scale: big / Math.max(nw, nh) };
   }
 
+  /**
+   * Deep copy of a Mat. NOTE (measured in the vendored 4.12.0 build): `mat.clone()` is embind's ClassHandle.clone — it
+   * returns a second JS handle to the SAME cv::Mat (same data pointer), so writing to the "clone" changes the source.
+   * copyTo allocates new pixel memory.
+   */
+  function deepCopy(cv, t, m) { const c = t(new cv.Mat()); m.copyTo(c); return c; }
+
   function ellipse(cv, t, r) {
     return t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(2 * r + 1, 2 * r + 1)));
+  }
+
+  /**
+   * White top-hat with an octagonal structuring element of radius r (D13): the opening is r erosions alternating 3×3 cross
+   * and 3×3 square, then r dilations in the mirrored order; result = I − opening (saturating). Cost is O(N·r) instead of the
+   * O(N·r²) of an exact ellipse (measured 6.9 s → ≈0.4 s at 2048², r = 25). The octagon approximates a disc (exact on the
+   * axes, inscribed between square and diamond on the diagonals); Lumen measured mean area change 0.11 %, p95 0.45 % vs the
+   * exact ellipse on 90 synthetic runs (docs/decision-log D13). Applied at every radius for consistency.
+   */
+  function tophatOctagon(cv, t, src, r) {
+    const kc = t(cv.getStructuringElement(cv.MORPH_CROSS, new cv.Size(3, 3)));
+    const kr = t(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+    const bg = deepCopy(cv, t, src);   // NOT src.clone(): that aliases src (see deepCopy)
+    for (let i = 0; i < r; i++) cv.erode(bg, bg, i % 2 ? kr : kc);
+    for (let i = 0; i < r; i++) cv.dilate(bg, bg, i % 2 ? kc : kr);
+    const out = t(new cv.Mat());
+    cv.subtract(src, bg, out);
+    return out;
   }
 
   /** Preprocessing chain on the analysis channel. Returns new 8UC1 (registered in t). */
@@ -233,9 +258,7 @@
     if (cfg.invert) { const inv = t(new cv.Mat()); cv.bitwise_not(cur, inv); cur = inv; }
     mark('background');
     if (cfg.background.method === 'tophat') {
-      const out = t(new cv.Mat());
-      cv.morphologyEx(cur, out, cv.MORPH_TOPHAT, ellipse(cv, t, cfg.background.radius));   // I − open(I, B)
-      cur = out;
+      cur = tophatOctagon(cv, t, cur, cfg.background.radius);   // I − open(I, octagon of radius r) (D13)
     } else if (cfg.background.method === 'gaussianDivide') {
       const f = t(new cv.Mat()); cur.convertTo(f, cv.CV_32F);
       const bg = t(new cv.Mat()); cv.GaussianBlur(f, bg, new cv.Size(0, 0), cfg.background.radius, cfg.background.radius, cv.BORDER_REFLECT);
@@ -259,7 +282,7 @@
       const clahe = t(new cv.CLAHE(cfg.clahe.clipLimit, new cv.Size(cfg.clahe.tiles, cfg.clahe.tiles)));
       const out = t(new cv.Mat()); clahe.apply(cur, out); cur = out;
     }
-    if (cur === raw) { const c = t(raw.clone()); cur = c; }
+    if (cur === raw) cur = deepCopy(cv, t, raw);
     return cur;
   }
 
@@ -309,7 +332,7 @@
     let bin = bin0;
     if (m.openRadius > 0) { const o = t(new cv.Mat()); cv.morphologyEx(bin, o, cv.MORPH_OPEN, ellipse(cv, t, m.openRadius)); bin = o; }
     if (m.closeRadius > 0) { const o = t(new cv.Mat()); cv.morphologyEx(bin, o, cv.MORPH_CLOSE, ellipse(cv, t, m.closeRadius)); bin = o; }
-    if (bin === bin0) bin = t(bin0.clone());
+    if (bin === bin0) bin = deepCopy(cv, t, bin0);
     if (m.fillHoles) fillHoles(cv, t, bin);
     const lab = t(new cv.Mat()), stats = t(new cv.Mat()), cents = t(new cv.Mat());
     const n = cv.connectedComponentsWithStats(bin, lab, stats, cents, 8, cv.CV_32S);
@@ -322,19 +345,22 @@
   }
 
   /**
-   * Distance-transform marker watershed (docs/06), with two documented refinements:
-   *  (1) markers = D_s > α·max(D_s) where the max is taken PER CONNECTED COMPONENT of the mask (a global max would give
-   *      small objects no marker and silently delete them); every component therefore keeps ≥ 1 marker;
-   *  (2) the result is constrained to the mask: watershed dam pixels (−1) and mask pixels captured by the background
-   *      marker are reassigned to the geodesically nearest object (BFS), so the union of labels equals the mask and
-   *      object areas are not biased by 1-px dams.
+   * Distance-transform marker watershed (docs/06), pipeline 1.1.0:
+   *  D11 markers: seeds = D_s ≥ α·max(D_s) with the GLOBAL max (frozen α semantics); any mask component that receives no
+   *      seed (e.g. a small isolated nucleus) is rescued with D_s ≥ α·max over that component, so no object is deleted.
+   *      Seeds are grouped into markers by 8-connected components.
+   *  D12 flood: an in-mask hierarchical-queue (Meyer 1994; Vincent & Soille 1991) priority flood on the quantised relief
+   *      255 − round(255·D_s/globalMax): 256 levels, FIFO within a level, a pixel takes its label when pushed and enters
+   *      the bucket max(current level, own relief). Only mask pixels are flooded; there is no background marker and no
+   *      dam, so the labels partition the mask exactly (every component holds ≥ 1 seed and is 8-connected).
+   * Replaces cv.watershed, whose background marker captured ~22 % of mask pixels and gave asymmetric partitions of
+   * symmetric pairs (Lumen review B2).
    */
   function watershedStage(cv, t, bin, cc, nComp, cfg) {
     const W = bin.cols, H = bin.rows, N = W * H;
     if (nComp === 0) return new Int32Array(N);
-    // HEAP-GROWTH SAFETY: any Mat allocation may grow the Wasm heap and detach every existing typed-array view
-    // (length 0, writes silently dropped). The mask is copied into JS memory; Mat views are (re)read only after the last
-    // allocation that precedes each loop.
+    // HEAP-GROWTH SAFETY: any Mat allocation may grow the Wasm heap and detach existing typed-array views. The mask is
+    // copied into JS memory; each Mat view is read after the last allocation that precedes its loop.
     const bd = Uint8Array.from(bin.data);
     const dist = t(new cv.Mat());
     cv.distanceTransform(bin, dist, cv.DIST_L2, 5);
@@ -344,52 +370,43 @@
       cv.GaussianBlur(dist, s, new cv.Size(0, 0), cfg.instance.smoothSigma, cfg.instance.smoothSigma, cv.BORDER_REFLECT);
       D = s;
     }
-    let d = D.data32F;   // no allocation between here and the loops below that use it
-    const compMax = new Float32Array(nComp + 1);
-    let gmax = 0;
-    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && d[p] > compMax[c]) compMax[c] = d[p]; }
-    for (let c = 1; c <= nComp; c++) if (compMax[c] > gmax) gmax = compMax[c];
-    const alpha = cfg.instance.alpha;
-    const isSeed = new Uint8Array(N);
-    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && compMax[c] > 0 && d[p] >= alpha * compMax[c]) isSeed[p] = 1; }
-    const inv = gmax > 0 ? 255 / gmax : 0;
-    const relief8 = new Uint8Array(N);
-    for (let p = 0; p < N; p++) { if (bd[p]) { const v = 255 - Math.round(d[p] * inv); relief8[p] = v < 0 ? 0 : v; } else relief8[p] = 255; }
-    d = null;
+    const isSeed = new Uint8Array(N), relief8 = new Uint8Array(N);
+    {
+      const d = D.data32F;   // no allocation inside this block
+      const compMax = new Float32Array(nComp + 1);
+      let gmax = 0;
+      for (let p = 0; p < N; p++) { const c = cc[p]; if (c && d[p] > compMax[c]) compMax[c] = d[p]; }
+      for (let c = 1; c <= nComp; c++) if (compMax[c] > gmax) gmax = compMax[c];
+      const alpha = cfg.instance.alpha, tg = alpha * gmax, has = new Uint8Array(nComp + 1);
+      for (let p = 0; p < N; p++) { const c = cc[p]; if (c && d[p] > 0 && d[p] >= tg) { isSeed[p] = 1; has[c] = 1; } }
+      for (let p = 0; p < N; p++) { const c = cc[p]; if (c && !has[c] && compMax[c] > 0 && d[p] >= alpha * compMax[c]) isSeed[p] = 1; }   // D11 rescue
+      const inv = gmax > 0 ? 255 / gmax : 0;
+      for (let p = 0; p < N; p++) { if (bd[p]) { const v = 255 - Math.round(d[p] * inv); relief8[p] = v < 0 ? 0 : v; } else relief8[p] = 255; }
+    }
     const seed = t(new cv.Mat(H, W, cv.CV_8UC1, new cv.Scalar(0)));
-    seed.data.set(isSeed);   // fresh view; values 0/1 suffice (non-zero = foreground)
+    seed.data.set(isSeed);
     const markers = t(new cv.Mat());
-    cv.connectedComponents(seed, markers, 8, cv.CV_32S);
-    const relief = t(new cv.Mat(H, W, cv.CV_8UC1));
-    relief.data.set(relief8);
-    const rgb = t(new cv.Mat());
-    cv.cvtColor(relief, rgb, cv.COLOR_GRAY2RGB);
-    {
-      const md = markers.data32S;   // read after the last allocation (rgb)
-      for (let p = 0; p < N; p++) md[p] = bd[p] ? (isSeed[p] ? md[p] + 1 : 0) : 1;
-    }
-    cv.watershed(rgb, markers);
+    cv.connectedComponents(seed, markers, 8, cv.CV_32S);   // last allocation of this stage
     const out = new Int32Array(N);
-    {
-      const md = markers.data32S;   // re-read: watershed may allocate internally
-      for (let p = 0; p < N; p++) if (bd[p] && md[p] > 1) out[p] = md[p] - 1;
-    }
-    // BFS: assign unlabelled mask pixels to the nearest labelled neighbour (8-connectivity, raster-ordered seeds).
-    const queue = new Int32Array(N);
-    let qh = 0, qt = 0;
-    const isFrontier = p => {
-      const x = p % W, y = (p - x) / W;
-      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
-        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W || (dx === 0 && dy === 0)) continue;
-          const q = yy * W + xx; if (bd[q] && out[q] === 0) return true; } }
-      return false;
-    };
-    for (let p = 0; p < N; p++) if (out[p] > 0 && isFrontier(p)) queue[qt++] = p;
-    while (qh < qt) {
-      const p = queue[qh++], l = out[p], x = p % W, y = (p - x) / W;
-      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
-        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue;
-          const q = yy * W + xx; if (bd[q] && out[q] === 0) { out[q] = l; queue[qt++] = q; } } }
+    { const md = markers.data32S; for (let p = 0; p < N; p++) if (isSeed[p]) out[p] = md[p]; }
+    // Hierarchical queue: one growable FIFO per relief level.
+    const buckets = new Array(256);
+    for (let l = 0; l < 256; l++) buckets[l] = [];
+    for (let p = 0; p < N; p++) if (out[p]) buckets[relief8[p]].push(p);
+    for (let lev = 0; lev < 256; lev++) {
+      const B = buckets[lev];
+      for (let i = 0; i < B.length; i++) {   // B grows while iterated: FIFO within the level
+        const p = B[i], lab = out[p], x = p % W, y = (p - x) / W;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy; if (yy < 0 || yy >= H) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx; if (xx < 0 || xx >= W || (dx === 0 && dy === 0)) continue;
+            const q = yy * W + xx;
+            if (bd[q] && out[q] === 0) { out[q] = lab; const rq = relief8[q]; buckets[rq > lev ? rq : lev].push(q); }
+          }
+        }
+      }
+      buckets[lev] = null;   // release memory as levels complete
     }
     return out;
   }
@@ -398,7 +415,8 @@
    * Drop instances (minArea, border) and relabel contiguously 1..count in raster order of first pixel.
    * NOTE: minArea is applied a SECOND time here, after instance separation (it was first applied to mask components in
    * morphologyStage). Watershed fragments smaller than minArea are DELETED (their pixels become background), NOT merged
-   * into a neighbour, so with watershed the union of labels can be slightly smaller than the cleaned mask.
+   * into a neighbour, so with watershed the union of labels can be slightly smaller than the cleaned mask (the D12 flood
+   * itself covers the mask exactly; only this filter removes pixels).
    */
   function finalizeLabels(lab, W, H, cfg) {
     const N = W * H;

@@ -37,3 +37,7 @@
 
 ## D14 — pipelineVersion 1.1.0
 - D11–D13 change outputs; pipelineVersion bumps to 1.1.0. Frozen configs keep their configSha256 (parameters unchanged); results are keyed by (configSha256, pipelineVersion).
+
+## D15 — Memory guard-rails
+- Context: Probe worker review B1/B2 — undecodable numeric throw after OOM poisons the module; a single ~1 GiB allocation (16384² RGBA) or `cv.exceptionFromPtr(garbage)` crashes the whole renderer.
+- Decision: (a) never call `cv.exceptionFromPtr`; only the bounds-checked manual decoder; (b) pre-flight refusal in worker *and* client before any Wasm call when `w*h*4 > 768 MiB` or estimated analysis footprint (`maxSide²·22 B`) > 900 MB; (c) `PARAM_SCHEMA.maxSide` max 4096; (d) fatal errors (undecodable numeric throw, RuntimeError, abort, "null function") → worker flagged fatal, client rejects with reason 'fatal' and restarts; (e) watchdog `timeoutMs` scales with pixel count.

@@ -103,7 +103,7 @@ test('fresh OpenCV instance (128 MB heap): first 2048² default run equals the s
 
 // ------------------------------------------------------------------ API surface
 test('exports match the contract', () => {
-  assert.equal(P.VERSION, '1.0.0');
+  assert.equal(P.VERSION, '1.1.0');   // D14
   assert.deepEqual([...P.METHODS.threshold], ['global', 'otsu', 'triangle', 'adaptiveMean', 'adaptiveGaussian']);
   assert.deepEqual([...P.METHODS.instance], ['cc', 'watershed']);
   assert.equal(P.METHODS.pipelines.length, 10);
@@ -118,7 +118,7 @@ test('all 10 pipelines run and return a contract-shaped result (synthetic)', () 
     assert.equal(res.width, W); assert.equal(res.height, H); assert.equal(res.scale, 1);
     assert.ok(res.labels instanceof Int32Array && res.labels.length === W * H);
     assert.ok(res.processed instanceof Uint8ClampedArray && res.processed.length === W * H * 4);
-    assert.equal(res.opencv, '4.12.0'); assert.equal(res.pipelineVersion, '1.0.0');
+    assert.equal(res.opencv, '4.12.0'); assert.equal(res.pipelineVersion, '1.1.0');
     assert.ok(res.count > 0, p.id + ' finds objects');
     assertContiguous(res);
     if (['global', 'otsu', 'triangle'].includes(p.threshold)) assert.equal(typeof res.threshold, 'number');
@@ -223,6 +223,7 @@ test('normalizeConfig: invalid config throws, out-of-range values are clamped', 
   assert.throws(() => P.analyze(cv, makeImage(10, 10, []), { instance: { method: 'stardist' } }), /instance.method/);
   assert.throws(() => P.analyze(cv, { data: new Uint8ClampedArray(10), width: 5, height: 5 }, {}), /length/);
   const c = P.normalizeConfig({ threshold: { blockSize: 50 }, denoise: { ksize: 4 }, instance: { alpha: 2 }, maxSide: 10 });
+  assert.equal(P.normalizeConfig({ threshold: { C: -4.6 } }).threshold.C, -5);   // N3: C is an integer
   assert.equal(c.threshold.blockSize, 51); assert.equal(c.denoise.ksize, 5); assert.equal(c.instance.alpha, 0.95); assert.equal(c.maxSide, 64);
   // input not mutated, defaults not shared
   const partial = { morphology: { minArea: 5 } };
@@ -409,4 +410,120 @@ test('D10 solidity is pixel-based; D9 major/minor axes from the moment ellipse (
   assert.equal(o.majorAxisUm, o.majorAxis * 0.5); assert.equal(o.minorAxisUm, o.minorAxis * 0.5);
   const big = P.analyze(cv, makeImage(1000, 600, [[600, 300, 60]]), { ...plain, maxSide: 500 }).objects[0];
   assert.ok(Math.abs(big.majorAxis - 120) < 2 && Math.abs(big.minorAxis - 120) < 2, 'axes scaled to original px');
+});
+
+// ------------------------------------------------------------------ pipeline 1.1.0 (D11–D13, Lumen review)
+import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
+import { fileURLToPath as _f2p } from 'node:url';
+const ROOT = _f2p(new URL('..', import.meta.url));
+/** Minimal PNG decoder (8-bit, non-interlaced), same algorithm as tests/validation.test.mjs. */
+function decodePng(buf) {
+  let off = 8, w = 0, h = 0, ctype = 0, depth = 0, interlace = 0; const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off), type = buf.toString('ascii', off + 4, off + 8), d = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); depth = d[8]; ctype = d[9]; interlace = d[12]; }
+    if (type === 'IDAT') idat.push(d);
+    off += 12 + len;
+  }
+  assert.equal(depth, 8); assert.equal(interlace, 0);
+  const ch = { 0: 1, 2: 3, 4: 2, 6: 4 }[ctype], raw = inflateSync(Buffer.concat(idat)), stride = w * ch, out = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)], src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= ch ? out[y * stride + x - ch] : 0, b = y ? out[(y - 1) * stride + x] : 0, c = x >= ch && y ? out[(y - 1) * stride + x - ch] : 0;
+      let v = src[x];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      out[y * stride + x] = v & 255;
+    }
+  }
+  return { w, h, ch, data: out };
+}
+function pngToImageData(png) {
+  const n = png.w * png.h, d = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const s = png.data.subarray(i * png.ch, i * png.ch + png.ch);
+    if (png.ch <= 2) { d[4 * i] = d[4 * i + 1] = d[4 * i + 2] = s[0]; } else { d[4 * i] = s[0]; d[4 * i + 1] = s[1]; d[4 * i + 2] = s[2]; }
+    d[4 * i + 3] = 255;
+  }
+  return { data: d, width: png.w, height: png.h };
+}
+
+test('D12 symmetric touching pair (r = 18, centre distance 30) is split into near-equal halves (synthetic)', () => {
+  const W = 256, data = new Uint8ClampedArray(W * W * 4);
+  const inA = (x, y) => (x - 110) ** 2 + (y - 128) ** 2 <= 324, inB = (x, y) => (x - 140) ** 2 + (y - 128) ** 2 <= 324;
+  let union = 0;
+  for (let p = 0; p < W * W; p++) { const x = p % W, y = (p - x) / W, u = inA(x, y) || inB(x, y); union += u; const v = u ? 170 : 20; data[4 * p] = data[4 * p + 1] = data[4 * p + 2] = v; data[4 * p + 3] = 255; }
+  const truth = union / 2;   // by symmetry each nucleus owns half of the union
+  for (const cfg of [{}, plain]) {
+    const r = P.analyze(cv, { data, width: W, height: W }, { ...cfg, instance: { method: 'watershed', alpha: 0.4, smoothSigma: 1 } });
+    assert.equal(r.count, 2, JSON.stringify(cfg));
+    const [a, b] = r.objects.map(o => o.area);
+    assert.ok(Math.abs(a - b) / Math.max(a, b) < 0.03, `areas ${a} vs ${b}`);   // cv.watershed (1.0.0) gave 842 vs 446
+    for (const x of [a, b]) assert.ok(Math.abs(x - truth) / truth < 0.03, `area ${x} vs truth ${truth}`);
+  }
+});
+
+test('D11 mixed sizes: no small isolated nucleus is deleted, touching large pairs still split (synthetic)', () => {
+  // Layout from Lumen's p5_mixed probe: 6 isolated r4 + 6 isolated r18 + 4 touching r18 pairs (centre distance 30).
+  const W = 512, img = new Float64Array(W * W).fill(20), rnd = mulberry32(7), data = new Uint8ClampedArray(W * W * 4);
+  const disc = (cx, cy, r) => { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) img[y * W + x] = 170; };
+  const small = [];
+  for (let i = 0; i < 6; i++) { disc(40 + i * 80, 40, 4); small.push([40 + i * 80, 40]); disc(40 + i * 80, 110, 18); }
+  for (let i = 0; i < 4; i++) { disc(60 + i * 120, 330, 18); disc(90 + i * 120, 330, 18); }
+  for (let p = 0; p < W * W; p++) { const v = img[p] + 4 * (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3); data[4 * p] = data[4 * p + 1] = data[4 * p + 2] = v; data[4 * p + 3] = 255; }
+  const frozen = JSON.parse(readFileSync(ROOT + 'benchmarks/configs.json', 'utf8')).pipelines.find(p => p.id === 'otsu+dtws').config;
+  for (const alpha of [0.4, 0.7]) {
+    const r = P.analyze(cv, { data, width: W, height: W }, { ...frozen, instance: { ...frozen.instance, alpha } });
+    for (const [cx, cy] of small) assert.ok(r.objects.some(o => Math.hypot(o.cx - cx, o.cy - cy) < 2), `α ${alpha}: small nucleus at ${cx},${cy} kept`);
+    assert.equal(r.count, 6 + 6 + 8, 'α ' + alpha);
+  }
+});
+
+test('touching_s1 (samples/synthetic, SYNTHETIC) with frozen otsu+dtws: count ≥ 36 and objF1 ≥ 0.9 (Lumen D11/D12 numbers)', async () => {
+  const { evaluate } = await import('../js/validation.js');
+  const dir = ROOT + 'samples/synthetic/';
+  const img = pngToImageData(decodePng(readFileSync(dir + 'touching_s1.png')));
+  const lp = decodePng(readFileSync(dir + 'touching_s1_labels.png'));
+  const ref = new Int32Array(lp.w * lp.h);
+  for (let i = 0; i < ref.length; i++) { const d = lp.data; ref[i] = d[4 * i] | (d[4 * i + 1] << 8) | (d[4 * i + 2] << 16); }
+  const frozen = JSON.parse(readFileSync(ROOT + 'benchmarks/configs.json', 'utf8')).pipelines.find(p => p.id === 'otsu+dtws');
+  const r = P.analyze(cv, img, frozen.config);
+  const e = evaluate(r.labels, ref, { width: r.width, height: r.height });
+  console.log(`# touching_s1 otsu+dtws: count ${r.count} / ${new Set(ref).size - 1} reference, objF1 ${e.objF1.toFixed(3)}, DSB ${e.dsb.toFixed(3)}, merges ${e.merges}, splits ${e.splits}`);
+  assert.ok(r.count >= 36 && r.count <= 44, 'count ' + r.count);   // 1.0.0 per-component markers: 29
+  assert.ok(e.objF1 >= 0.9, 'objF1 ' + e.objF1);                     // 1.0.0: 0.725
+});
+
+test('D13 octagon top-hat agrees with the exact ellipse top-hat (synthetic, uneven background)', () => {
+  const W = 384, H = 320, discs = grid(6, 5, 64, 6, 32), rnd = mulberry32(17), data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let v = 20 + 60 * x / W + 30 * y / H;   // sloped illumination
+    for (const [cx, cy, r] of discs) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) { v += 120; break; }
+    v += 3 * (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3);
+    const j = (y * W + x) * 4; data[j] = data[j + 1] = data[j + 2] = v; data[j + 3] = 255;
+  }
+  const img = { data, width: W, height: H }, R = 20;
+  // exact reference: MORPH_TOPHAT with an ellipse of the same radius, then the same segmentation with background 'none'
+  const t = P.scope();
+  let exact;
+  try {
+    const rgba = t(cv.matFromImageData(img)), g = t(new cv.Mat()), th = t(new cv.Mat());
+    cv.cvtColor(rgba, g, cv.COLOR_RGBA2GRAY);
+    cv.morphologyEx(g, th, cv.MORPH_TOPHAT, t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(2 * R + 1, 2 * R + 1))));
+    exact = Uint8Array.from(th.data);
+  } finally { t.free(); }
+  const seg = { denoise: { method: 'none' }, threshold: { method: 'otsu' }, instance: { method: 'cc' } };
+  const oct = P.analyze(cv, img, { ...seg, background: { method: 'tophat', radius: R } });
+  let sad = 0, maxd = 0;
+  for (let p = 0; p < W * H; p++) { const dlt = Math.abs(oct.processed[4 * p] - exact[p]); sad += dlt; if (dlt > maxd) maxd = dlt; }
+  const mad = sad / (W * H);
+  const exData = new Uint8ClampedArray(W * H * 4);
+  for (let p = 0; p < W * H; p++) { exData[4 * p] = exData[4 * p + 1] = exData[4 * p + 2] = exact[p]; exData[4 * p + 3] = 255; }
+  const ex = P.analyze(cv, { data: exData, width: W, height: H }, { ...seg, background: { method: 'none' } });
+  console.log(`# octagon vs exact top-hat r=${R}: mean |Δ| ${mad.toFixed(3)} grey levels, max |Δ| ${maxd}, count ${oct.count} vs ${ex.count}`);
+  assert.ok(mad < 2, 'mean abs difference ' + mad);
+  assert.equal(oct.count, 30); assert.equal(ex.count, 30);
+  oct.objects.forEach((o, i) => assert.ok(Math.abs(o.area - ex.objects[i].area) / ex.objects[i].area < 0.03, `object ${i + 1}: ${o.area} vs ${ex.objects[i].area}`));
 });
