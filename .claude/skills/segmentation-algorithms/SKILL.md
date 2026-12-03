@@ -13,7 +13,7 @@ Turning an image into a foreground mask and labelled instances.
 ## Procedure
 1. Foreground: global | Otsu | Triangle | adaptive mean/Gaussian (block > object diameter, odd).
 2. Clean: opening (remove specks), hole fill (flood fill from border), min-area filter.
-3. Instances: connected components (8-conn) or DT-watershed (markers = D > α·max D).
+3. Instances: connected components (8-conn) or DT-watershed (pipeline 1.1.0: markers = D ≥ α·globalMax, components without a marker get D ≥ α·their own max (D11); in-mask hierarchical-queue flood, not `cv.watershed` (D12)).
 4. Remove/flag border-touching objects.
 5. Save config + threshold value used.
 

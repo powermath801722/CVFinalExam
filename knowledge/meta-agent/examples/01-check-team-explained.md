@@ -25,10 +25,10 @@ Run: `python3 tools/check_team.py` (exit 0 = PASS, 1 = FAIL). `tools/team_data.p
 ## Recorded runs (2026-12-03)
 **Run 1** — while the meta-agent and orchestrator folders had just been created (empty):
 ```
-empty /home/user/CVFinalExam/tools/../knowledge/orchestrator docs
-empty /home/user/CVFinalExam/tools/../knowledge/orchestrator examples
-empty /home/user/CVFinalExam/tools/../knowledge/meta-agent docs
-empty /home/user/CVFinalExam/tools/../knowledge/meta-agent examples
+empty <repo>/tools/../knowledge/orchestrator docs
+empty <repo>/tools/../knowledge/orchestrator examples
+empty <repo>/tools/../knowledge/meta-agent docs
+empty <repo>/tools/../knowledge/meta-agent examples
 TEAM CHECK FAIL
 ```
 exit=1 — expected: the folders were being built in this step.

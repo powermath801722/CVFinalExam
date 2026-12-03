@@ -7,7 +7,7 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 
 | URL | Used by |
 |---|---|
-| <https://doi.org/...`> | docs-writer, meta-agent |
+| <https://doi.org/...`> | docs-writer |
 | <https://doi.org/10.1007/978-3-030-00934-2_30> | ml-evaluation-expert |
 | <https://doi.org/10.1007/BF01025868> | frontend-engineer |
 | <https://doi.org/10.1016/j.cels.2020.04.003> | ml-evaluation-expert |

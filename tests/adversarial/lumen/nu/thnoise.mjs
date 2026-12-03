@@ -1,6 +1,6 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const fs=require('fs'); const P=require('/home/user/CVFinalExam/js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const fs=require('fs'); const P=require('../../../../js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
+const cv=await require('../../../../knowledge/_shared/load-opencv.cjs')();
 const meta=JSON.parse(fs.readFileSync('raw/meta.json'));
 function smoothTophat(data,sig){ // I - open_oct(G_sig(I)), clamped; returns RGBA
  const T=[];const t=m=>(T.push(m),m); try{ const rgba=t(cv.matFromImageData({data,width:512,height:512})),g=t(new cv.Mat());cv.cvtColor(rgba,g,cv.COLOR_RGBA2GRAY);

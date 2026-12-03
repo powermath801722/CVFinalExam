@@ -6,7 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const ROOT = '/home/user/CVFinalExam';
+import { fileURLToPath } from 'node:url';
+const ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');

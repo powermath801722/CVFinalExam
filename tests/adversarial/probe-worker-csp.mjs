@@ -1,6 +1,7 @@
 // Probe: which CSP does the worker layer actually need? Runs init + analyze + qc + Blob input + cancel/restart under CSP variants
 // and also against tools/serve.mjs (netlify.toml headers). Run: node tests/adversarial/probe-worker-csp.mjs
-import { start, newPage, reporter, PAGE_CSP, WORKER_CSP } from './probe-worker-lib.mjs';
+import path from 'node:path';
+import { ROOT, start, newPage, reporter, PAGE_CSP, WORKER_CSP } from './probe-worker-lib.mjs';
 import { spawn } from 'node:child_process';
 const { log, done } = reporter();
 const variants = {
@@ -31,7 +32,7 @@ async function exercise(base, label, env) {
 }
 for (const [label, opts] of Object.entries(variants)) { const env = await start(opts); try { await exercise(env.base, label, env); } catch (e) { log(label, false, String(e).slice(0, 200)); } await env.close(); }
 // real netlify.toml headers via tools/serve.mjs
-const srv = spawn('node', ['/home/user/CVFinalExam/tools/serve.mjs', '--port', '0', '--quiet'], { cwd: '/home/user/CVFinalExam' });
+const srv = spawn('node', [path.join(ROOT, 'tools', 'serve.mjs'), '--port', '0', '--quiet'], { cwd: ROOT });
 let buf = ''; const base = await new Promise((res, rej) => { srv.stdout.on('data', (d) => { buf += d; const m = /http:\/\/[\d.]+:\d+/.exec(buf); if (m) res(m[0]); }); srv.stderr.on('data', (d) => buf += d); setTimeout(() => rej(new Error('serve.mjs did not report URL: ' + buf)), 8000); }).catch((e) => { console.log(String(e)); return null; });
 if (base) {
   const { chromium } = (await import('node:module')).createRequire(import.meta.url)('playwright'); const browser = await chromium.launch(); const page = await browser.newPage(); const lines = []; page.on('console', (m) => lines.push(m.text()));

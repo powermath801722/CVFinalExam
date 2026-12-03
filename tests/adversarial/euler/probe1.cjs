@@ -1,5 +1,5 @@
 // Euler probe 1: shape descriptors on synthetic rendered shapes vs analytic values. SYNTHETIC data.
-const ROOT='/home/user/CVFinalExam';
+const ROOT=require('path').resolve(__dirname,'..','..','..');
 const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');
 const P=require(ROOT+'/js/vision/pipeline.js');
 const plain={background:{method:'none'},denoise:{method:'none'},threshold:{method:'global',value:127},

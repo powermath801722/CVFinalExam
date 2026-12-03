@@ -1,8 +1,8 @@
 # Usage (cwd = a scratch dir, NOT the repo): python3 <repo>/tests/adversarial/lumen/nu/gen_nu.py img && python3 <repo>/tests/adversarial/lumen/nu/decode_nu.py
 #   then: node <repo>/tests/adversarial/lumen/nu/{nu2,sparse,sparse2,thnoise}.mjs   (Lumen, review follow-up N1/N2)
 # SYNTHETIC tuning-seed images (seeds 21-23 only) for illumination-metric design. Uses the repo generator unmodified.
-import sys, json, itertools
-sys.path.insert(0, '/home/user/CVFinalExam/tests/fixtures'); import generate as G
+import sys, json, itertools, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'fixtures')); import generate as G
 import os
 out = sys.argv[1]; os.makedirs(out, exist_ok=True); conds = {}
 for f in [0.0, 0.15, 0.3, 0.45, 0.6]:

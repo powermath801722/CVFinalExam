@@ -11,11 +11,11 @@ description: Area, perimeter, circularity, moments, solidity, units and grid bia
 Computing per-object measurements.
 
 ## Procedure
-Per label: area (pixel count), contour (RETR_EXTERNAL, CHAIN_APPROX_NONE), perimeter (arcLength closed), hull area, moments ellipse, bbox, centroid, border flag, mean intensity on original channel.
+Per label: area (pixel count), contour (RETR_EXTERNAL, CHAIN_APPROX_NONE), perimeter (arcLength closed), hull area (pixel count of the rasterised convex hull, D10), moments ellipse, bbox, centroid, border flag, mean intensity on original channel.
 Scale: area × s², lengths × s, and × downsample factor.
 
 ## Mathematical definitions
-Eq. diameter √(4A/π); circularity 4πA/P²; solidity A/A_hull; eccentricity √(1−λ2/λ1).
+Eq. diameter √(4A/π); circularity 4πA/P²; solidity A/A_hull (pixel/pixel, clamped ≤ 1, D10); eccentricity √(1−λ2/λ1).
 
 ## Scientific considerations
 Shape ≠ biological state.

@@ -11,7 +11,7 @@ description: Erosion, dilation, opening, closing, top-hat, hole filling, distanc
 Cleaning masks, background estimation, distance transforms, separation.
 
 ## Procedure
-Use elliptical structuring elements for isotropy; opening to remove noise, closing to bridge gaps; top-hat for background; distance transform for markers.
+Use elliptical structuring elements for isotropy (the app's large-radius top-hat uses an octagon decomposition for speed, D13: area error mean 0.11 %, p95 0.45 % [measured, synthetic]); opening to remove noise, closing to bridge gaps; top-hat for background; distance transform for markers.
 
 ## Mathematical definitions
 A⊖B, A⊕B, opening, closing, top-hat (docs/22).

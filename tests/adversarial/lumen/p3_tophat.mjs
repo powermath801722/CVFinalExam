@@ -1,9 +1,9 @@
 // Top-hat approximations vs exact. node p3_tophat.mjs <mode: acc|time>
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const P=require('/home/user/CVFinalExam/js/vision/pipeline.js');
+const P=require('../../../js/vision/pipeline.js');
 const {evaluate}=await import('./validation.mjs'); const {meta,load}=require('./common.cjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
-const C=JSON.parse(require('fs').readFileSync('/home/user/CVFinalExam/benchmarks/configs.json'));
+const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
+const C=JSON.parse(require('fs').readFileSync(new URL('../../../benchmarks/configs.json',import.meta.url)));
 const origFn=cv.morphologyEx; const orig=(...a)=>origFn.apply(cv,a);
 let MODE='exact';
 function approxTophat(src,dst,kernel){

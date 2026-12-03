@@ -1,5 +1,5 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
 const W=512; const m=new cv.Mat(W,W,cv.CV_8UC1,new cv.Scalar(0));
 const disc=(cx,cy,r)=>{for(let y=cy-r;y<=cy+r;y++)for(let x=cx-r;x<=cx+r;x++) if((x-cx)**2+(y-cy)**2<=r*r) m.data[y*W+x]=255;};
 disc(60,330,18); disc(90,330,18);

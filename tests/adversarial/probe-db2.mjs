@@ -2,7 +2,9 @@ import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const ROOT='/home/user/CVFinalExam';
+import { fileURLToPath } from 'node:url';
+import nodePath from 'node:path';
+const ROOT = nodePath.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const server = http.createServer(async (req,res)=>{const u=new URL(req.url,'http://l');
  if(u.pathname==='/p.html'){res.setHeader('content-type','text/html');res.end('<!doctype html><title>p</title>');return;}
  try{const b=await fs.readFile(ROOT+u.pathname);res.setHeader('content-type','text/javascript');res.end(b);}catch{res.statusCode=404;res.end();}});

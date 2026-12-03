@@ -1,6 +1,6 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const fs=require('fs'); const P=require('/home/user/CVFinalExam/js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const fs=require('fs'); const P=require('../../../../js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
+const cv=await require('../../../../knowledge/_shared/load-opencv.cjs')();
 const meta=JSON.parse(fs.readFileSync('raw/meta.json'));
 console.log('SYNTHETIC tuning seeds 21-23; mean over 3 seeds: true FG% | bg | Otsu objF1/DSB/dice (T) | Triangle objF1/DSB/dice (T)');
 for(const n of [1,2,3,5,8,15]) for(const bg of ['none','tophat']){ const acc={otsu:[0,0,0,0],triangle:[0,0,0,0]}; let fg=0;

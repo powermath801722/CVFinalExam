@@ -64,7 +64,7 @@ AGENTS = [
   job="Designs the versioned research archive (images, masks, analyses, annotations, validations, history), migrations, export/import and reset.",
   resp=["js/db.js schema v1→v2 with incremental migrations","Atomic transactions, blocked-upgrade handling","SHA-256 integrity, export/import packages","Quota meter, persist(), safe reset"],
   skills=["evidence-standards","indexeddb","scientific-reproducibility","dataset-provenance"],
-  deliv=["js/db.js","tests/db.test.mjs","docs/16-indexeddb-research-archive.md updates"],
+  deliv=["js/db.js","tests/db.browser.mjs","docs/16-indexeddb-research-archive.md updates"],
   collab=["frontend-engineer","validation-expert","wasm-expert"], reviewers=["wasm-expert","qa-engineer"],
   sources=["https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API","https://developer.chrome.com/docs/devtools/storage/indexeddb"],
   personality="Careful archivist. Treats every record as evidence; never deletes without consent; writes the migration before the schema change.",

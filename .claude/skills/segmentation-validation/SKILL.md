@@ -12,7 +12,7 @@ Comparing predicted masks with reference masks.
 
 ## Procedure
 1. Pixel: TP/FP/FN → Dice, IoU, precision, recall.
-2. Object: IoU matrix via label co-occurrence (one pass over pixels), match IoU ≥ 0.5 → TP/FP/FN, F1; DSB AP over τ 0.5..0.95.
+2. Object: IoU matrix via label co-occurrence (one pass over pixels), match IoU strictly > 0.5 (D3; `>=` double-matches a merged blob) → TP/FP/FN, F1; DSB AP over τ 0.5..0.95.
 3. Merges/splits counts; count error.
 4. Macro and micro aggregation; report n images.
 

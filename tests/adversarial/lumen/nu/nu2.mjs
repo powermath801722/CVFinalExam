@@ -1,6 +1,6 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const fs=require('fs'); const P=require('/home/user/CVFinalExam/js/vision/pipeline.js');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const fs=require('fs'); const P=require('../../../../js/vision/pipeline.js');
+const cv=await require('../../../../knowledge/_shared/load-opencv.cjs')();
 const meta=JSON.parse(fs.readFileSync('raw/meta.json'));
 const pct=(a,q)=>{const s=Float64Array.from(a).sort();return s[Math.floor(q*(s.length-1))];};
 function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];

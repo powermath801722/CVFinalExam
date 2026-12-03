@@ -26,7 +26,7 @@ Markdown in docs/; in-app pages from js/ui/pages.js.
 Marketing language; claims without evidence.
 
 ## Verification
-Link check (tools/check_links.py).
+Link check: `python3 knowledge/docs-writer/examples/02_check_links.py` (relative links and anchors; external links are not checked, K5).
 
 ## Sources
 docs/

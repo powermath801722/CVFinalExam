@@ -11,7 +11,7 @@ description: Node unit tests, Playwright in Chromium, fixtures, leak and respons
 Writing or running tests.
 
 ## Procedure
-Node: `node tests/run.mjs` (vision, morphometry, validation, stats). Browser: `node tests/e2e/e2e.mjs` (Playwright Chromium, local server with Netlify headers). Record output in docs/test-results.md.
+Everything: `node tests/run.mjs` (unit `tests/*.test.mjs`, IndexedDB and worker in Chromium); add `--e2e` for `tests/e2e/e2e.mjs` (Playwright Chromium, local server with Netlify headers). Record the command and output in the hand-off or report (docs/test-results.md does not exist).
 
 ## Mathematical definitions
 —

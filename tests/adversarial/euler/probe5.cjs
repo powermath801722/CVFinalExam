@@ -1,5 +1,5 @@
 // Euler probe 5: watershed + minArea on touching discs; does a dropped instance leave mask pixels unlabelled? SYNTHETIC.
-const ROOT='/home/user/CVFinalExam';
+const ROOT=require('path').resolve(__dirname,'..','..','..');
 const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');const P=require(ROOT+'/js/vision/pipeline.js');
 const mk=(W,H,fn)=>{const d=new Uint8ClampedArray(W*H*4);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const v=fn(x,y);const i=4*(y*W+x);d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}return{data:d,width:W,height:H};};
 (async()=>{const cv=await load();

@@ -1,5 +1,5 @@
 // Euler probe 6: D9/D10 values from the current pipeline. SYNTHETIC.
-const ROOT='/home/user/CVFinalExam';const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');const P=require(ROOT+'/js/vision/pipeline.js');
+const ROOT=require('path').resolve(__dirname,'..','..','..');const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');const P=require(ROOT+'/js/vision/pipeline.js');
 const plain={background:{method:'none'},denoise:{method:'none'},threshold:{method:'global',value:127},morphology:{openRadius:0,closeRadius:0,fillHoles:false,minArea:0,removeBorder:false},instance:{method:'cc'}};
 const img=(cv,W,H,draw)=>{const m=new cv.Mat(H,W,cv.CV_8UC1,new cv.Scalar(0));draw(m);const d=new Uint8ClampedArray(W*H*4);for(let i=0;i<W*H;i++){d[4*i]=d[4*i+1]=d[4*i+2]=m.data[i];d[4*i+3]=255;}m.delete();return{data:d,width:W,height:H};};
 (async()=>{const cv=await load();const o=im=>P.analyze(cv,im,plain).objects[0];const S=()=>new cv.Scalar(255);

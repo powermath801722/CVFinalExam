@@ -1,5 +1,5 @@
 // Euler probe 4: downsampling scale, calibration, intensity, border, morphology ops, minArea/removeBorder. SYNTHETIC.
-const ROOT='/home/user/CVFinalExam';
+const ROOT=require('path').resolve(__dirname,'..','..','..');
 const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');const P=require(ROOT+'/js/vision/pipeline.js');
 const plain={background:{method:'none'},denoise:{method:'none'},threshold:{method:'global',value:127},morphology:{openRadius:0,closeRadius:0,fillHoles:false,minArea:0,removeBorder:false},instance:{method:'cc'}};
 const M=(a,b)=>({...plain,...b,morphology:{...plain.morphology,...(b&&b.morphology)},...a});

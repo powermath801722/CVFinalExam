@@ -15,8 +15,8 @@ Any code that calls `cv.*`.
 2. Never use `cv.imread/imshow` in workers (DOM). Use `cv.matFromImageData(imageData)` and return typed arrays.
 3. Wrap each function body in a scope: `const t = scope(); try { const a = t(new cv.Mat()); ... } finally { t.free(); }`.
 4. Check availability against `docs/13-opencvjs-reference.md` (e.g. `new cv.CLAHE(clip, size)`; no `createCLAHE`, no NL-means).
-5. `cv.watershed` needs 8UC3 + 32SC1 markers; `distanceTransform` returns 32F.
-6. Exceptions may be numbers (Emscripten pointers): `catch (e) { msg = typeof e === 'number' ? cv.exceptionFromPtr?.(e)?.msg ?? 'OpenCV error '+e : e.message }`.
+5. `distanceTransform` returns 32F. `cv.watershed` needs 8UC3 + 32SC1 markers, but the app does not call it: instance separation is the in-mask priority flood in `watershedStage` (D12).
+6. Exceptions may be numbers (Emscripten pointers). **Never call `cv.exceptionFromPtr`**: on a garbage pointer it crashes the whole renderer (D15a, docs/performance-report.md §5.4). Use the bounds-checked `decodeCvException` / `cvErrorMessage` from `js/vision/pipeline.js`; an undecodable number is fatal and the worker is restarted.
 
 ## Mathematical definitions
 See docs/22.
@@ -31,7 +31,7 @@ Pure functions in `js/vision/pipeline.js`, shared by worker and Node tests.
 Forgetting `contours.get(i).delete()`; deleting a Mat twice; using `cv.CV_8UC1` Mat where 32S is required; leaking on early return.
 
 ## Verification
-Run `node tests/run.mjs vision` — includes heap-growth leak test (0 MB growth after warm-up over 20 runs).
+Run `node --test tests/vision.test.mjs` (unit) and `node benchmarks/bench.mjs` (leak check by Mat accounting: every tracked cv object deleted, 0 live; heap length is too coarse to prove no leak, decision N7).
 
 ## Sources
 https://docs.opencv.org/4.13.0/d5/d10/tutorial_js_root.html ; docs/13-opencvjs-reference.md

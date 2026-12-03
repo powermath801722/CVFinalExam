@@ -33,7 +33,7 @@ Designs the versioned research archive (images, masks, analyses, annotations, va
 
 ## Deliverables
 - js/db.js
-- tests/db.test.mjs
+- tests/db.browser.mjs
 - docs/16-indexeddb-research-archive.md updates
 
 ## Collaboration

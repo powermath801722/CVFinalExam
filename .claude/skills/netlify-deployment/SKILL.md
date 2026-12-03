@@ -11,7 +11,7 @@ description: Static publish, netlify.toml headers, caching, CSP for Wasm, previe
 Deploy config and verification.
 
 ## Procedure
-netlify.toml: publish='.', no command; headers for vendor caching, CSP with 'wasm-unsafe-eval', nosniff, application/wasm for *.wasm. Verify with curl -I and Console.
+netlify.toml: publish='.', no command; headers for vendor caching, strict page CSP (script-src 'self', no unsafe-eval), a worker-scoped CSP with 'wasm-unsafe-eval' 'unsafe-eval' on /workers/* only (D2: the Embind glue calls new Function), nosniff. The SINGLE_FILE build has no separate .wasm. Verify with `node tools/check-headers.mjs`, `node tools/check-assets.mjs`, curl -I and Console.
 
 ## Mathematical definitions
 —
@@ -23,7 +23,7 @@ netlify.toml: publish='.', no command; headers for vendor caching, CSP with 'was
 Same headers emulated by tools/serve.mjs locally.
 
 ## Common mistakes
-Missing wasm-unsafe-eval → Wasm compile blocked; absolute paths.
+Worker CSP without 'unsafe-eval' → EvalError in the OpenCV.js glue (measured, D2); putting 'unsafe-eval' on the page policy; absolute paths.
 
 ## Verification
 docs/17 checklist.

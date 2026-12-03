@@ -1,10 +1,10 @@
 // usage: node p2_eval.mjs [variant: spec|global|nobfs|global_nobfs] [onlyDtws]
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
 const v=process.argv[2]||'spec'; globalThis.WS_GLOBAL=v.includes('global'); globalThis.WS_NOBFS=v.includes('nobfs'); globalThis.WS_RESCUE=v.includes('rescue'); globalThis.WS_MEYER=v.includes('meyer');
-const P=require(v==='spec'?'/home/user/CVFinalExam/js/vision/pipeline.js':'./pipeline_v2.cjs');
+const P=require(v==='spec'?'../../../js/vision/pipeline.js':'./pipeline_v2.cjs');
 const {evaluate}=await import('./validation.mjs'); const {meta,load}=require('./common.cjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
-const C=JSON.parse(require('fs').readFileSync('/home/user/CVFinalExam/benchmarks/configs.json'));
+const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
+const C=JSON.parse(require('fs').readFileSync(new URL('../../../benchmarks/configs.json',import.meta.url)));
 const only=process.argv[3]; const pipes=C.pipelines.filter(p=>!only||p.id.includes(only));
 const rows=[]; const agg={};
 for(const name of Object.keys(meta)){const s=load(name);

@@ -1,6 +1,6 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const fs=require('fs'); const P=require('/home/user/CVFinalExam/js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const fs=require('fs'); const P=require('../../../../js/vision/pipeline.js'); const {evaluate}=await import('../validation.mjs');
+const cv=await require('../../../../knowledge/_shared/load-opencv.cjs')();
 const meta=JSON.parse(fs.readFileSync('raw/meta.json'));
 for(const c of ['sparse_n2_ph50','sparse_n2_ph15','sparse_n5_ph15']) for(const bg of ['none','tophat']) for(const th of ['otsu','triangle']){ let f1=0,dsb=0,cnt=0,T=0,q;
  for(const s of [21,22,23]){const name=`${c}_s${s}`;const data=new Uint8ClampedArray(fs.readFileSync(`raw/${name}.rgba`));const lb=fs.readFileSync(`raw/${name}.lab`);const lab=new Int32Array(lb.buffer,lb.byteOffset,lb.length/4);

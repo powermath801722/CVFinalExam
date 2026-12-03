@@ -1,5 +1,5 @@
 // Euler probe 2: candidate fix for solidity (pixel/pixel) and circularity alternatives. SYNTHETIC.
-const ROOT='/home/user/CVFinalExam';
+const ROOT=require('path').resolve(__dirname,'..','..','..');
 const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');
 const f=(x,n=3)=>(+x).toFixed(n);
 (async()=>{const cv=await load();

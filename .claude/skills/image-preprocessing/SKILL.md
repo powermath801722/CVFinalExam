@@ -13,6 +13,7 @@ Before segmentation, to correct background, noise and contrast.
 ## Procedure
 Order: channel → invert? → background (top-hat radius > object, or Gaussian division) → denoise (Gaussian σ 1–2 / median 3–5) → CLAHE (clip 2, tiles 8) → segment.
 Apply the *same* config to every image compared; store parameters.
+App specifics (pipeline 1.1.0): the top-hat uses an octagon decomposition (D13) and its opening is estimated on a Gaussian σ2 copy (D18); a fixed (global) threshold after the top-hat is a manual choice only (K14).
 
 ## Mathematical definitions
 Top-hat I − open(I,B); Gaussian kernel; CLAHE clip β = clip·N/L.

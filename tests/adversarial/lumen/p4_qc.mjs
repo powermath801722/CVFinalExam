@@ -1,6 +1,6 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const P=require('/home/user/CVFinalExam/js/vision/pipeline.js'); const {meta,load}=require('./common.cjs');
-const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const P=require('../../../js/vision/pipeline.js'); const {meta,load}=require('./common.cjs');
+const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
 const xf=(img,a,b)=>{const d=new Uint8ClampedArray(img.data.length);for(let i=0;i<d.length;i++)d[i]=(i&3)===3?255:img.data[i]*a+b;return {data:d,width:img.width,height:img.height};};
 console.log('image | transform | bgCV | noiseσ | lapVar | warnings');
 for(const name of ['baseline_s1','uneven-illumination_s1','very-noisy_s1','brightfield-like_s1']){const s=load(name);const inv=name.startsWith('bright');

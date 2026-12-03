@@ -26,7 +26,7 @@ Selection of images is part of the method.
 Bundling data with unknown licence; losing the generator seed.
 
 ## Verification
-`python3 tools/check_samples.py` hashes match manifest.
+`python3 tests/fixtures/generate.py --check samples/MANIFEST.json` → 0 problems (hashes match manifest).
 
 ## Sources
 docs/20; BBBC pages

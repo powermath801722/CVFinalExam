@@ -1,5 +1,5 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const {meta,load}=require('./common.cjs'); const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const {meta,load}=require('./common.cjs'); const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
 const xf=(img,a,b)=>{const d=new Uint8ClampedArray(img.data.length);for(let i=0;i<d.length;i++)d[i]=(i&3)===3?255:img.data[i]*a+b;return {data:d,width:img.width,height:img.height};};
 const pct=(arr,q)=>{const s=Float32Array.from(arr).sort();return s[Math.floor(q*(s.length-1))];};
 function metrics(im,inv){ const T=[];const t=m=>(T.push(m),m);

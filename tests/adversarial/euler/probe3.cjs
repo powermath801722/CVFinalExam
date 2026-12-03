@@ -1,5 +1,5 @@
 // Euler probe 3: Gauss-digitised discs (x²+y²<=r², centre at pixel centre and at half-pixel) through the pipeline. SYNTHETIC.
-const ROOT='/home/user/CVFinalExam';
+const ROOT=require('path').resolve(__dirname,'..','..','..');
 const load=require(ROOT+'/knowledge/_shared/load-opencv.cjs');const P=require(ROOT+'/js/vision/pipeline.js');
 const plain={background:{method:'none'},denoise:{method:'none'},threshold:{method:'global',value:127},morphology:{openRadius:0,closeRadius:0,fillHoles:false,minArea:0,removeBorder:false},instance:{method:'cc'}};
 const f=(x,n=3)=>(+x).toFixed(n);

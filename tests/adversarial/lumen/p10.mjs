@@ -1,5 +1,5 @@
 import {createRequire} from 'module'; const require=createRequire(import.meta.url);
-const P=require('/home/user/CVFinalExam/js/vision/pipeline.js'); const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const P=require('../../../js/vision/pipeline.js'); const cv=await require('../../../knowledge/_shared/load-opencv.cjs')();
 // C rounding: uniform 100 field, centre pixel 106, block 51
 const m=new cv.Mat(101,101,cv.CV_8UC1,new cv.Scalar(100)); m.data[50*101+50]=106; const b=new cv.Mat();
 for(const C of [-5,-5.5,-6,-6.5]){cv.adaptiveThreshold(m,b,255,cv.ADAPTIVE_THRESH_MEAN_C,cv.THRESH_BINARY,51,C); console.log('C',C,'pixel 106 vs local mean≈100.0 → fg',b.data[50*101+50]===255);}
