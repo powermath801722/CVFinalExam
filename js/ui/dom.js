@@ -8,7 +8,7 @@ function applyAttrs(el, attrs) {
   if (!attrs) return el;
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on')) throw new Error('attach listeners with addEventListener / attrs.on, not "' + k + '"');
+    if (k !== 'on' && k.startsWith('on')) throw new Error('attach listeners with addEventListener / attrs.on, not "' + k + '"');
     if (k === 'style') throw new Error('inline style is blocked by CSP: use classes or el.style.setProperty');
     if (k === 'class') el.className = v;
     else if (k === 'text') el.textContent = String(v);

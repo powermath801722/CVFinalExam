@@ -19,3 +19,21 @@
 ## D10 — Solidity is pixel-based
 - Context: Euler B1 — polygon/polygon solidity gives 0.98 for a ring and 0.0016 for a 1-px L.
 - Decision: `solidity = pixelArea / rasterisedHullPixels`, clamped ≤ 1 (docs/07 definition).
+
+## D11 — Watershed markers: global-α with per-component rescue
+- Context: Lumen review B1. Per-component max (Iris) under-splits touching nuclei (touching_s1 otsu+dtws 29/objF1 0.725 vs 36/0.921 global); plain global max silently deletes small isolated nuclei (mixed-size synthetic).
+- Decision: markers = D ≥ α·globalMax; components with no marker get D ≥ α·compMax. Preserves frozen α semantics (algorithm-decisions §4.3) without deleting small objects.
+- Evidence [E, synthetic demo seed 1, n=1 per condition]: 50-run mean objF1 0.9136 → 0.9312 (with D12). To be confirmed by Verity on tuning seeds 21–23 before the frozen test run.
+
+## D12 — Watershed flood: in-mask hierarchical-queue (Meyer) flood replaces cv.watershed
+- Context: Lumen B2. cv.watershed on −D relief gives asymmetric partitions (symmetric pair 842 vs 446 px; background marker captures ~22% of mask pixels).
+- Decision: implement a hierarchical-queue flood on the quantised relief restricted to the mask (FIFO within level, label at push; Vincent & Soille 1991; Meyer 1994). No background marker, no BFS redistribution.
+- Evidence [E, synthetic]: symmetric pair 979/958; touching_s1 adaptive-gaussian+dtws DSB 0.740 → 0.914.
+
+## D13 — Top-hat via octagon decomposition
+- Context: exact ellipse r25 top-hat ≈ 90% of runtime (5.5 s at 2048²).
+- Decision: replace with alternating 3×3 cross/rect erosions/dilations r times (octagonal SE). Rejected: downsampled background (Σ|Δcount| 471 over 90 runs, area p95 17%); radius cap (breaks r > object-radius rule).
+- Evidence [E, synthetic, 90 runs]: background stage 5518 → 396 ms; Σ|Δcount| 1; area error mean 0.11%, p95 0.45%.
+
+## D14 — pipelineVersion 1.1.0
+- D11–D13 change outputs; pipelineVersion bumps to 1.1.0. Frozen configs keep their configSha256 (parameters unchanged); results are keyed by (configSha256, pipelineVersion).

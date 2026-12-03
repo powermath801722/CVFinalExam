@@ -1,0 +1,279 @@
+// node tests/e2e/e2e.mjs — end-to-end scenarios in real Chromium (Playwright) against tools/serve.mjs (Netlify headers emulated).
+// Playwright is resolved from the environment (never installed here). Images used are the bundled SYNTHETIC samples (512 x 512).
+// Exit code 0 only when every scenario passes. Output is the evidence: nothing is reported as passed without a PASS line.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'msrl-e2e-'));
+
+// ----------------------------------------------------------------------------------------------- server
+const server = spawn(process.execPath, [path.join(ROOT, 'tools', 'serve.mjs'), '--port', '0', '--quiet'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+const BASE = await new Promise((resolve, reject) => {
+  let buf = '';
+  const t = setTimeout(() => reject(new Error('serve.mjs did not report a URL in 10 s:\n' + buf)), 10000);
+  const on = d => { buf += d; const m = /Serving .* at (http:\/\/[^\s]+)/.exec(buf); if (m) { clearTimeout(t); resolve(m[1].replace(/\/$/, '')); } };
+  server.stdout.on('data', on); server.stderr.on('data', on);
+  server.on('exit', c => reject(new Error('serve.mjs exited with code ' + c + '\n' + buf)));
+});
+console.log(`server: ${BASE}`);
+
+// ----------------------------------------------------------------------------------------------- harness
+const browser = await chromium.launch();
+const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+await context.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`)); });
+const page = await context.newPage();
+const problems = [];
+page.on('console', m => { if (m.type() === 'error') problems.push(`console.error: ${m.text()}`); });
+page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
+page.on('requestfailed', r => problems.push(`requestfailed: ${r.url()}`));
+page.on('request', r => { const u = new URL(r.url()); if (u.protocol.startsWith('http') && u.origin !== BASE) problems.push(`third-party request: ${r.url()}`); });
+
+const results = [];
+async function scenario(name, fn) {
+  const t0 = Date.now();
+  const before = problems.length;
+  try {
+    await fn();
+    if (problems.length > before) throw new Error('console/CSP/network problems during scenario: ' + problems.slice(before).join(' | '));
+    results.push({ name, ok: true }); console.log(`PASS  ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    results.push({ name, ok: false, err: e }); console.log(`FAIL  ${name}\n      ${String(e && e.stack || e).split('\n').slice(0, 6).join('\n      ')}`);
+    try { await page.screenshot({ path: path.join(TMP, `fail-${results.length}.png`) }); console.log(`      screenshot: ${path.join(TMP, `fail-${results.length}.png`)}`); } catch { /* ignore */ }
+  }
+}
+const assert = (c, m) => { if (!c) throw new Error('assert: ' + m); };
+const goto = async hash => { await page.goto(`${BASE}/${hash}`); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 15000 }); };
+const route = async hash => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForFunction(() => document.querySelector('#view:not([aria-busy="true"])') && document.querySelector('#view h1'), null, { timeout: 15000 }); };
+const waitReady = () => page.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'ready' || document.getElementById('status-pill').dataset.state === 'storage', null, { timeout: 90000 });
+// Test setup/inspection helper. The page CSP forbids eval, so each function imports the app's own db module itself.
+const dbCall = (fn, arg) => page.evaluate(fn, arg);
+const h1Text = () => page.locator('#view h1').first().innerText();
+const imageByName = async name => (await dbCall(async () => { const db = await import('/js/db.js'); const out = []; for (const p of await db.listProjects()) for (const i of await db.listImages(p.id)) out.push({ id: i.id, name: i.name, projectId: i.projectId }); return out; })).find(i => i.name === name);
+async function analyzeAndSave(name) {
+  const img = await imageByName(name); assert(img, `image ${name} present`);
+  await route(`#/analyze/${img.id}`); await waitReady();
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 90000 });
+  const count = Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, ''));
+  assert(count > 0, `${name}: object count > 0 (got ${count})`);
+  await page.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click();
+  await page.getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 });
+  return { img, count };
+}
+
+// ----------------------------------------------------------------------------------------------- scenarios
+await scenario('app loads: shell, landmarks, single h1, limitations notice, no console errors or CSP violations', async () => {
+  await goto('#/');
+  assert((await page.locator('h1').count()) === 1, 'exactly one h1');
+  assert((await h1Text()) === 'Projects', 'Projects h1');
+  for (const sel of ['header', 'nav[aria-label="Main"]', 'main#main', 'footer', '#app-status[role="status"]', '#app-alert[role="alert"]', 'nav[aria-label="Breadcrumb"]']) assert((await page.locator(sel).count()) === 1, `landmark ${sel}`);
+  const notice = await page.locator('#limitations-notice').innerText();
+  for (const k of ['8-bit', 'synthetic', 'pixels', 'Morphology is not biology', 'segmentation uncertainty', 'cleared by the browser']) assert(notice.includes(k), `limitations notice mentions "${k}"`);
+  assert((await page.locator('#footer').innerText()).includes('not a diagnostic tool'), 'footer says not diagnostic');
+  assert(!(await page.title()).includes('undefined'), 'document title set');
+  assert((await page.evaluate(() => window.__csp)).length === 0, 'no CSP violations');
+  assert(await page.evaluate(() => !document.querySelector('[onclick],[onload],[onerror]')), 'no inline event handler attributes');
+});
+
+await scenario('worker becomes ready (status pill: Ready, engine info shown)', async () => {
+  await waitReady();
+  const label = await page.locator('#status-pill').innerText();
+  assert(/Ready|Storage/.test(label), `pill label "${label}"`);
+  await page.locator('#status-pill').click();
+  const txt = await page.locator('#status-details').innerText();
+  assert(/OpenCV 4\./.test(txt), `popover shows OpenCV version: ${txt.slice(0, 120)}`);
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#status-details').isHidden(), 'Escape closes the status popover');
+  assert(await page.evaluate(() => document.activeElement.id) === 'status-pill', 'focus returns to the pill');
+});
+
+await scenario('keyboard navigation of the main nav; focus lands on the h1 after navigation', async () => {
+  await goto('#/');
+  await page.locator('#skip-link').focus();
+  await page.keyboard.press('Enter');
+  assert((await page.evaluate(() => document.activeElement.tagName)) === 'H1', 'skip link moves focus to the h1');
+  await page.locator('[data-nav="projects"]').focus();
+  const order = [];
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); order.push(await page.evaluate(() => document.activeElement.dataset.nav || '')); }
+  assert(order.join(',') === 'analyze,compare,morphometry,qc', `Tab order through nav: ${order.join(',')}`);
+  await page.locator('[data-nav="archive"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#view h1') && document.querySelector('#view h1').textContent === 'Archive');
+  assert((await page.evaluate(() => document.activeElement.tagName)) === 'H1', 'focus on h1 after nav');
+  assert((await page.locator('[data-nav="archive"]').getAttribute('aria-current')) === 'page', 'aria-current on active nav item');
+  assert((await page.title()).startsWith('Archive'), 'title updated');
+});
+
+let projectId;
+await scenario('create a project (dialog: focus, validation, Create) and import a synthetic image file', async () => {
+  await goto('#/');
+  await page.getByRole('button', { name: 'New project' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New project' });
+  await dlg.waitFor();
+  assert(await page.evaluate(() => document.activeElement.tagName) === 'INPUT', 'dialog focuses the name field');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  assert(await dlg.getByText('Enter a project name.').isVisible(), 'empty name is refused with a message');
+  await dlg.getByLabel(/^Name/).fill('E2E demo');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await page.waitForURL(/#\/project\//);
+  await page.waitForFunction(() => document.querySelector('#view h1') && /E2E demo/.test(document.querySelector('#view h1').textContent));
+  projectId = decodeURIComponent(page.url().split('#/project/')[1]);
+  await page.locator('input[type=file]').first().setInputFiles(path.join(ROOT, 'samples', 'synthetic', 'touching_s1.png'));
+  await page.getByRole('link', { name: 'touching_s1.png' }).first().waitFor({ timeout: 20000 });
+  const imgs = await dbCall(async id => { const db = await import('/js/db.js'); return (await db.listImages(id)).map(i => ({ n: i.name, sha: i.sha256, w: i.width })); }, projectId);
+  assert(imgs.length === 1 && /^[0-9a-f]{64}$/.test(imgs[0].sha) && imgs[0].w === 512, `image stored with SHA-256: ${JSON.stringify(imgs)}`);
+});
+
+await scenario('add bundled synthetic samples (labelled SYNTHETIC, ground-truth masks attached)', async () => {
+  await route(`#/project/${projectId}`);
+  await page.getByRole('button', { name: 'Add samples' }).click();
+  await page.getByRole('link', { name: 'baseline_s1.png' }).first().waitFor({ timeout: 60000 });
+  const n = await dbCall(async id => { const db = await import('/js/db.js'); const imgs = await db.listImages(id); let a = 0; for (const i of imgs) a += (await db.listAnnotations(i.id)).length; return { imgs: imgs.length, anns: a, syn: imgs.filter(i => i.metadata.synthetic === true).length }; }, projectId);
+  assert(n.imgs >= 10 && n.anns >= 9 && n.syn >= 9, `samples imported: ${JSON.stringify(n)}`);
+  assert((await page.locator('#view').innerText()).includes('Synthetic'), 'Synthetic badge visible');
+});
+
+let baseline;
+await scenario('run the default analysis: count > 0 and the overlay canvas is drawn', async () => {
+  const r = await analyzeAndSave('baseline_s1.png'); baseline = r;
+  const drawn = await page.evaluate(() => {
+    const c = document.querySelector('.viewer__layer--overlay'); if (!c || !c.getContext) return -1;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n;
+  });
+  assert(drawn > 100, `overlay has drawn pixels (${drawn})`);
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'samples', 'MANIFEST.json'), 'utf8')).images.find(i => i.file === 'baseline_s1.png');
+  console.log(`      baseline_s1.png: ${r.count} objects found (generator placed ${manifest.n_objects}; SYNTHETIC)`);
+  assert((await page.locator('#view').innerText()).includes('Objects (algorithm count)'), 'result labelled as an algorithm count');
+});
+
+await scenario('compare pipelines on one image (all 10 run; table and overlays shown)', async () => {
+  await route(`#/compare/${baseline.img.id}`); await waitReady();
+  await page.getByRole('button', { name: 'Run all 10 pipelines' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Pipeline results"] > li').length >= 10, null, { timeout: 170000 });
+  const rows = await page.locator('table:has(caption:has-text("Pipeline comparison")) tbody tr').count();
+  assert(rows >= 10, `comparison table rows: ${rows}`);
+  const text = await page.locator('#view').innerText();
+  assert(/Dice \d\.\d{3}/.test(text) && text.includes('Highest F1 on this image'), 'reference scores and honest "highest F1 on this image" wording');
+  assert(text.includes('One image is not a validation'), 'one-image caveat shown');
+});
+
+await scenario('validation on a synthetic sample with its labels: Dice reported', async () => {
+  await route(`#/validate/${baseline.img.id}`);
+  await page.getByRole('table', { name: /Validation metrics/ }).waitFor({ timeout: 20000 });
+  const t = await page.locator('table:has(caption:has-text("Metrics:"))').innerText();
+  const m = /Dice \(pixel overlap\)\s+(\d\.\d{3})/.exec(t);
+  assert(m, `Dice shown: ${t.slice(0, 200)}`);
+  assert(Number(m[1]) > 0.5, `Dice plausible on SYNTHETIC baseline (${m[1]})`);
+  assert((await page.locator('#view').innerText()).includes('SYNTHETIC'), 'synthetic caveat visible');
+  await page.getByRole('button', { name: 'Save this validation' }).click();
+  await page.getByText('Validation saved to the archive.').waitFor();
+  console.log(`      Dice ${m[1]} on SYNTHETIC baseline_s1.png`);
+});
+
+await scenario('statistics refuse inference with 1 replicate per group, then run with 2 (replicate-aware)', async () => {
+  const ids = { 'baseline_s1.png': (await imageByName('baseline_s1.png')).id, 'dense_s1.png': (await imageByName('dense_s1.png')).id };
+  await dbCall(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.c1, { group: 'Control', bioReplicate: 'C1' }); await db.updateImageMetadata(a.t1, { group: 'Treated', bioReplicate: 'T1' }); }, { c1: ids['baseline_s1.png'], t1: ids['dense_s1.png'] });
+  await analyzeAndSave('dense_s1.png');
+  await route(`#/quant/${projectId}`);
+  await page.getByText('Statistical inference not available').waitFor({ timeout: 15000 });
+  let text = await page.locator('#view').innerText();
+  assert(/at least 2 biological replicates/i.test(text), 'refusal explains the 2-replicate rule');
+  assert(!/Welch t-test/.test(text) && !/p = /.test(text), 'no test statistics or p-values shown with 1 replicate per group');
+  assert(/n = 1 biological replicate/.test(text), 'n reported as biological replicates');
+  // second replicate per group
+  const noisy = (await imageByName('noisy_s1.png')).id, sparse = (await imageByName('sparse_s1.png')).id;
+  await dbCall(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.c2, { group: 'Control', bioReplicate: 'C2' }); await db.updateImageMetadata(a.t2, { group: 'Treated', bioReplicate: 'T2' }); }, { c2: noisy, t2: sparse });
+  await analyzeAndSave('noisy_s1.png'); await analyzeAndSave('sparse_s1.png');
+  await route(`#/quant/${projectId}`);
+  await page.getByText('Welch t-test').waitFor({ timeout: 15000 });
+  text = await page.locator('#view').innerText();
+  assert(/n = 2 biological replicates/.test(text), 'n = 2 biological replicates per group');
+  assert(text.includes('Hedges g') && text.includes('Mann–Whitney'), 'effect size and rank test shown');
+  assert((await page.locator('figure svg').count()) >= 1, 'SuperPlot SVG present');
+  assert((await page.locator('figure svg[role="img"]').count()) >= 1, 'SuperPlot has an accessible name');
+  await page.getByRole('button', { name: /Compare all features/ }).click();
+  await page.getByText(/Holm-adjusted/).first().waitFor();
+  assert((await page.locator('#view').innerText()).includes('Exploratory'), 'multiple features labelled exploratory');
+});
+
+await scenario('quality page measures every image and ranks focus within the project', async () => {
+  await route(`#/qc/${projectId}`); await waitReady();
+  await page.getByRole('button', { name: 'Measure quality of all images' }).click();
+  await page.getByText(/^Measured \d+ images\.$/).waitFor({ timeout: 120000 });
+  const text = await page.locator('#view').innerText();
+  assert(/Focus rank/.test(text) && /possible issue/i.test(text), 'focus rank and "possible issue" wording');
+  assert(!/\bblurry\b/i.test(text.replace(/Known issue K1[^.]*\./, '')), 'no absolute blur verdict');
+});
+
+await scenario('export then import round-trip verifies hashes', async () => {
+  await route('#/archive');
+  await page.getByRole('button', { name: 'Export project E2E demo' }).click();
+  const dlg = page.getByRole('dialog'); await dlg.waitFor();
+  assert((await dlg.innerText()).includes('metadata'), 'export dialog warns that metadata is included');
+  const [dl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Export', exact: true }).click()]);
+  const file = path.join(TMP, dl.suggestedFilename()); await dl.saveAs(file);
+  assert(/\.msrl\.json$/.test(file) && fs.statSync(file).size > 10000, `export file ${path.basename(file)} (${fs.statSync(file).size} bytes)`);
+  await page.keyboard.press('Escape').catch(() => {});
+  const before = await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; });
+  await page.locator('input[type=file]').first().setInputFiles(file);
+  await page.getByText(/All hashes verified\./).waitFor({ timeout: 60000 });
+  const after = await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; });
+  assert(after === before + 1, `project imported as a new project (${before} -> ${after})`);
+  await page.getByRole('button', { name: 'Verify archive' }).click();
+  await page.getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Reset all local data…' }).click();
+  const rd = page.getByRole('dialog', { name: 'Reset all local data?' }); await rd.waitFor();
+  assert(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'destructive dialog focuses Cancel');
+  await rd.getByRole('button', { name: 'Reset Everything' }).click();
+  assert(await rd.getByText(/Type RESET exactly/).isVisible(), 'reset refused without typed confirmation');
+  await rd.getByRole('button', { name: 'Cancel' }).click();
+  assert((await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; })) === after, 'cancelled reset deleted nothing');
+});
+
+await scenario('science pages, resources and troubleshooting render (one h1, sources, limitations link)', async () => {
+  const slugs = ['about', 'science', 'microscopy', 'processing', 'segmentation', 'morphometry', 'validation', 'statistics', 'reproducibility', 'limitations'];
+  for (const s of slugs) {
+    await route(`#/learn/${s}`);
+    assert((await page.locator('h1').count()) === 1, `${s}: one h1`);
+    assert((await page.locator('#view article').count()) === 1, `${s}: article rendered`);
+    assert((await page.locator('#view h1').innerText()).length > 2, `${s}: h1 has text`);
+  }
+  assert(/synthetic|8-bit/i.test(await page.locator('#view').innerText()), 'limitations page states the scope');
+  await route('#/resources'); assert((await page.locator('#view a[href^="https://"]').count()) > 20, 'resources list has links');
+  assert((await page.locator('#view a[href^="https://"]:not([rel*="noopener"])').count()) === 0, 'external links use rel=noopener');
+  await route('#/troubleshooting'); assert((await h1Text()) === 'Troubleshooting', 'troubleshooting page');
+  await route('#/definitely-not-a-page'); assert((await h1Text()) === 'Page not found', 'unknown route shows not-found page');
+});
+
+await scenario('picker states for routes without ids; no raw ids leak into the UI', async () => {
+  await route('#/analyze/not-a-real-id');
+  assert((await h1Text()).startsWith('Choose an image'), 'unknown image id -> picker');
+  assert((await page.locator('#view').innerText()).includes('not in this browser'), 'explains the unknown id');
+  await route('#/quant');
+  assert((await h1Text()).startsWith('Choose a project'), 'quant without id -> project picker');
+});
+
+await scenario('safe DOM: hostile project name is rendered as text, never as markup', async () => {
+  await dbCall(async () => { const db = await import('/js/db.js'); await db.createProject({ name: '<img src=x onerror="window.__pwn=1">‮evil' }); });
+  await route('#/'); await page.waitForTimeout(300);
+  assert((await page.evaluate(() => window.__pwn)) === undefined, 'no script ran');
+  assert((await page.locator('#view img[src="x"]').count()) === 0, 'no injected element');
+  assert((await page.locator('#view').innerText()).includes('<img src=x'), 'name shown literally');
+});
+
+// ----------------------------------------------------------------------------------------------- summary
+const csp = await page.evaluate(() => window.__csp).catch(() => []);
+await browser.close(); server.kill();
+const failed = results.filter(r => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} scenarios passed; ${csp.length} CSP violations; ${problems.length} console/network problems`);
+if (csp.length) console.log('CSP violations:\n  ' + csp.join('\n  '));
+if (problems.length) console.log('problems:\n  ' + problems.join('\n  '));
+fs.rmSync(TMP, { recursive: true, force: true });
+process.exit(failed.length || csp.length ? 1 : 0);

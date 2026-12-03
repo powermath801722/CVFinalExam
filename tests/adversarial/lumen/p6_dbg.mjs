@@ -1,0 +1,11 @@
+import {createRequire} from 'module'; const require=createRequire(import.meta.url);
+const cv=await require('/home/user/CVFinalExam/knowledge/_shared/load-opencv.cjs')();
+const W=512; const m=new cv.Mat(W,W,cv.CV_8UC1,new cv.Scalar(0));
+const disc=(cx,cy,r)=>{for(let y=cy-r;y<=cy+r;y++)for(let x=cx-r;x<=cx+r;x++) if((x-cx)**2+(y-cy)**2<=r*r) m.data[y*W+x]=255;};
+disc(60,330,18); disc(90,330,18);
+const d=new cv.Mat(); cv.distanceTransform(m,d,cv.DIST_L2,5); const s=new cv.Mat(); cv.GaussianBlur(d,s,new cv.Size(0,0),1,1,cv.BORDER_REFLECT);
+const at=(x,y)=>s.data32F[y*W+x].toFixed(2);
+console.log('D_s centre L',at(60,330),'centre R',at(90,330),'neck',at(75,330), 'ratio', (s.data32F[330*W+75]/s.data32F[330*W+60]).toFixed(3));
+let mx=0,ax=0; for(let x=40;x<110;x++){const v=s.data32F[330*W+x]; if(v>mx){mx=v;ax=x;}} console.log('row max',mx.toFixed(2),'at x',ax);
+let prof=[];for(let x=50;x<101;x+=5)prof.push(x+':'+at(x,330));console.log(prof.join(' '));
+[m,d,s].forEach(x=>x.delete());

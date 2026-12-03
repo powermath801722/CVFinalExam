@@ -174,7 +174,7 @@ export function createViewer({ alt, onPick = () => {}, onNext = () => {}, onTogg
     setUm(u) { st.um = u || null; updateScale(); },
     setResult(result) {
       st.result = result; st.selected = 0; st.cache = {}; st.pal = palette();
-      for (const m of ['processed', 'overlay', 'labels']) modeBtns.get(m).disabled = !result;
+      for (const m of ['processed', 'overlay', 'labels']) modeBtns.get(m).disabled = !result || (m === 'processed' && !result.processed);
       if (result) setMode('overlay'); else setMode('original');
     },
     setStale(on) { figure.classList.toggle('is-stale', !!on); },

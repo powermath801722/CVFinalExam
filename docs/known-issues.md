@@ -10,3 +10,4 @@
 | K6 | Export/import limited to ≈ 400 MiB package (≈ 300 MB originals+labels; V8 string cap) | Probe N1; Ledger measured 500 MB → ExportTooLargeError in 0.27 s | Ledger | Mitigated — clear named error; streaming export future work |
 | K7 | Stale typed-array views after Wasm heap growth → count 0 on first large run | Forge, measured 2048²: first 0, second 1467 | Iris | FIXED — views re-read after last allocation; forced-growth regression tests (vision.test.mjs) |
 | K8 | Full-resolution 4096² analysis reaches 1024 MB Wasm heap (OOM risk); default maxSide 2048 keeps 256 MB | Forge bench | Forge/Iris | Open — keep maxSide ≤ 2048 default; warn above 768 MB |
+| K9 | Small touching pairs (r ≈ 4 px) never split by DT-watershed at any α; neck rounding by blur+threshold | Lumen N4, synthetic | Lumen | Documented limitation |

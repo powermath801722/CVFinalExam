@@ -1015,3 +1015,46 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { width: 18px; height: 
   .table-wrap { max-height: none; overflow: visible; }
   .table thead th { position: static; }
 }
+
+/* =====================================================================================================================
+   19. APP-LEVEL ADDITIONS (Juno, Step 9 Stage C): breadcrumb, status popover, sub-navigation, limitation list, view helpers.
+   Rules only use existing tokens; contrast is re-checked by tools/contrast-check.mjs.
+   ===================================================================================================================== */
+.breadcrumb { min-width: 0; flex: 1 1 auto; }
+.breadcrumb__list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); color: var(--text-secondary); }
+.breadcrumb__list li { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 28ch; }
+.breadcrumb__list li > a, .breadcrumb__list li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumb__list li + li::before { content: "\203A"; content: "\203A" / ""; color: var(--text-secondary); }
+.breadcrumb__list a { color: var(--text-secondary); }
+.breadcrumb__list [aria-current="page"] { color: var(--text); font-weight: 600; }
+.status-popover { position: fixed; z-index: var(--z-toast); width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 80px); overflow: auto; top: 56px; right: 8px; }
+.nav__text { display: flex; flex-direction: column; min-width: 0; }
+.nav__sub { font-size: var(--fs-caption); font-weight: 400; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18ch; }
+.nav__link.is-busy .nav__text::after { content: "(processing)"; }
+.limits { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.view { min-width: 0; }
+.view:focus { outline: none; }
+#main:focus { outline: none; }
+.subnav { margin-bottom: var(--space-4); }
+.subnav__list { list-style: none; margin: 0; padding: 0; gap: var(--space-1); }
+.subnav__link { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--text); text-decoration: none; font-size: var(--fs-small); }
+.subnav__link:hover { background: var(--fill); }
+.subnav__link[aria-current="page"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.form-grid { display: grid; gap: var(--space-3) var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: end; }
+.qc-list { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; }
+.qc-list dt { margin: 0; }
+.qc-list dd { margin: 0; text-align: end; }
+.qc-warnings { list-style: none; margin: 0; padding: 0; }
+.menu-host { position: relative; display: inline-block; }
+.menu { position: absolute; inset-inline-end: 0; top: 100%; z-index: var(--z-sidebar); min-width: 200px; display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-1); }
+.menu__item { justify-content: flex-start; text-align: start; }
+.card-wrap { position: relative; }
+.card-menu { position: absolute; top: var(--space-2); inset-inline-end: var(--space-2); }
+.thumb-host { display: inline-flex; flex: none; }
+.help-btn { min-width: var(--control-h-sm); }
+.steps { list-style: none; margin: 0; padding: 0; gap: var(--space-2); }
+.analyze-layout { display: grid; gap: var(--space-4); grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; }
+.analyze-layout > :nth-child(3) { grid-column: 1 / -1; }
+.project-layout { align-items: start; }
+@media (max-width: 1023.98px) { .analyze-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 759.98px) { .breadcrumb__list li { max-width: 16ch; } .nav__sub { display: none; } }

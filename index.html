@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="MicroScope Research Lab: a browser-only research workbench for quantitative cellular image analysis. Research and education only; not a diagnostic tool.">
+  <title>MicroScope Research Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" id="skip-link">Skip to main content</a>
+
+  <div class="app">
+    <div class="app__sidebar glass" id="sidebar">
+      <a class="app__brand" href="#/"><span class="app__brand-mark" aria-hidden="true"></span><span>MicroScope Lab</span></a>
+      <nav class="nav" aria-label="Main" id="main-nav">
+        <a class="nav__link" href="#/" data-nav="projects"><span class="nav__icon" aria-hidden="true">▤</span><span class="nav__text">Projects</span></a>
+        <a class="nav__link" href="#/analyze" data-nav="analyze"><span class="nav__icon" aria-hidden="true">◎</span><span class="nav__text">Analyze</span></a>
+        <a class="nav__link" href="#/compare" data-nav="compare"><span class="nav__icon" aria-hidden="true">⇄</span><span class="nav__text">Compare</span></a>
+        <a class="nav__link" href="#/morphometry" data-nav="morphometry"><span class="nav__icon" aria-hidden="true">△</span><span class="nav__text">Morphometry</span></a>
+        <a class="nav__link" href="#/qc" data-nav="qc"><span class="nav__icon" aria-hidden="true">✓</span><span class="nav__text">Quality</span></a>
+        <a class="nav__link" href="#/quant" data-nav="quant"><span class="nav__icon" aria-hidden="true">Σ</span><span class="nav__text">Quantify</span></a>
+        <a class="nav__link" href="#/validate" data-nav="validate"><span class="nav__icon" aria-hidden="true">≈</span><span class="nav__text">Validate</span></a>
+        <div class="nav__section" aria-hidden="true">Library</div>
+        <a class="nav__link" href="#/archive" data-nav="archive"><span class="nav__icon" aria-hidden="true">▣</span><span class="nav__text">Archive</span></a>
+        <a class="nav__link" href="#/learn/about" data-nav="learn"><span class="nav__icon" aria-hidden="true">?</span><span class="nav__text">Learn</span></a>
+        <a class="nav__link" href="#/resources" data-nav="resources"><span class="nav__icon" aria-hidden="true">↗</span><span class="nav__text">Resources</span></a>
+      </nav>
+    </div>
+
+    <div class="app__main">
+      <header class="toolbar glass" id="toolbar">
+        <nav aria-label="Breadcrumb" class="breadcrumb" id="breadcrumb"><ol class="breadcrumb__list" id="breadcrumb-list"></ol></nav>
+        <span class="toolbar__spacer"></span>
+        <div class="toolbar__group">
+          <a class="btn btn--sm btn--ghost" href="#/learn/about" id="science-notes">Science notes</a>
+          <button type="button" class="status-pill is-loading" id="status-pill" aria-haspopup="true" aria-expanded="false" aria-controls="status-details"><span class="status-pill__icon" aria-hidden="true"></span><span class="status-pill__label">Loading</span></button>
+        </div>
+      </header>
+
+      <main id="main" class="content" tabindex="-1">
+        <section aria-label="Notices" id="app-notices" class="stack stack--sm"></section>
+        <div id="view" class="view" aria-busy="true">
+          <p class="text-secondary">Opening MicroScope Research Lab…</p>
+          <noscript><p class="callout callout--warning">This app needs JavaScript. It runs entirely in your browser and does not upload anything.</p></noscript>
+        </div>
+      </main>
+
+      <footer class="footer-disclaimer" id="footer">
+        <div class="footer-disclaimer__inner">
+          <p><strong>Research and education tool — not a diagnostic tool.</strong> All processing runs in this browser; nothing is uploaded. <a href="#/troubleshooting">Troubleshooting</a> · v1.0.0</p>
+          <ul class="limits" id="limitations-notice" aria-label="Scientific limitations">
+            <li>8-bit analysis only.</li>
+            <li>Validation in this app uses synthetic images; synthetic scores do not show accuracy on real microscopy.</li>
+            <li>Measurements are in pixels unless you supply a calibration.</li>
+            <li>Morphology is not biology: numbers describe shapes in an image, not cell state or disease.</li>
+            <li>Statistics exclude segmentation uncertainty.</li>
+            <li>Browser storage (IndexedDB) can be cleared by the browser: export your projects.</li>
+          </ul>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="app-status" role="status" aria-live="polite" aria-atomic="true" class="visually-hidden"></div>
+  <div id="app-alert" role="alert" class="visually-hidden"></div>
+  <div class="popover glass status-popover" id="status-details" role="region" aria-label="Status details" hidden></div>
+  <div class="toast-region" id="toasts" aria-live="polite" aria-relevant="additions"></div>
+
+  <script src="js/vision/pipeline.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
