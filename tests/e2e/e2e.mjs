@@ -50,7 +50,7 @@ async function scenario(name, fn) {
 const assert = (c, m) => { if (!c) throw new Error('assert: ' + m); };
 const goto = async hash => { await page.goto(`${BASE}/${hash}`); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 15000 }); };
 const route = async hash => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForFunction(() => document.querySelector('#view:not([aria-busy="true"])') && document.querySelector('#view h1'), null, { timeout: 15000 }); };
-const waitReady = () => page.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'ready' || document.getElementById('status-pill').dataset.state === 'storage', null, { timeout: 90000 });
+const waitReady = () => page.waitForFunction(() => ['ready', 'storage', 'completed'].includes(document.getElementById('status-pill').dataset.state), null, { timeout: 90000 });
 // Test setup/inspection helper. The page CSP forbids eval, so each function imports the app's own db module itself.
 const dbCall = (fn, arg) => page.evaluate(fn, arg);
 const h1Text = () => page.locator('#view h1').first().innerText();
