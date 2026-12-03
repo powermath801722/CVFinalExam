@@ -12,7 +12,7 @@
 | K8 | Full-resolution 4096² analysis reaches 1024 MB Wasm heap (OOM risk); default maxSide 2048 keeps 256 MB | Forge bench | Forge/Iris | Open — keep maxSide ≤ 2048 default; warn above 768 MB |
 | K9 | Small touching pairs (r ≈ 4 px) never split by DT-watershed at any α; neck rounding by blur+threshold | Lumen N4, synthetic | Lumen | Documented limitation |
 | K10 | M9 non-uniformity thresholds (NU > 0.35, F > 5) calibrated only on synthetic quadratic shading; real nuclei brightness variation will raise the floor | Lumen (c) | Lumen | Open — re-check on real data |
-| K11 | Top-hat inactive on noisy images with zero-clipped pixels (opening collapses) | Lumen | Iris | Fixing (D18) |
+| K11 | Top-hat inactive on noisy images with zero-clipped pixels (opening collapses) | Lumen | Iris | FIXED — D18 shipped in pipeline 1.1.0 (validated, handoff row 68) |
 | K12 | No in-app annotation canvas (J5.4 optional): reference masks must be imported as PNG | Wren review | Atlas | Scoped out — documented limitation |
-| K13 | Polarity misread for bright-on-dark images (Validate/Compare/Morphometry/QC inverted) | Wren B1 | Juno | Fixing (BLOCKING) |
+| K13 | Polarity misread for bright-on-dark images (Validate/Compare/Morphometry/QC inverted) | Wren B1 | Juno | FIXED — js/ui/polarity.js exact matching; E2E validates baseline/touching/sparse (row 67) |
 | K14 | Fixed (global) threshold 100 after the top-hat collapses on inverted brightfield (objF1 0.000; 5–9 of 40 nuclei) and loses objects under uneven illumination (0.82) — top-hat amplitudes fall below the absolute threshold | Verity validation, tuning + test sets [measured, synthetic] | Lumen | Documented; global configs are manual choices only — prefer Otsu/adaptive |
