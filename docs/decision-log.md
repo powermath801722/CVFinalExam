@@ -15,32 +15,42 @@
 - Context: Euler review N7 — contract had `aspectRatio` only.
 - Decision: add `majorAxis = 4√λ1·scale`, `minorAxis = 4√λ2·scale` (moment ellipse, 1/12 convention) and `majorAxisUm`/`minorAxisUm` when calibrated. Additive; no field removed.
 - Owner: Iris (code), Euler (docs/tests). Date: Step 9.
+- Evidence [measured, synthetic]: 60×30 ellipse at 30° → majorAxis 121.15, minorAxis 60.92, ratio = aspectRatio (tests/morphometry.test.mjs test 9).
 
 ## D10 — Solidity is pixel-based
 - Context: Euler B1 — polygon/polygon solidity gives 0.98 for a ring and 0.0016 for a 1-px L.
 - Decision: `solidity = pixelArea / rasterisedHullPixels`, clamped ≤ 1 (docs/07 definition).
+- Evidence [measured, synthetic]: after the change ring 0.734, 1-px L 0.145, 6-px L 0.592 (tests/morphometry.test.mjs tests 10–11, 18/18 pass; row 42).
+- Owner: Iris (code), Euler (definition, tests). Date: Step 9.
 
 ## D11 — Watershed markers: global-α with per-component rescue
 - Context: Lumen review B1. Per-component max (Iris) under-splits touching nuclei (touching_s1 otsu+dtws 29/objF1 0.725 vs 36/0.921 global); plain global max silently deletes small isolated nuclei (mixed-size synthetic).
 - Decision: markers = D ≥ α·globalMax; components with no marker get D ≥ α·compMax. Preserves frozen α semantics (algorithm-decisions §4.3) without deleting small objects.
 - Evidence [measured, synthetic demo seed 1, n=1 per condition]: 50-run mean objF1 0.9136 → 0.9312 (with D12). To be confirmed by Verity on tuning seeds 21–23 before the frozen test run.
+- Closed (handoff row 68): shipped in 1.1.0 and validated on the frozen test set — default otsu+dtws objF1 0.985 ± 0.050 (39 images) [measured, synthetic]. Owner: Iris (code), Lumen (design).
 
 ## D12 — Watershed flood: in-mask hierarchical-queue (Meyer) flood replaces cv.watershed
 - Context: Lumen B2. cv.watershed on −D relief gives asymmetric partitions (symmetric pair 842 vs 446 px; background marker captures ~22% of mask pixels).
 - Decision: implement a hierarchical-queue flood on the quantised relief restricted to the mask (FIFO within level, label at push; Vincent & Soille 1991; Meyer 1994). No background marker, no BFS redistribution.
 - Evidence [measured, synthetic]: symmetric pair 979/958; touching_s1 adaptive-gaussian+dtws DSB 0.740 → 0.914.
+- Owner: Iris (code), Lumen (design). Regression tests: tests/vision.test.mjs symmetric-pair and mixed-size tests.
 
 ## D13 — Top-hat via octagon decomposition
 - Context: exact ellipse r25 top-hat ≈ 90% of runtime (5.5 s at 2048²).
 - Decision: replace with alternating 3×3 cross/rect erosions/dilations r times (octagonal SE). Rejected: downsampled background (Σ|Δcount| 471 over 90 runs, area p95 17%); radius cap (breaks r > object-radius rule).
-- Evidence [measured, synthetic, 90 runs]: background stage 5518 → 396 ms; Σ|Δcount| 1; area error mean 0.11%, p95 0.45%.
+- Evidence [measured, synthetic, 90 runs]: background stage 5518 → 396 ms; Σ|Δcount| 1; area error mean 0.11%, p95 0.45%. Verity's pre-registered tuning run: 'alternate' vs 'regular' octagon changed no objF1 (row 68).
+- Owner: Iris (code), Lumen (decision).
 
 ## D14 — pipelineVersion 1.1.0
-- D11–D13 change outputs; pipelineVersion bumps to 1.1.0. Frozen configs keep their configSha256 (parameters unchanged); results are keyed by (configSha256, pipelineVersion).
+- D11–D13 (and later D17/D18) change outputs; pipelineVersion bumps to 1.1.0. Frozen configs keep their configSha256 (parameters unchanged); results are keyed by (configSha256, pipelineVersion).
+- Evidence [measured]: Lumen confirmed all 10 frozen configs normalise unchanged with matching SHA-256 (row 44); benchmarks/results/validation-1.1.0.json records pipelineVersion 1.1.0.
+- Owner: Atlas (versioning), Iris (code).
 
 ## D15 — Memory guard-rails
 - Context: Probe worker review B1/B2 — undecodable numeric throw after OOM poisons the module; a single ~1 GiB allocation (16384² RGBA) or `cv.exceptionFromPtr(garbage)` crashes the whole renderer.
-- Decision: (a) never call `cv.exceptionFromPtr`; only the bounds-checked manual decoder; (b) pre-flight refusal in worker *and* client before any Wasm call when `w*h*4 > 768 MiB` or estimated analysis footprint (`maxSide²·22 B`) > 900 MB; (c) `PARAM_SCHEMA.maxSide` max 4096; (d) fatal errors (undecodable numeric throw, RuntimeError, abort, "null function") → worker flagged fatal, client rejects with reason 'fatal' and restarts; (e) watchdog `timeoutMs` scales with pixel count.
+- Decision: (a) never call `cv.exceptionFromPtr`; only the bounds-checked manual decoder; (b) pre-flight refusal in worker *and* client before any Wasm call when `w*h*4 > 768 MiB` or estimated analysis footprint > 900 MB (original `maxSide²·22 B` estimate superseded by amendments 1–2 below); (c) `PARAM_SCHEMA.maxSide` max 4096; (d) fatal errors (undecodable numeric throw, RuntimeError, abort, "null function") → worker flagged fatal, client rejects with reason 'fatal' and restarts; (e) watchdog `timeoutMs` scales with pixel count.
+- Evidence [measured, Chromium 158]: 16384² RGBA crashed the renderer and pointer-120 OOM poisoned the module before the fix (tests/adversarial/probe-worker3.mjs huge/oom, row 47); after: refused at pre-flight, fatal → restart, next job OK (worker.browser 23/23 → 30/30, rows 55, 73; Probe retest row 70).
+- Owner: Forge (worker/client), Iris (decoder, maxSide). Reviewers: Probe.
 
 ## D16 — Remove Advisor rule B1 (sparse → Triangle)
 - Context: Lumen follow-up (a). After gating B1 to `background: none`, it can never fire (C2 proposes `none` only when foreground > 0.35). Tuning seeds 21–23: Otsu ≥ Triangle in every sparse condition (e.g. 15 nuclei, 2.42% fg: DSB 1.000 vs 0.437) [measured, synthetic].
@@ -54,12 +64,15 @@
 
 ## D18 — Top-hat opening estimated on a Gaussian σ2 copy
 - Context: on noisy images with ≥ 1.3% zero-clipped pixels the opening (minimum filter) collapses and top-hat = none.
-- Decision: compute the opening on a σ2-smoothed copy, subtract from the unsmoothed channel. Part of pipelineVersion 1.1.0 (not yet validated or released).
+- Decision: compute the opening on a σ2-smoothed copy, subtract from the unsmoothed channel. Part of pipelineVersion 1.1.0.
+- Owner: Iris (code), Lumen (decision).
+- Outcome (row 68, pre-registered rule): ON vs OFF is a tie for the default config over 39 tuning images (objF1 0.9814 vs 0.9829); the single-image gain below was not reproduced. Kept as shipped. D18 helps adaptive configs (very-noisy objF1 0.42 vs 0.25) and harms fixed-threshold configs (K14) [measured, synthetic].
 - Evidence [measured, synthetic tuning]: falloff 0.6 / photons 50: objF1 0.988 → 1.000, DSB 0.914 → 0.940.
 
 ## D15 amendment (Forge) — pre-flight footprint includes original-size copies
 - Estimate = `5·W·H` (RGBA + grey at original size) + `22·w·h` (analysis size after maxSide); refuse above 900 MB; RGBA rule `W·H·4 > 768 MiB`. Client clamps maxSide 64–4096. Watchdog = max(timeoutMs, 10 s × analysis MP).
-- Open: measured peak is higher than 22 B/analysis-px (full 4096² reaches the 1024 MB heap ceiling) → recalibrate after pipeline 1.1.0 is final (K8).
+- Evidence [measured, Chromium 158]: 13000² at maxSide 2048 (676 MB RGBA) passed the base rule; tests/worker.browser.mjs B2 footprint check (row 55). Owner: Forge. Reviewer: Probe (row 70).
+- Superseded by amendment 2 (coefficients 22 → 48 B/analysis-px; closes K8).
 
 ## D15 amendment 2 (Forge) — pre-flight recalibrated from measured peak Wasm usage (closes K8)
 - Method [measured, synthetic]: sbrk high-water mark `HEAPU32[DYNAMICTOP_PTR>>2]` after one `analyze()` on a fresh OpenCV.js module per case (the vendored build never trims, so this is the job's peak); 512²–4096² analysis, originals up to 13036², configs default, top-hat r=250, bilateral 21, CLAHE, adaptiveGaussian 255, watershed, gaussianDivide r=250 and combinations, synthetic / uniform-noise / dense-texture images. On identical synthetic images Node 22 and the Chromium 158 worker give the same peak to 0.1 MiB (194.8, 759.0, 775.0, 766.2 MiB; `benchmarks/mem-peak.mjs` vs `benchmarks/bench-worker.mjs`).
