@@ -42,7 +42,7 @@ Implemented definitions (js/vision/pipeline.js):
   Integrated intensity = Σ I × f² (INTER_AREA keeps the block mean).
 
 ## Morphometry: measured grid biases
-All values were measured on **synthetic** shapes [E: measured, synthetic] with the vendored OpenCV.js 4.12.0 in Node,
+All values were measured on **synthetic** shapes [measured, synthetic] with the vendored OpenCV.js 4.12.0 in Node,
 config: no background, no denoise, global threshold, no morphology, minArea 0, `cc`. They are pinned in
 `tests/morphometry.test.mjs`. "Gauss disc" means pixel (x, y) is inside iff (x−cx)² + (y−cy)² ≤ r². Such discs are identical
 to `cv.circle` output for integer centres.

@@ -32,9 +32,9 @@ square, variance 1/12 per axis). A 1-px object therefore has AR 1 and eccentrici
 [U: CellProfiler/scikit-image convention not re-verified this session]. Orientation is in degrees, in (−90°, 90°],
 measured from +x toward +y with y pointing down (image coordinates).
 
-## Known biases [E]
+## Known biases
 
-> Every number in this section was measured on **synthetic** rendered shapes by Euler's probes and is pinned in
+> **[measured, synthetic]** Every number in this section was measured on **synthetic** rendered shapes by Euler's probes and is pinned in
 > `tests/morphometry.test.mjs` (OpenCV.js 4.12.0, Node). Derivations and further tables are in docs/22 §"Morphometry: measured grid biases".
 
 * **Circularity is comparable only between objects of similar size.** Integer-centred digital discs give 0.936 (r = 5),
@@ -54,7 +54,7 @@ measured from +x toward +y with y pointing down (image coordinates).
 * **minArea runs twice:** once per connected component before watershed, then per watershed instance. An instance
   smaller than minArea is **deleted, not merged** into its neighbour. Measured: two touching discs (mask 1508 px), fragment 331 px,
   minArea 332 → 1 object and 331 mask pixels left unlabelled. removeBorder runs once, per instance.
-* **Perimeter on a grid:** polygon perimeter of a digitised disc overestimates (staircase) or underestimates
+* **Perimeter on a grid** [R: general digital-geometry result; magnitudes below are measured, synthetic]**:** polygon perimeter of a digitised disc overestimates (staircase) or underestimates
   (chain approximation) the true perimeter; with `CHAIN_APPROX_NONE` a digital circle's 8-connected boundary length
   is biased. Circularity of small objects (< ~50 px²) is therefore unreliable; the app flags objects below a
   minimum area. Tests in `tests/morphometry` measure the bias on rendered discs of known radius.

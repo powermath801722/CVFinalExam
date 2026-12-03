@@ -6,7 +6,7 @@
 * Moment-ellipse axes: a = 2√λ1, b = 2√λ2 from the normalised central-moment covariance.
 * Units: area × s², lengths × s (s = µm/px); downsampling factor f multiplies s.
 
-## Measured (examples/01, rendered discs, `CHAIN_APPROX_NONE`)
+## Measured [measured, synthetic] (examples/01, rendered discs, `CHAIN_APPROX_NONE`)
 | r (px) | area error | perimeter error | circularity |
 |---|---|---|---|
 | 3 | +2.6% | +2.5% | 0.977 |
@@ -14,5 +14,10 @@
 | 10 | +0.9% | +4.9% | 0.916 |
 | 20 | 0.0% | +4.9% | 0.908 |
 | 50 | −0.1% | +4.9% | 0.907 |
-Ellipse 60×30 at 30°: moment aspect ratio 2.001 (true 2.000).
-**Consequences [R]:** area tolerance ±2% only for r ≥ 10 px; circularity of a perfect digital disc ≈ 0.91, so "round" thresholds must be calibrated on discs; aspect ratio from moments is accurate.
+Ellipse `cv.ellipse` axes 60×30 at 30° [measured, synthetic]: two moment conventions give two different numbers, and each has its own reference value.
+| Convention | AR | Reference |
+|---|---|---|
+| Contour-polygon moments (`cv.moments(contour)`, polygon through boundary-pixel centres) | 2.001 | 60/30 = 2.000 |
+| Pixel-set moments + 1/12 per axis (**app**, js/vision/pipeline.js) | 1.989 | rendered effective semi-axes 60.5/30.5 = 1.984 |
+Over a 0°–135° sweep the app gives AR 1.977–1.989 (docs/22, tests/morphometry.test.mjs). Never compare an AR from one convention with an AR from the other.
+**Consequences [R]:** area tolerance ±2% only for r ≥ 10 px; circularity of a perfect digital disc ≈ 0.91, so "round" thresholds must be calibrated on discs; aspect ratio from moments is accurate to < 0.5 % of its own convention's reference; state the convention.

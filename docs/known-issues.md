@@ -11,3 +11,5 @@
 | K7 | Stale typed-array views after Wasm heap growth → count 0 on first large run | Forge, measured 2048²: first 0, second 1467 | Iris | FIXED — views re-read after last allocation; forced-growth regression tests (vision.test.mjs) |
 | K8 | Full-resolution 4096² analysis reaches 1024 MB Wasm heap (OOM risk); default maxSide 2048 keeps 256 MB | Forge bench | Forge/Iris | Open — keep maxSide ≤ 2048 default; warn above 768 MB |
 | K9 | Small touching pairs (r ≈ 4 px) never split by DT-watershed at any α; neck rounding by blur+threshold | Lumen N4, synthetic | Lumen | Documented limitation |
+| K10 | M9 non-uniformity thresholds (NU > 0.35, F > 5) calibrated only on synthetic quadratic shading; real nuclei brightness variation will raise the floor | Lumen (c) | Lumen | Open — re-check on real data |
+| K11 | Top-hat inactive on noisy images with zero-clipped pixels (opening collapses) | Lumen | Iris | Fixing (D18) |

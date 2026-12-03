@@ -131,7 +131,9 @@ test('key scientific facts are present and match the measured sources', () => {
 test('morphometry page carries the verbatim circularity callout from docs/notes/morphometry-page-notes.md', () => {
   // Euler hand-off: the callout is the blockquote in the notes; only the markdown bold markers are removed.
   const notes = readFileSync(join(root, 'docs/notes/morphometry-page-notes.md'), 'utf8');
-  const quoted = notes.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2).trimEnd()).join(' ').replace(/\*\*/g, '');
+  const quoted = notes.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2).trimEnd()).join(' ').replace(/\*\*/g, '')
+    // Atlas decision: the page labels measured results "[measured, synthetic]"; the notes keep "[E: measured ...]".
+    .replace(/\[E: measured( on synthetic shapes)?\]/g, '[measured, synthetic]');
   assert.match(quoted, /^Circularity is comparable only between objects of similar size\. On a pixel grid/);
   const sec = PAGES.morphometry.sections.find((s) => s.callout);
   assert.ok(sec, 'morphometry has a callout section');
