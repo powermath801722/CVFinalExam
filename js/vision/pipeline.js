@@ -91,12 +91,40 @@
     return t;
   }
 
+  /**
+   * OpenCV.js throws C++ exceptions as numbers (pointer to the exception object). Decode cv::Exception::msg:
+   *  1) cv.exceptionFromPtr when present (present and working in the Node load of the vendored 4.12.0 build; Forge
+   *     reported it missing in the worker), accepted only if the text starts with "OpenCV(";
+   *  2) fallback (moved from workers/vision.worker.js, Forge): read the libc++ std::string `msg` at offset 4 of the
+   *     cv::Exception object (wasm32; long-string flag = high bit of byte 11), accepted only if it starts with "OpenCV(".
+   * Anything else (e.g. std::bad_alloc on heap exhaustion) → null.
+   */
+  function decodeCvException(cv, ptr) {
+    if (!cv || typeof ptr !== 'number') return null;
+    if (typeof cv.exceptionFromPtr === 'function') {
+      try { const ex = cv.exceptionFromPtr(ptr); if (ex && typeof ex.msg === 'string' && /^OpenCV\(/.test(ex.msg)) return ex.msg; } catch (_) { /* fall through */ }
+    }
+    try {
+      const H = cv.HEAPU8;   // fresh view
+      if (!H || ptr <= 0 || ptr + 16 > H.length) return null;
+      const p = ptr + 4, dv = new DataView(H.buffer, H.byteOffset, H.byteLength);
+      let start, len;
+      if (H[p + 11] & 0x80) { start = dv.getUint32(p, true); len = dv.getUint32(p + 4, true); }
+      else { start = p; len = H[p + 11]; }
+      if (len <= 0 || len > 4096 || start <= 0 || start + len > H.length) return null;
+      let str = '';
+      for (let i = start; i < start + len; i++) str += String.fromCharCode(H[i]);
+      return /^OpenCV\(/.test(str) ? str : null;
+    } catch (_) { return null; }
+  }
+
   function cvErrorMessage(cv, e) {
     if (typeof e === 'number') {
-      try { const ex = cv && cv.exceptionFromPtr ? cv.exceptionFromPtr(e) : null; if (ex && ex.msg) return ex.msg; } catch (_) { /* ignore */ }
-      return 'OpenCV error ' + e;
+      return decodeCvException(cv, e) || ('OpenCV error (exception pointer ' + e + '); possibly out of Wasm memory — try a smaller maxSide');
     }
-    return e && e.message ? e.message : String(e);
+    if (e && typeof e.message === 'string' && e.message) return e.message;
+    if (e && e.msg) return String(e.msg);
+    try { return String(e); } catch (_) { return 'Unknown error'; }
   }
   function wrapError(cv, e, stage) {
     const err = e instanceof Error ? e : new Error(cvErrorMessage(cv, e));
@@ -111,6 +139,10 @@
 
   // ---------------------------------------------------------------------------------------------- config
   function normalizeConfig(partial) {
+    try { return normalizeConfigImpl(partial); } catch (e) { if (e && typeof e === 'object' && !e.stage) e.stage = 'config'; throw e; }
+  }
+
+  function normalizeConfigImpl(partial) {
     if (partial == null) partial = {};
     if (typeof partial !== 'object' || Array.isArray(partial)) throw new Error('config must be an object');
     const cfg = clone(DEFAULT_CONFIG);
@@ -154,6 +186,9 @@
   }
 
   function validateImageData(imageData) {
+    try { validateImageDataImpl(imageData); } catch (e) { e.stage = 'input'; throw e; }
+  }
+  function validateImageDataImpl(imageData) {
     if (!imageData || typeof imageData !== 'object') throw new Error('imageData must be {data, width, height}');
     const { data, width, height } = imageData;
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error('imageData width/height must be positive integers');
@@ -630,5 +665,5 @@
     }
   }
 
-  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage };
+  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException };
 });

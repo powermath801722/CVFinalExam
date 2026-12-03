@@ -96,34 +96,46 @@ export class VisionClient {
 ## 4. Persistence — `js/db.js`, `js/labels.js`, `js/provenance.js` (ESM)
 ```js
 // provenance.js
-export function canonicalJSON(value) -> string      // sorted keys, no whitespace
+export function canonicalJSON(value) -> string      // sorted keys, no whitespace; JSON.stringify semantics for primitives, sparse holes -> null
+                                                    // THROWS TypeError for Map/Set/Blob/ArrayBuffer/DataView/RegExp/Error/boxed primitives/class instances and cycles/BigInt,
+                                                    // RangeError deeper than MAX_CANONICAL_DEPTH (256). Date -> ISO string (toJSON), typed arrays -> number arrays.
 export async function sha256Hex(blobOrBufferOrString) -> string
 // labels.js
 export function labelsToRGBA(labels, width, height) -> Uint8ClampedArray   // id in R,G,B (24-bit), A=255
-export function rgbaToLabels(rgba, width, height) -> Int32Array            // also accepts binary masks (any non-zero, non-white-encoded → connected later by caller)
-export async function labelsToPngBlob(labels, width, height) -> Blob
-export async function pngBlobToLabels(blob) -> { labels, width, height }   // decodes our encoding; for plain binary/grey masks returns unique grey values as ids
+export function rgbaToLabels(rgba, width, height) -> Int32Array            // also accepts binary masks (any non-zero, non-white-encoded -> connected later by caller)
+export async function labelsToPngBlob(labels, width, height) -> Blob       // RangeError above MAX_PNG_PIXELS (2^27)
+export async function pngBlobToLabels(blob, { mode }) -> { labels, width, height, mode: 'rgb24'|'grey', colorType, bitDepth, interlaced, ids? }
+export async function pngBytesToLabels(bytes, { mode }) ; parsePng(bytes)  // same decoder on a Uint8Array (Node-testable)
 export function resampleLabelsNearest(labels, w, h, nw, nh) -> Int32Array
-// db.js — database 'microscope-lab', version 2 (stores per docs/16)
-export const DB_NAME, DB_VERSION
+// db.js — database 'microscope-lab', version 3 (stores per docs/16; v3 adds history.byProject)
+export const DB_NAME, DB_VERSION, LIMITS                                   // LIMITS: maxPackageBytes (400 MiB), maxStringChars, maxNameChars, maxRecords, maxHistory, maxDepth
 export async function openDB({ onBlocked, onVersionChange } = {})
 export async function createProject({ name, description }) ; listProjects() ; getProject(id) ; updateProject(id, patch) ; deleteProject(id)
 export async function addImage({ projectId, blob, name, width, height, metadata }) -> image record (sha256 computed; original immutable)
 export async function listImages(projectId) ; getImage(id) ; updateImageMetadata(id, metadataPatch) ; deleteImage(id)
-export async function saveAnalysis(rec) -> rec with id   // rec: { imageId, projectId, config, configHash, labelsBlob, count, objects, qc, threshold, scale, width, height, timings, versions, outputHash, note }
-export async function listAnalyses({ imageId, projectId }) ; getAnalysis(id) ; deleteAnalysis(id)
+export async function saveAnalysis(rec) -> rec with id   // rec: { imageId, config (REQUIRED plain object), labelsBlob, count, objects, qc, threshold, scale, width, height, timings, versions, outputHash, note }
+                                                         // configHash/labelsSha256/id/projectId/created are ALWAYS derived/assigned here (caller values ignored);
+                                                         // labelsBlob + outputHash -> IntegrityError unless outputHash == sha256(decoded Int32 labels)
+export async function listAnalyses({ imageId, projectId }) ; getAnalysis(id) ; deleteAnalysis(id)   // a PRESENT filter key must be a non-empty string (TypeError)
 export async function saveAnnotation({ imageId, projectId, labelsBlob, width, height, source, annotator, note }) ; listAnnotations(imageId) ; deleteAnnotation(id)
-export async function saveValidation({ imageId, projectId, analysisId, annotationId, metrics }) ; listValidations({ projectId, imageId })
+export async function saveValidation({ imageId, projectId, analysisId, annotationId, metrics }) ; listValidations({ projectId, imageId })   // referenced analysis/annotation must exist, same image
 export async function logHistory(action, entity, entityId, detail) ; listHistory(limit = 200)
-export async function getSetting(key, fallback) ; setSetting(key, value)
+export async function getSetting(key, fallback) ; setSetting(key, value)   // setSetting(key, undefined) DELETES the key
 export async function exportProject(projectId) -> Blob (application/json, '.msrl.json' package, all Blobs base64, hashes)
-export async function importProject(blobOrText) -> newProjectId   // verifies schema + sha256 of every original, throws on mismatch
-export async function verifyArchive() -> { ok, checked, problems: [] }
+                                                         // pre-flight size estimate -> ExportTooLargeError { estimatedBytes, limitBytes, blobBytes } above LIMITS.maxPackageBytes;
+                                                         // re-verifies everything import verifies (IntegrityError names the record)
+export async function importProject(blobOrText) -> newProjectId   // ImportTooLargeError above the limit; ImportError ("import: ...") otherwise.
+                                                         // Verifies: schema + record shape, no duplicate ids, per-kind references, sha256 of every original and labels blob,
+                                                         // configHash re-derived from config for EVERY analysis, outputHash re-derived from the decoded labels where present;
+                                                         // strips own __proto__/constructor/prototype keys; nothing is written if any check fails.
+export async function verifyArchive() -> { ok, checked, details, problems: [] }   // hashes + configHash + outputHash + config presence
 export async function storageInfo() -> { usage, quota, persisted }
 export async function requestPersistence() -> boolean
 export async function resetDatabase() -> 'deleted' | throws Error('blocked')
 ```
 Image metadata: `{ modality, polarity, channelNote, objective, na, umPerPixel, calibrationSource, group, bioReplicate, techReplicate, batch, fieldSelection, acquired, notes }`.
+Write validation: names are non-empty after trimming (stored trimmed); `width`/`height` positive integers or null; `metadata.umPerPixel` and `metadata.na` finite and > 0 or null; metadata string fields must be strings.
+PNG label import (`labels.js`): 16-bit grey -> 16-bit ids; indexed -> palette index; 8-bit RGB(A) -> grey mask or 24-bit ids; RGBA/grey+alpha with alpha 1..254 and 16-bit RGB(A) -> `UnsupportedPngError`; corrupt files -> `InvalidPngError`.
 
 ## 5. Pure science modules (ESM)
 ```js

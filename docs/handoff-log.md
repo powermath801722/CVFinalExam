@@ -43,3 +43,6 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 35 | B | Atlas → Iris | Forge issues 1 (BLOCKING stale views), 3 (err.stage='config', pointer decoder) | Fix pipeline | in progress; top-hat perf (Forge 2) waits on Lumen's review |
 | 36 | C | Atlas → Juno | All contracts + notes (pipeline, worker-client API, security notes) | Build SPA, charts, E2E, tests/run.mjs | in progress (parallel with Iris fix and Ledger fixes) |
 | 37 | B | Atlas → Probe | Forge's worker layer | Adversarial review (races, OOM, transfers, CSP) | in progress |
+| 38 | B | Euler → Atlas | Morphometry review of pipeline.js (probes in tests/adversarial/euler/) | APPROVE after B1 | B1 solidity polygon-based (ring 0.98, thin L 0.0016). N1 circularity grid bias (half-pixel disc r5 → 1.025; 10-px square 0.970), N2 solidity size dependence, N3 descriptors drift with downsampling, N4 minArea deletes watershed fragments, N5–N6 conventions, N7 no major/minor axes, N8 loose tests. Verified area, calibration, orientation (≤0.08°), opening/closing/fillHoles |
+| 39 | B | Atlas → Iris | Euler B1 (D10), N7 (D9), N4 code comment | Pipeline fixes | in progress (with K7) |
+| 40 | B | Atlas → Euler | N1–N6, N8 | docs/07, docs/22, tests/morphometry.test.mjs | in progress |

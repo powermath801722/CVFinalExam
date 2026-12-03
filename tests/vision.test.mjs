@@ -42,6 +42,65 @@ function assertContiguous(res) {
 const pixelArea = (W, H, [cx, cy, r]) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) n++; return n; };
 const plain = { background: { method: 'none' }, denoise: { method: 'none' }, morphology: { openRadius: 0 } };
 
+// ------------------------------------------------------------------ Wasm heap growth (regression, found by Forge)
+// Growing the Wasm heap detaches every existing typed-array view (length 0; writes silently dropped). Views taken before
+// a later Mat allocation therefore went stale: a fresh 128 MB instance returned count 0 on the first 2048² run.
+
+/** Run a script in a fresh Node process (fresh OpenCV instance, 128 MB heap); returns the last stdout line parsed as JSON. */
+async function runFresh(body) {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const script = `const load = require('./knowledge/_shared/load-opencv.cjs'); const P = require('./js/vision/pipeline.js');
+    load().then(cv => { ${body} }).catch(e => { console.error(e); process.exit(3); });`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: root, encoding: 'utf8', timeout: 300000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split('\n').pop());
+}
+
+// Forced growth: the first time the hooked function returns, allocate (and keep) a Mat larger than the whole heap, so the
+// heap MUST grow while the pipeline holds views. Hooks: distanceTransform and cvtColor(GRAY2RGB) are inside
+// watershedStage; medianBlur(…,3) is the QC noise estimate (default denoise is gaussian). Measured on the pre-fix code
+// (commit 04285ec): count 16 → 0 for both watershed hooks, QC noiseSigma 2.965 → 756.1 for the medianBlur hook.
+test('forced Wasm heap growth inside watershedStage / computeQC does not corrupt results (synthetic, subprocess)', async () => {
+  for (const fn of ['distanceTransform', 'cvtColor', 'medianBlur']) {
+    const o = await runFresh(`
+      const W = 256, d = new Uint8ClampedArray(W * W * 4);
+      for (let i = 0; i < W * W; i++) { const x = i % W, y = (i / W) | 0, n = ((i * 2654435761) >>> 0) % 9 - 4;
+        const v = (((x % 64) - 32) ** 2 + ((y % 64) - 32) ** 2 <= 144 ? 200 : 20) + n; d.set([v, v, v, 255], i * 4); }
+      const img = { data: d, width: W, height: W }, fn = ${JSON.stringify(fn)};
+      const ref = P.analyze(cv, img, {});
+      let hog = null;
+      const px = new Proxy(cv, { get(o, k) { if (k !== fn) return o[k]; return (...a) => { const r = o[k](...a);
+        if (!hog && (fn !== 'cvtColor' || a[2] === o.COLOR_GRAY2RGB)) hog = new o.Mat(Math.ceil(o.HEAPU8.length / 4096) + 1, 4096, o.CV_8UC1);
+        return r; }; } });
+      const h0 = cv.HEAPU8.length, r = P.analyze(px, img, {}), h1 = cv.HEAPU8.length; if (hog) hog.delete();
+      console.log(JSON.stringify({ hooked: !!hog, h0, h1, ref: ref.count, got: r.count,
+        labelsEqual: ref.labels.every((v, i) => v === r.labels[i]), qcEqual: JSON.stringify(ref.qc) === JSON.stringify(r.qc),
+        noiseRef: ref.qc.noiseSigma, noiseGot: r.qc.noiseSigma }));`);
+    console.log(`# forced growth after ${fn}: ` + JSON.stringify(o));
+    assert.ok(o.hooked && o.h1 > o.h0, fn + ': heap grew');
+    assert.equal(o.ref, 16); assert.equal(o.got, 16, fn);
+    assert.ok(o.labelsEqual, fn + ' labels'); assert.ok(o.qcEqual, fn + ' qc');
+  }
+});
+
+test('fresh OpenCV instance (128 MB heap): first 2048² default run equals the second and finds objects (subprocess)', async () => {
+  const o = await runFresh(`
+    const W = 2048, d = new Uint8ClampedArray(W * W * 4);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const j = (y * W + x) * 4;
+      const v = ((x % 70) - 35) ** 2 + ((y % 70) - 35) ** 2 <= 144 ? 200 : 20; d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255; }
+    const h0 = cv.HEAPU8.length, img = { data: d, width: W, height: W };
+    const a = P.analyze(cv, img, {}), h1 = cv.HEAPU8.length, b = P.analyze(cv, img, {});
+    let same = true; for (let i = 0; same && i < a.labels.length; i++) same = a.labels[i] === b.labels[i];
+    console.log(JSON.stringify({ h0, h1, a: a.count, b: b.count, same }));`);
+  console.log('# fresh-instance 2048²: ' + JSON.stringify(o));
+  assert.equal(o.h0, 134217728, 'starts at 128 MB');
+  assert.ok(o.h1 > o.h0, 'heap grew during the first run (the condition that triggered the bug)');
+  assert.equal(o.a, 29 * 29);   // 29×29 discs fully inside 2048² (70 px period, r = 12)
+  assert.equal(o.b, o.a); assert.ok(o.same);
+});
+
 // ------------------------------------------------------------------ API surface
 test('exports match the contract', () => {
   assert.equal(P.VERSION, '1.0.0');
@@ -159,6 +218,8 @@ test('normalizeConfig: invalid config throws, out-of-range values are clamped', 
   assert.throws(() => P.normalizeConfig({ invert: 'yes' }), /invert/);
   assert.throws(() => P.normalizeConfig({ calibration: { umPerPixel: -1 } }), /umPerPixel/);
   assert.throws(() => P.normalizeConfig([]), /object/);
+  assert.throws(() => P.normalizeConfig({ bogus: 1 }), e => e.stage === 'config');
+  assert.throws(() => P.analyze(cv, makeImage(4, 4, []), { channel: 'x' }), e => e.stage === 'config');
   assert.throws(() => P.analyze(cv, makeImage(10, 10, []), { instance: { method: 'stardist' } }), /instance.method/);
   assert.throws(() => P.analyze(cv, { data: new Uint8ClampedArray(10), width: 5, height: 5 }, {}), /length/);
   const c = P.normalizeConfig({ threshold: { blockSize: 50 }, denoise: { ksize: 4 }, instance: { alpha: 2 }, maxSide: 10 });
@@ -314,4 +375,16 @@ test('leak test (error path): Mats freed when OpenCV throws mid-pipeline', () =>
     try { P.analyze(failing, img, {}); assert.fail('should throw'); } catch (e) { assert.equal(e.message, 'injected'); assert.equal(e.stage, 'instance'); }
   }
   assert.equal(cv.HEAPU8.length, h0);
+});
+
+test('cvErrorMessage decodes numeric cv::Exception pointers; non-OpenCV pointers get a generic message', () => {
+  let ptr = null;
+  const t = P.scope();
+  try { const m = t(new cv.Mat(2, 2, cv.CV_8UC1)); cv.cvtColor(m, m, cv.COLOR_BGR2GRAY); } catch (e) { ptr = e; } finally { t.free(); }
+  assert.equal(typeof ptr, 'number');
+  assert.match(P.cvErrorMessage(cv, ptr), /^OpenCV\(4\.12\.0\).*Bad number of channels/s);
+  // heap-decoder fallback alone (as in a build without exceptionFromPtr)
+  const noEfp = new Proxy(cv, { get: (o, k) => (k === 'exceptionFromPtr' ? undefined : o[k]) });
+  assert.equal(P.decodeCvException(noEfp, ptr), P.decodeCvException(cv, ptr));
+  assert.match(P.cvErrorMessage(cv, 8), /exception pointer 8/);
 });

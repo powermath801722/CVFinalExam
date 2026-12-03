@@ -10,3 +10,12 @@
 | D6 | Step 9 | Seeds: demo 1, test 11–13, tuning 21–23 | Demo images are viewed during development, so kept out of both splits | — | Atlas (Verity) |
 | D7 | Step 9 | Routes without an id (`#/analyze/`, `#/compare/`, `#/validate/`, `#/quant/`) render an image/project picker | UX spec §6 (Wren): no dead-end views | Contract §6 amended | Atlas (Wren proposal) |
 | D8 | Step 9 | Group comparison requires ≥ 2 biological replicates per group for inference; 1 replicate = descriptive only | stats.js behaviour (Quinn) + UX §8 (Wren) agree | Small studies cannot be "tested" in-app | Atlas |
+
+## D9 — Major/minor axis lengths added to object output (additive)
+- Context: Euler review N7 — contract had `aspectRatio` only.
+- Decision: add `majorAxis = 4√λ1·scale`, `minorAxis = 4√λ2·scale` (moment ellipse, 1/12 convention) and `majorAxisUm`/`minorAxisUm` when calibrated. Additive; no field removed.
+- Owner: Iris (code), Euler (docs/tests). Date: Step 9.
+
+## D10 — Solidity is pixel-based
+- Context: Euler B1 — polygon/polygon solidity gives 0.98 for a ring and 0.0016 for a 1-px L.
+- Decision: `solidity = pixelArea / rasterisedHullPixels`, clamped ≤ 1 (docs/07 definition).

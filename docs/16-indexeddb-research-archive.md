@@ -17,9 +17,10 @@ https://developer.chrome.com/docs/devtools/storage/indexeddb .
 | 2 | `annotations` (id) | `byImage` | reference mask Blob, source (manual/import), annotator, history |
 | 2 | `validations` (id) | `byImage`, `byAnalysis` | metrics |
 | 2 | `history` (++auto) | `byTs` | append-only audit trail |
+| 3 | `history` | adds `byProject` | export reads only this project's audit entries |
 
-Migrations are **incremental** in `onupgradeneeded` (`if (oldVersion < 1) …; if (oldVersion < 2) …`), so a v1 database
-upgrades to v2 without data loss (tested with a fixture that creates v1 first).
+Migrations are **incremental** in `onupgradeneeded` (`if (oldVersion < 1) …; if (oldVersion < 2) …; if (oldVersion < 3) …`), so v0, v1 and v2 databases
+upgrade to v3 without data loss (tested with hand-built v1 and v2 fixtures that are created without `db.js`).
 
 ## Transactions
 * All writes for one analysis (analysis record + history entry) in **one** `readwrite` transaction on both stores —
@@ -40,6 +41,8 @@ requests persistence on first save, and warns at 80% of quota. **IndexedDB is no
 
 ## Integrity
 SHA-256 of each original (`crypto.subtle.digest`) stored and re-verified on export, import and on demand ("Verify archive").
+Analyses are additionally checked for `configHash` (re-derived from `config`) and, where labels are stored, `outputHash`
+(re-derived from the decoded label array); see "Import verification" below.
 
 ## Backup / restore / reset
 Export: JSON package (12). Import: validate schema version + hashes, then write in one transaction per project.
@@ -50,5 +53,21 @@ Reset: close connections → `indexedDB.deleteDatabase('microscope-lab')` → ha
 * v2 adds `byProject` indexes on `analyses`, `annotations`, `validations`; v1 analysis records get `projectId` back-filled from their image.
 * `history`: keyPath `seq` (autoIncrement), index `byTs`. v2 migration lifts legacy top-level `group` into `metadata.group` and marks `migratedFrom: 1`.
 * `outputHash` = SHA-256 of the raw Int32 label array (encoder-independent); `labelsSha256` = hash of the stored PNG Blob.
-* Export refuses to package an original that fails its hash; import assigns new ids and verifies every hash before writing.
-* Tested in Chromium 158 only (15/15, incl. rollback, blocked upgrade, tamper rejection); Firefox/Safari untested.
+* v3 adds `history.byProject` (incremental migration; existing entries already carry `projectId`, so the new index covers them). `exportProject` uses it instead of scanning the whole audit trail.
+* `configHash` is **always derived** by `saveAnalysis` (`sha256(canonicalJSON(config))`); a caller-supplied value is ignored. `config` is required (plain object). If `labelsBlob` and `outputHash` are both supplied, `outputHash` must equal the SHA-256 of the decoded Int32 label array (`IntegrityError` otherwise), so every saved analysis survives export → import.
+* Write validation (names non-empty after trim and stored trimmed, positive-integer width/height, `umPerPixel`/`na` finite > 0 or null, `setSetting(key, undefined)` deletes, by-parent lists throw `TypeError` on a falsy or present-but-empty id) — see docs/architecture.md §4.
+
+## Import verification (what `importProject` checks)
+In order, before anything is written (one transaction at the end; any failure = nothing written; errors are `ImportError`, messages start with `import:`):
+1. Size: Blob/text above `LIMITS.maxPackageBytes` → `ImportTooLargeError`. JSON parse; own `__proto__`/`constructor`/`prototype` keys are removed recursively (count stored in the import history entry as `strippedKeys`).
+2. Format `msrl`, `schemaVersion` 1..3, project is an object with a non-empty string name, `images` array; record counts ≤ `LIMITS.maxRecords` (history ≤ `LIMITS.maxHistory`); every non-blob string ≤ `LIMITS.maxStringChars`; nesting ≤ `LIMITS.maxDepth`.
+3. Every record is an object with a unique string id **per entity kind**; references are resolved with per-kind maps (a validation's `analysisId` must be an analysis, `annotationId` an annotation, both of the validation's image); metadata is a plain object; width/height positive integers; calibration values valid; annotations carry labels.
+4. SHA-256 of **every original** and **every labels blob**; for **every analysis** `configHash` re-derived from `config` (an analysis without a `config` object, or with a missing/different `configHash`, is rejected); `outputHash`, where labels are present, re-derived from the decoded label array and compared.
+5. New ids are assigned, history entries are flagged `imported` and remapped per entity kind. Original `image/*` types are kept; any other declared type becomes `application/octet-stream`.
+`exportProject` applies the same integrity checks before writing, so this app never produces a package it would refuse; if stored data fails a check (e.g. a legacy record), export throws `IntegrityError` naming the record and `verifyArchive()` lists the same problems.
+
+## Package size limit
+A package is one JSON string (base64 is 4/3 of the bytes). V8 caps strings at about 536 M characters, so `LIMITS.maxPackageBytes` is **400 MiB** of package text, i.e. about **300 MB of originals + label PNGs** per project. `exportProject` computes the estimate (base64 length + the JSON of every record) *before* encoding anything and throws `ExportTooLargeError { estimatedBytes, limitBytes, blobBytes }` — nothing is written or logged. `importProject` refuses larger input with `ImportTooLargeError`. Workaround: split the data over several projects and export each. Larger projects stay safe in IndexedDB; the limit only concerns `.msrl.json` export/import. (Chromium measured 2026-12 with the probe: a 500 MB export previously failed with `RangeError: Invalid string length`.)
+
+## PNG label import
+`pngBlobToLabels` parses the PNG itself (IHDR → chunks with CRC check → `DecompressionStream('deflate')` → unfilter, incl. Adam7) instead of using `createImageBitmap`/canvas, because those silently convert 16-bit to 8-bit, expand palettes and premultiply alpha. Mapping: grey 8/16-bit → value as id (up to 65535; Cellpose/StarDist/Fiji 16-bit exports work); grey 1/2/4-bit → scaled to 8-bit as the PNG spec defines (0/1 → 0/255); **indexed → the palette index** (palette colours ignored); RGB/RGBA 8-bit → grey mask when R=G=B everywhere, else the 24-bit encoding (R + 256·G + 65536·B); alpha 0 = background. Rejected with a named error: RGBA / grey+alpha with alpha 1–254 and 16-bit RGB/RGBA (`UnsupportedPngError`), corrupt/truncated/non-PNG data, decompression bombs, > 2^27 pixels (`InvalidPngError` / `UnsupportedPngError`). `tRNS` and colour-management chunks are ignored (the stored sample is the id). Our own 24-bit RGBA, A=255 encoding round-trips bit-exactly. JPEG/TIFF/BMP reference masks are not accepted (convert to PNG first).

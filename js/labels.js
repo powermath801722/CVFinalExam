@@ -10,6 +10,7 @@
 // grey; pass { mode: 'rgb24' } to force decoding of our own files.
 
 export const MAX_LABEL_ID = 0xFFFFFF;
+export const MAX_PNG_PIXELS = 2 ** 27; // 134 Mpx: larger label images are refused (encode and decode) before any allocation
 
 function checkDims(len, width, height, per) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
@@ -75,6 +76,9 @@ function canvasToPng(canvas) {
 }
 
 export async function labelsToPngBlob(labels, width, height) {
+  if (Number.isInteger(width) && Number.isInteger(height) && width * height > MAX_PNG_PIXELS) {
+    throw new RangeError(`labels: ${width}x${height} exceeds the ${MAX_PNG_PIXELS}-pixel limit`);
+  }
   const rgba = labelsToRGBA(labels, width, height);
   const canvas = makeCanvas(width, height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -99,7 +103,6 @@ export async function labelsToPngBlob(labels, width, height) {
 // tRNS and colour-management chunks (gAMA/iCCP/sRGB/cHRM) are ignored: the stored sample value is the id.
 // Errors: InvalidPngError (corrupt / not a PNG), UnsupportedPngError (valid PNG that cannot be mapped to ids safely).
 
-export const MAX_PNG_PIXELS = 2 ** 27; // 134 Mpx: larger images are refused before any allocation
 
 function pngErr(name, msg) { const e = new Error(`labels: ${msg}`); e.name = name; return e; }
 const invalidPng = m => pngErr('InvalidPngError', m);

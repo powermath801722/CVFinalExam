@@ -90,6 +90,11 @@ function heapBytes() {
 function decodeCvException(ptr) {
   var cv = self.cv;
   if (!cv) return null;
+  // Single source of truth: the decoder lives in js/vision/pipeline.js (shared with Node). Local copy kept as fallback
+  // in case the pipeline script failed to load.
+  if (self.MSRLPipeline && typeof self.MSRLPipeline.decodeCvException === 'function') {
+    try { return self.MSRLPipeline.decodeCvException(cv, ptr); } catch (_) { return null; }
+  }
   if (typeof cv.exceptionFromPtr === 'function') {
     try { var ex = cv.exceptionFromPtr(ptr); if (ex && ex.msg) return String(ex.msg); } catch (_) {}
   }
@@ -114,7 +119,7 @@ function errorMessage(e) {
     return msg || ('OpenCV error (exception pointer ' + e + '); possibly out of Wasm memory — try a smaller maxSide');
   }
   if (e && typeof e.message === 'string' && e.message) {
-    // pipeline.js wraps numeric exceptions as Error('OpenCV error <ptr>') when cv.exceptionFromPtr is missing: decode here.
+    // Older pipeline.js versions wrapped numeric exceptions as Error('OpenCV error <ptr>'); the current one decodes itself.
     var m = /^OpenCV error (\d+)$/.exec(e.message);
     if (m) { var decoded = decodeCvException(+m[1]); if (decoded) return decoded; }
     return e.message;
