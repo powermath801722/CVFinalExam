@@ -1078,3 +1078,21 @@ a.list__title { display: block; }
 /* N4: charts keep a readable minimum width and scroll sideways inside their own box (wrapper markup: Juno). */
 .chart__scroll { overflow-x: auto; max-width: 100%; }
 .chart__scroll svg { min-width: 480px; }
+
+/* ---- Sable review fixes, round 2 (Wren findings) ---- */
+/* (1) Phone nav: brand row + full-width nav row, with an end-edge fade as scroll cue (padding lets the last item clear the fade). */
+@media (max-width: 759.98px) {
+  .app__sidebar { flex-wrap: wrap; row-gap: var(--space-1); }
+  .app__sidebar .nav { flex: 1 1 100%; order: 2; padding-inline-end: var(--space-6);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+}
+/* (2) Project cards are <a class="card">: anchors are inline by default, which dropped the frame and underlined every line. */
+a.card { display: block; color: var(--text); text-decoration: none; }
+a.card:hover { color: var(--text); }
+a.card:hover .card__title { text-decoration: underline; text-underline-offset: 0.15em; }
+a.card:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+a.card .text-secondary { color: var(--text-secondary); }
+/* (3) WCAG 2.5.8 target size >= 24 x 24 CSS px. */
+.breadcrumb__list a { display: inline-flex; align-items: center; min-height: 24px; }
+.table th[aria-sort] button { min-height: 24px; min-width: 24px; }
+input[type="checkbox"]:not(.switch), input[type="radio"] { width: 24px; height: 24px; }
