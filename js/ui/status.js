@@ -126,6 +126,7 @@ export class StatusController {
       db: [`Could not ${v.verb || 'save'} in the browser archive: ${msg}. Nothing was changed.`, ['retry', 'troubleshoot']],
       'import-integrity': [`Import stopped: ${msg}`, ['dismiss']],
       worker: [`The image engine stopped unexpectedly${v.stage ? ` during ${stageLabel(v.stage).toLowerCase()}` : ''}${msg ? ` (${msg})` : ''}. Your stored data is unchanged.`, ['restart', 'copy']],
+      integrity: [`${msg} Run Verify archive to see which records are affected.`, ['verify', 'copy']],
       named: [msg, ['copy', 'dismiss']],
     };
     const [message, actions] = T[code] || T.named;
@@ -145,8 +146,10 @@ export class StatusController {
     if (name === 'QuotaExceededError') return ['quota', { message }];
     if (name === 'DecodeError') return ['decode', { name: extra.name }];
     if (name === 'UnsupportedImageError') return ['unsupported', { name: extra.name, what: err.what }];
-    if (name === 'ImportError' || name === 'ImportTooLargeError' || name === 'ExportTooLargeError' || name === 'IntegrityError'
-      || name === 'UnsupportedPngError' || name === 'InvalidPngError') return ['import-integrity', { message }];
+    if (name === 'IntegrityError') return ['integrity', { message }];
+    if (name === 'ExportTooLargeError' || name === 'ImportTooLargeError') return ['named', { message }];
+    if (name === 'UnsupportedPngError' || name === 'InvalidPngError') return ['named', { message: `${message}. Reference masks must be PNG: convert the mask to a lossless PNG and import it again.` }];
+    if (name === 'ImportError') return ['import-integrity', { message: message.replace(/^import:\s*/, '') }];
     if (name === 'NotFoundError' || name === 'TypeError' || name === 'RangeError' || name === 'InvalidStateError' || name === 'AbortError' || name === 'DataError') return ['db', { message, verb: extra.verb }];
     return ['named', { message }];
   }
@@ -300,6 +303,7 @@ export class StatusController {
       case 'storage': return B('Review storage', () => { this.clearError(); this.togglePopover(false); hk.navigate('#/archive#storage'); });
       case 'persist': return B('Request persistent storage', async () => { hk.requestPersistence && await hk.requestPersistence(); });
       case 'dismiss-storage': return B('Dismiss for this session', () => { this.storageDismissed = true; this.setBanner('storage', null); this.render(); });
+      case 'verify': return B('Verify archive', () => { this.clearError(); this.togglePopover(false); hk.navigate('#/archive#verify'); });
       case 'dismiss': return B('Dismiss', () => { this.clearError(); this.togglePopover(false, true); });
       default: return null;
     }

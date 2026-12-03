@@ -3,8 +3,8 @@
 // Each pinned number comes from Euler's review probes (OpenCV.js 4.12.0 vendored, Node). Its derivation is in
 // docs/22-mathematical-reference.md §"Morphometry: measured grid biases". The tests check the analytic value where one
 // exists, and otherwise PIN the measured grid bias so that a change in definition or convention shows up as a failure.
-// D9 (majorAxis/minorAxis) and D10 (pixel-based solidity) are docs/decision-log.md decisions; their tests fail
-// until those changes land in js/vision/pipeline.js.
+// D9 (majorAxis/minorAxis) and D10 (pixel-based solidity) are docs/decision-log.md decisions, implemented by Iris
+// in js/vision/pipeline.js (D10 hull rasterised with fillConvexPoly; the pinned solidity values depend on that).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -165,21 +165,21 @@ test('D9: majorAxis/minorAxis = 4√λ·scale, ratio = aspectRatio, µm variants
 // ------------------------------------------------------------------ solidity (D10)
 test('D10: solidity = pixel area / rasterised hull pixels — ring, thin L, thick L (synthetic)', () => {
   const ring = one(fromCv(100, 100, m => { cv.circle(m, new cv.Point(50, 50), 30, WHITE(), -1); cv.circle(m, new cv.Point(50, 50), 15, new cv.Scalar(0), -1); }));
-  close(ring.solidity, 0.734, 0.02, 'ring solidity (continuum 0.75; polygon/polygon gave 0.980)');
+  close(ring.solidity, 0.734, 0.005, 'ring solidity (continuum 0.75; polygon/polygon gave 0.980)');
   const L1 = one(fromCv(40, 40, m => { cv.line(m, new cv.Point(5, 30), new cv.Point(30, 30), WHITE(), 1); cv.line(m, new cv.Point(5, 5), new cv.Point(5, 30), WHITE(), 1); }));
   assert.equal(L1.area, 51);
-  close(L1.solidity, 0.145, 0.03, '1-px L solidity (polygon/polygon gave 0.0016)');
+  close(L1.solidity, 0.145, 0.005, '1-px L solidity (polygon/polygon gave 0.0016)');
   const L6 = one(fromCv(40, 40, m => { cv.rectangle(m, new cv.Point(5, 25), new cv.Point(30, 30), WHITE(), -1); cv.rectangle(m, new cv.Point(5, 5), new cv.Point(10, 30), WHITE(), -1); }));
   assert.equal(L6.area, 276);
-  close(L6.solidity, 0.592, 0.02, '6-px L solidity (continuum ≈ 0.58)');
+  close(L6.solidity, 0.592, 0.005, '6-px L solidity (continuum ≈ 0.58)');
 });
 
 test('D10: solidity of convex shapes ≤ 1, size-dependent for digital discs, 1 for squares (synthetic)', () => {
-  const pinned = { 5: 0.910, 10: 0.952, 20: 0.975, 50: 0.989 };   // pixel/hull-raster, measured with drawContours fill
+  const pinned = { 3: 0.829, 5: 0.910, 10: 0.941, 20: 0.969, 50: 0.988 };   // pixel / fillConvexPoly hull pixels (D10 as implemented)
   for (const [r, s] of Object.entries(pinned)) {
     const R = +r, S = 2 * R + 21, o = one(fromCv(S, S, m => cv.circle(m, new cv.Point(R + 10, R + 10), R, WHITE(), -1)));
     assert.ok(o.solidity > 0 && o.solidity <= 1);
-    close(o.solidity, s, 0.02, `disc solidity r=${R}`);
+    close(o.solidity, s, 0.005, `disc solidity r=${R}`);
   }
   const sq = one(fromCv(40, 40, m => cv.rectangle(m, new cv.Point(10, 10), new cv.Point(29, 29), WHITE(), -1)));
   close(sq.solidity, 1, 1e-9, 'square solidity');

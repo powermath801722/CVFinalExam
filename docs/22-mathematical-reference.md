@@ -28,7 +28,77 @@ covariance `C = [[μ20, μ11],[μ11, μ02]] / μ00`; eigenvalues `λ1,2 = (a+c)/
 
 ## Shape descriptors
 Equivalent diameter `√(4A/π)`; circularity `4πA/P²`; solidity `A/A_hull`; extent `A/(w h)`;
-aspect ratio `√(λ1/λ2)`; eccentricity `√(1 − λ2/λ1)`.
+aspect ratio `√(λ1/λ2)`; eccentricity `√(1 − λ2/λ1)`; major/minor axis `4√λ1`, `4√λ2` (D9).
+
+Implemented definitions (js/vision/pipeline.js):
+* `A` = pixel count of the label; `A_hull` = pixel count of the convex hull of the outer contour, rasterised with
+  `fillConvexPoly` (D10). Both are pixel counts, so solidity ≤ 1 and holes lower it.
+* `P` = `arcLength` of the **outer** 8-connected contour through boundary-pixel centres (`RETR_EXTERNAL`,
+  `CHAIN_APPROX_NONE`). Holes add nothing. P = 0 for a 1-px object, and then circularity = `null`.
+* Moments: pixel-centre sums with `μ20 += 1/12`, `μ02 += 1/12` (unit-square pixel extent). Orientation
+  `θ = ½ atan2(2μ11, μ20 − μ02)` in degrees, in (−90°, 90°], measured from +x toward +y with y down.
+* Units: with s = µm/px and analysis-to-original scale f, areas × (f·s)², lengths × f·s, centroid
+  `(c + ½)·f − ½` (pixel-centre convention), bbox `[x0·f, y0·f, w·f, h·f]` (pixel-edge convention).
+  Integrated intensity = Σ I × f² (INTER_AREA keeps the block mean).
+
+## Morphometry: measured grid biases
+All values were measured on **synthetic** shapes [E: measured, synthetic] with the vendored OpenCV.js 4.12.0 in Node,
+config: no background, no denoise, global threshold, no morphology, minArea 0, `cc`. They are pinned in
+`tests/morphometry.test.mjs`. "Gauss disc" means pixel (x, y) is inside iff (x−cx)² + (y−cy)² ≤ r². Such discs are identical
+to `cv.circle` output for integer centres.
+
+**Discs** (integer centre, then centre at +½ px)
+
+| r | A/πr² | P/2πr | circularity | circ. (½-px centre) | solidity (D10) |
+|---|---|---|---|---|---|
+| 3 | 1.026 | 1.025 | 0.977 | 1.290 | 0.829 |
+| 5 | 1.031 | 1.0495 | 0.936 | **1.025** | 0.910 |
+| 8 | 0.980 | 1.040 | 0.906 | **1.020** | — |
+| 10 | 1.009 | 1.0495 | 0.916 | 0.961 | 0.941 |
+| 20 | 1.000 | 1.0495 | 0.908 | 0.937 | 0.969 |
+| 40–50 | 1.000 | 1.0495 | 0.907–0.908 | 0.919 (r=40) | 0.988 (r=50) |
+
+**Axis-aligned squares** n×n (true circularity π/4 = 0.785; P = 4(n−1) exactly)
+
+| n | 5 | 10 | 20 | 50 | 100 |
+|---|---|---|---|---|---|
+| circularity | 1.227 | 0.970 | 0.870 | 0.818 | 0.801 |
+
+A 40-px square rotated by 0°/15°/30°/45° gives P/160 − 1 = 0 / +5.4 % / +5.7 % / −1.0 % and circularity 0.825/0.714/0.714/0.814.
+The alternative `4π·A_polygon/P²` is exact for squares (0.785 at every n) but low for discs (0.763 at r = 5, 0.891 at r = 50).
+Neither form is unbiased. We keep the pixel-area form, which is also the CellProfiler-style one, and document its bias [R].
+
+**Ellipse** `cv.ellipse` axes 60×30 (effective rendered semi-axes ≈ 60.5×30.5 → AR 1.984, e 0.8645; D9 majorAxis 121.15, minorAxis 60.92 at 30°):
+AR 1.977–1.989, e 0.863–0.864, orientation within 0.08° of the drawing angle at 0°, 30°, 45°, 60°, 89°, 90°, 120° (→ −60°),
+−30°, 135° (→ −45°). Centroid error ≤ 0.04 px. A 26-px line gives AR = 26 exactly (1/12 term).
+
+**Holes / thin shapes** (solidity: before D10 polygon/polygon → after D10 pixel/hull-raster)
+ring R=30, r=15 with fillHoles off: 0.980 → 0.734 (continuum 0.75). Area 2112 (filled 2821), P/2πR = 1.0495 in both
+cases, circularity 0.678 (filled 0.906). 1-px-wide L (A = 51): 0.0016 → 0.145. 6-px-wide L (A = 276): 0.531 → 0.592 (continuum ≈ 0.58).
+
+**Downsampling** (Gauss disc r = 40, intensity 200, 600×400; threshold 99 so the masks are comparable)
+
+| maxSide | scale | area (full 5025) | perimeter (full 263.8) | circularity (full 0.908) | integrated intensity / full |
+|---|---|---|---|---|---|
+| 300 | 2 | 5088 | 259.3 | 0.951 | 0.995 |
+| 200 | 3 | 5049 | 256.8 | 0.962 | 0.983 |
+| 150 | 4 | 5056 | 252.5 | 0.997 | 0.980 |
+
+Centroid error ≤ 0.27 px. bbox is quantised to multiples of the scale. Non-square downsampling uses a single scale:
+3001×1001 → 2048×683 gives x-scale 1.46533 and y-scale 1.46559 (0.02 %, negligible).
+
+**Morphology operations** (ellipse SE, `getStructuringElement(MORPH_ELLIPSE, 2r+1)`; the r = 1 SE is the 3×3 cross)
+* Opening with radius r removes bars ≤ 2r px wide and keeps bars 2r+1 px wide (r = 1, 2, 3). It removes 1-px specks and
+  keeps an r = 8 disc (197 → ≥ 195 px).
+* Closing with radius 2 bridges gaps ≤ 4 px but not 5.
+* Hole filling uses a 4-connected flood fill from a padded border, which is the consistent dual of 8-connected
+  foreground. It also fills background enclosed by a cluster of touching objects [R].
+* minArea runs per component before watershed and per instance after it. An instance below minArea is deleted, not merged.
+  Measured: mask 1508 px, fragment 331 px, minArea 332 → 331 px unlabelled. removeBorder runs once, per instance.
+
+**Consequences [R].** Compare circularity and solidity only between objects of similar size and at the same analysis
+scale. Treat circularity > 1 as a digitisation artefact below about 200 px². Shape thresholds such as "round" must be
+calibrated on discs of the expected size. Area is accurate to ±2 % only from r ≥ 10 px.
 
 ## Validation
 Dice `2|P∩G|/(|P|+|G|)`; IoU `|P∩G|/|P∪G|`; `Dice = 2J/(1+J)`; precision `TP/(TP+FP)`; recall `TP/(TP+FN)`;
