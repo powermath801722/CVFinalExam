@@ -12,7 +12,7 @@ https://web.dev/articles/optimize-long-tasks ; WCAG 2.2 https://www.w3.org/TR/WC
 | Gray 8U working Mats (~6 live) | 6N | 24 MB | 96 MB |
 | Float32 distance transform | 4N | 16 MB | 64 MB |
 | Int32 labels / markers (2) | 8N | 32 MB | 128 MB |
-| **Peak (approx.)** | ~22N | ~92 MB | ~370 MB |
+| **Peak (approx.)** | ~22N *(early estimate — superseded: measured peak = 6.8 MiB + 5·W·H + ≤43.4·w·h, ≤63.4·w·h with gaussianDivide; see [performance-report.md](performance-report.md), D15 amendment 2)* | ~92 MB | ~370 MB |
 
 With a 1 GB Wasm ceiling (measured) and JS-side copies, **4096² is the practical upper bound**; the default cap is
 2048 px on the longest side for interactive work, 4096 for "full-resolution" runs. Larger images are downsampled

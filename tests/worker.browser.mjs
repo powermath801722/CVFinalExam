@@ -283,10 +283,10 @@ try {
     out.workerNext = (await rw2.call({ type: 'memory' })).type; rw2.w.terminate();
     return out;
   });
-  check('B2 client pre-flight refuses 14000² plain RGBA (748 MiB; est. 1072 MB) with reason too-large; no respawn; next job OK',
+  check('B2 client pre-flight refuses 14000² plain RGBA (748 MiB; est. 1190 MB) with reason too-large; no respawn; next job OK',
     rp.big && rp.big.reason === 'too-large' && rp.big.stage === 'preflight' && rp.next > 0 && rp.spawned === 0, rp.big && rp.big.message);
   check('B2 RGBA rule refuses 14500² (802 MiB > 768 MiB)', /limit 768 MiB/.test(rp.rgba), rp.rgba);
-  check('B2 footprint rule refuses 13000² (845+92 MB est.)', /Estimated Wasm memory/.test(rp.footprint), rp.footprint);
+  check('B2 footprint rule refuses 13000² (8+845+201 MB est.)', /Estimated Wasm memory/.test(rp.footprint), rp.footprint);
   check('B2 worker pre-flight refuses 14000² before Wasm (code too-large, not fatal)', rp.worker.type === 'error' && rp.worker.code === 'too-large' && !rp.worker.fatal && rp.workerNext === 'result',
     `${rp.worker.message} [${rp.worker.stage}]`);
   check('N4 plain-object validation (safe-integer dims, typed data)', /safe integers/.test(rp.badDims) && /Uint8ClampedArray or Uint8Array/.test(rp.badType), `${rp.badDims} | ${rp.badType}`);
@@ -311,6 +311,46 @@ try {
   check('N2 42 synchronous restart/cancel calls spawn exactly one worker', rn.spawned === 1, `spawned ${rn.spawned}`);
   check('N6 info.heap updated by error replies', rn.heapAfterError > 0, `heap ${rn.heapAfterError}`);
   check('N8 watchdog scales with pixels (10 s/MP, floor 60 s)', rn.timeout512 === 60000 && Math.round(rn.timeout4096) === 167772, `512²: ${rn.timeout512} ms, 4096² full: ${Math.round(rn.timeout4096)} ms`);
+
+  // ---------------- D15 amendment 2 (K8): recalibrated footprint — boundaries and real runs in Chromium ----------------
+  // Largest accepted squares per (maxSide, background) class, from est = 8 MiB + 5·W·H + (48 | 70 gaussianDivide)·w·h ≤ 900 MB.
+  const BOUNDS = [[4096, 'tophat', 4154], [4096, 'gaussianDivide', 3447], [2048, 'tophat', 11749], [2048, 'gaussianDivide', 10936], [1024, 'tophat', 12971], [1024, 'gaussianDivide', 12792]];
+  const rb = await page.evaluate((B) => B.map(([ms, bg, n]) => {
+    const cfg = { background: { method: bg } }; const ok = (k) => { try { T.preflight(k, k, ms, cfg); return true; } catch (e) { return e.reason === 'too-large' ? false : e.message; } };
+    return { ms, bg, n, acceptN: ok(n), refuseN1: ok(n + 1) === false };
+  }), BOUNDS);
+  check('K8 pre-flight boundaries: largest accepted square per maxSide × background class, next size refused',
+    rb.every((r) => r.acceptN === true && r.refuseN1), rb.map((r) => `${r.ms}/${r.bg}: ${r.n}² ${r.acceptN === true ? 'ok' : 'REFUSED'}, ${r.n + 1}² ${r.refuseN1 ? 'refused' : 'ACCEPTED'}`).join('; '));
+  const rc = await page.evaluate(() => {
+    const t = (w, h, ms, cfg) => { try { return Math.round(T.preflight(w, h, ms, cfg).estimatedBytes / 1e6) + ' MB ok'; } catch (e) { return 'refused'; } };
+    return { d4096: t(4096, 4096, 4096), g4096: t(4096, 4096, 4096, { background: { method: 'gaussianDivide' } }), o8192at4096: t(8192, 8192, 4096), o8192at2048: t(8192, 8192, 2048) };
+  });
+  check('K8 4096² full-res default accepted; 4096² gaussianDivide and 8192²→4096 refused (measured peaks: OOM at 1015 MiB / 1015.6 MiB); 8192²→2048 accepted',
+    /ok$/.test(rc.d4096) && rc.g4096 === 'refused' && rc.o8192at4096 === 'refused' && /ok$/.test(rc.o8192at2048), JSON.stringify(rc));
+
+  // Real runs at the boundary with memory-worst configs (CLAHE + adaptive blockSize 255 + watershed; gaussianDivide or top-hat).
+  // Peak = sbrk high-water read inside the worker: HEAPU32[DYNAMICTOP_PTR>>2], DYNAMICTOP_PTR = 1754704 in the vendored
+  // opencv.js 4.12.0 build (dlmalloc never trims here, so the value after a job on a fresh worker is the job's peak).
+  const MEMWORST = (bg) => ({ background: { method: bg, radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, instance: { method: 'watershed' } });
+  for (const [ms, bg, n] of BOUNDS.slice(0, 5)) {
+    const wkM = await newWorkerOf(page, () => page.evaluate(async () => { window.cm = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 300000 }); await cm.init(); }));
+    const ptrOk = await wkM.evaluate(() => { const v = self.cv.HEAPU32[1754704 >> 2]; return v > 0 && v <= self.cv.HEAPU8.length; });
+    const rm = await page.evaluate(async ([ms, n, cfg]) => {
+      const data = new Uint8ClampedArray(n * n * 4);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = 4 * (y * n + x); const v = (((x >> 5) + (y >> 5)) & 1) ? 200 : 60; data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255; }
+      const est = T.preflight(n, n, ms, cfg).estimatedBytes; const t0 = performance.now(); let res, err = null;
+      try { res = await cm.analyze({ data, width: n, height: n }, { ...cfg, maxSide: ms }, { transfer: true }); } catch (e) { err = `${e.reason}/${e.stage}: ${e.message}`; }
+      const s = (performance.now() - t0) / 1000; const heap = (await cm.memory()).heap;
+      const follow = (await cm.analyze(T.makeImage(256, 2), {})).count;
+      return { est, s, err, count: res && res.count, aw: res && res.width, heap, follow };
+    }, [ms, n, MEMWORST(bg)]);
+    const peak = await wkM.evaluate(() => self.cv.HEAPU32[1754704 >> 2]);
+    await page.evaluate(() => cm.dispose());
+    const MiB = (b) => (b / 2 ** 20).toFixed(1);
+    check(`K8 Chromium: ${n}² ${bg} memory-worst @maxSide ${ms} (largest accepted) completes; peak ≤ estimate ≤ 858 MiB < 1024 MiB`,
+      ptrOk && !rm.err && rm.count > 0 && peak <= rm.est && peak < 1024 * 2 ** 20 && rm.follow > 0,
+      rm.err || `count ${rm.count} (analysed ${rm.aw}²), ${rm.s.toFixed(1)} s, peak ${MiB(peak)} MiB, est ${MiB(rm.est)} MiB, heap ${MiB(rm.heap)} MiB, follow-up count ${rm.follow}`);
+  }
 } catch (e) {
   check('test harness', false, e && e.stack || String(e));
 } finally {

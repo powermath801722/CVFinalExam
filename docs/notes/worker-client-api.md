@@ -28,13 +28,17 @@ vc.cancel(); vc.restart(); vc.dispose();
 ## Pre-flight size refusal (B2, D15)
 Runs in the client at enqueue (Blob: after decode, before posting) and again in the worker before any Wasm call.
 * `width·height·4 > 768 MiB` → refused.
-* `5·W·H + 22·w·h > 900 MB` → refused (W×H original; w×h analysis size after `maxSide`, clamped to 64…4096 as in the pipeline).
-  For images above `maxSide` the 22·w·h term is ≤ `maxSide²·22 B` (D15); the `5·W·H` term covers the RGBA + grey copies the
-  pipeline holds at original size before `INTER_AREA` downsampling.
+* `8 MiB + 5·W·H + k·w·h > 900 MB` → refused, with `k = 48` B per analysis px, or `k = 70` when `background.method` is
+  `'gaussianDivide'` (W×H original; w×h analysis size after `maxSide`, clamped to 64…4096 as in the pipeline). The `5·W·H` term
+  covers the RGBA + grey copies the pipeline holds at original size until the job ends.
+* Coefficients (D15 amendment 2, K8) come from the measured sbrk high-water mark of pipeline 1.1.0, fresh module per case, in Node
+  and Chromium [measured, synthetic]: ≤ 43.4 B/analysis px (top-hat r ≤ 250, bilateral 21, median, CLAHE, adaptive, watershed),
+  ≤ 63.4 with gaussianDivide, 5.00 B/original px, 6.8 MiB static. Every accepted job peaks ≤ 858 MiB; this build's
+  `WebAssembly.Memory` maximum is fixed at 1024 MiB. Largest accepted squares and the evidence: `docs/performance-report.md` §5.
 * Rejection: `Error` with `name 'ImageTooLargeError'`, `reason 'too-large'`, `code 'too-large'`, `stage 'preflight'` and a readable
-  message. The worker is not restarted; the next job runs normally. `preflight(w, h, maxSide)` is exported for UI pre-checks.
-* Caveat [measured]: 22 B/px is the docs/15 estimate. In Node, 4096² analysed at full size grows the Wasm heap to 1024 MB
-  (`node benchmarks/bench.mjs`), so the real peak is above 512 MB. Full-size 4096² runs are therefore close to the ceiling.
+  message. The worker is not restarted; the next job runs normally. `preflight(w, h, maxSide, config?)` and
+  `estimateFootprint(W, H, w, h, config?)` are exported for UI pre-checks; without `config` the default (top-hat) coefficient is
+  used, but jobs are always checked with their own config.
 
 ## States (`onState(state, detail)`)
 | Situation | Sequence |

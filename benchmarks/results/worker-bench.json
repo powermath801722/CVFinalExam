@@ -1,0 +1,338 @@
+{
+  "note": "SYNTHETIC images (benchmarks/bench.mjs generator, seed 42); Chromium worker via js/worker-client.js; ImageBitmap source copied per job (transfer:false).",
+  "command": "node benchmarks/bench-worker.mjs ",
+  "env": {
+    "chromium": "158.0.8127.36",
+    "platform": "linux 6.18.44-fc-v1157 x64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "totalMemGB": 15.7,
+    "date": "2026-12-03T21:06:44.030Z",
+    "opencv": "4.12.0",
+    "pipelineVersion": "1.1.0"
+  },
+  "rows": [
+    {
+      "case": "512² default",
+      "size": 512,
+      "analysisSize": "512x512",
+      "config": {},
+      "runs": 5,
+      "count": 81,
+      "warmupCount": 81,
+      "consistent": true,
+      "warmupRoundTripMs": 301.6,
+      "roundTripMsMedian": 139.9,
+      "roundTripMsRuns": [
+        139.9,
+        130.7,
+        131.7,
+        147.6,
+        183.2
+      ],
+      "workerTotalMsMedian": 136.8,
+      "overheadMsMedian": 3.1,
+      "stagesMsMedian": {
+        "decode": 0,
+        "channel": 0.5,
+        "background": 40.5,
+        "denoise": 4.9,
+        "clahe": 0,
+        "threshold": 0.7,
+        "morphology": 5.1,
+        "instance": 15,
+        "measure": 6.9,
+        "qc": 55.5,
+        "preview": 1.5,
+        "total": 136.8
+      },
+      "heapMiB": 128,
+      "peakSbrkMiB": 18.3,
+      "defaultWatchdogMs": 60000,
+      "slowestRunVsWatchdog": 0.005,
+      "heavy": false
+    },
+    {
+      "case": "1024² default",
+      "size": 1024,
+      "analysisSize": "1024x1024",
+      "config": {},
+      "runs": 5,
+      "count": 338,
+      "warmupCount": 338,
+      "consistent": true,
+      "warmupRoundTripMs": 688.8,
+      "roundTripMsMedian": 526.7,
+      "roundTripMsRuns": [
+        491.7,
+        526.7,
+        588,
+        504.2,
+        604.6
+      ],
+      "workerTotalMsMedian": 516.3,
+      "overheadMsMedian": 10.4,
+      "stagesMsMedian": {
+        "decode": 0,
+        "channel": 2,
+        "background": 158.2,
+        "denoise": 19,
+        "clahe": 0.1,
+        "threshold": 2.6,
+        "morphology": 23,
+        "instance": 61.3,
+        "measure": 27.2,
+        "qc": 218.2,
+        "preview": 5.7,
+        "total": 516.3
+      },
+      "heapMiB": 128,
+      "peakSbrkMiB": 52.8,
+      "defaultWatchdogMs": 60000,
+      "slowestRunVsWatchdog": 0.011,
+      "heavy": false
+    },
+    {
+      "case": "2048² default",
+      "size": 2048,
+      "analysisSize": "2048x2048",
+      "config": {},
+      "runs": 5,
+      "count": 1417,
+      "warmupCount": 1417,
+      "consistent": true,
+      "warmupRoundTripMs": 3453.1,
+      "roundTripMsMedian": 2437.2,
+      "roundTripMsRuns": [
+        2245,
+        2715.6,
+        2437.2,
+        2108.7,
+        3039.4
+      ],
+      "workerTotalMsMedian": 2392.6,
+      "overheadMsMedian": 44.6,
+      "stagesMsMedian": {
+        "decode": 0,
+        "channel": 11.3,
+        "background": 666.5,
+        "denoise": 75,
+        "clahe": 0.1,
+        "threshold": 11.3,
+        "morphology": 98,
+        "instance": 361.4,
+        "measure": 123.5,
+        "qc": 932.2,
+        "preview": 48.6,
+        "total": 2392.6
+      },
+      "heapMiB": 256,
+      "peakSbrkMiB": 194.8,
+      "defaultWatchdogMs": 60000,
+      "slowestRunVsWatchdog": 0.058,
+      "heavy": false
+    },
+    {
+      "case": "4096² default",
+      "size": 4096,
+      "analysisSize": "2048x2048",
+      "config": {},
+      "runs": 5,
+      "count": 5683,
+      "warmupCount": 5683,
+      "consistent": true,
+      "warmupRoundTripMs": 3234.3,
+      "roundTripMsMedian": 2889.8,
+      "roundTripMsRuns": [
+        2509.1,
+        3129.7,
+        2954.7,
+        2667.8,
+        2889.8
+      ],
+      "workerTotalMsMedian": 2718,
+      "overheadMsMedian": 171.8,
+      "stagesMsMedian": {
+        "decode": 0,
+        "channel": 46.5,
+        "background": 908.7,
+        "denoise": 77.8,
+        "clahe": 0.1,
+        "threshold": 13.1,
+        "morphology": 101.3,
+        "instance": 286.3,
+        "measure": 213.9,
+        "qc": 910.9,
+        "preview": 22.8,
+        "total": 2718
+      },
+      "heapMiB": 512,
+      "peakSbrkMiB": 259,
+      "defaultWatchdogMs": 60000,
+      "slowestRunVsWatchdog": 0.054,
+      "heavy": false
+    },
+    {
+      "case": "4096² maxSide=4096",
+      "size": 4096,
+      "analysisSize": "4096x4096",
+      "config": {
+        "maxSide": 4096
+      },
+      "runs": 5,
+      "count": 5683,
+      "warmupCount": 5683,
+      "consistent": true,
+      "warmupRoundTripMs": 11893.7,
+      "roundTripMsMedian": 10123.3,
+      "roundTripMsRuns": [
+        9911.4,
+        10530.4,
+        10039.3,
+        11371.3,
+        10123.3
+      ],
+      "workerTotalMsMedian": 9950.4,
+      "overheadMsMedian": 172.9,
+      "stagesMsMedian": {
+        "decode": 0,
+        "channel": 35.4,
+        "background": 3165.8,
+        "denoise": 354.2,
+        "clahe": 0.1,
+        "threshold": 46.9,
+        "morphology": 348.3,
+        "instance": 1483.1,
+        "measure": 416.2,
+        "qc": 4002.5,
+        "preview": 84.6,
+        "total": 9950.4
+      },
+      "heapMiB": 1024,
+      "peakSbrkMiB": 759,
+      "defaultWatchdogMs": 167772,
+      "slowestRunVsWatchdog": 0.071,
+      "heavy": false
+    },
+    {
+      "case": "4096² heavy top-hat",
+      "size": 4096,
+      "analysisSize": "4096x4096",
+      "config": {
+        "background": {
+          "method": "tophat",
+          "radius": 250
+        },
+        "denoise": {
+          "method": "bilateral",
+          "sigma": 1,
+          "ksize": 21
+        },
+        "clahe": {
+          "enabled": true,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveGaussian",
+          "blockSize": 255,
+          "C": -5
+        },
+        "instance": {
+          "method": "watershed"
+        },
+        "maxSide": 4096
+      },
+      "runs": 1,
+      "count": 5683,
+      "warmupCount": 5683,
+      "consistent": true,
+      "warmupRoundTripMs": 71715.9,
+      "roundTripMsMedian": 66345.7,
+      "roundTripMsRuns": [
+        66345.7
+      ],
+      "workerTotalMsMedian": 66191.5,
+      "overheadMsMedian": 154.2,
+      "stagesMsMedian": {
+        "decode": 0.1,
+        "channel": 49.2,
+        "background": 22283.6,
+        "denoise": 11521.6,
+        "clahe": 142.2,
+        "threshold": 6502.5,
+        "morphology": 341.6,
+        "instance": 1359,
+        "measure": 376.5,
+        "qc": 23520.4,
+        "preview": 94.7,
+        "total": 66191.5
+      },
+      "heapMiB": 1024,
+      "peakSbrkMiB": 775,
+      "defaultWatchdogMs": 167772,
+      "slowestRunVsWatchdog": 0.427,
+      "heavy": true
+    },
+    {
+      "case": "3447² heavy gaussianDivide",
+      "size": 3447,
+      "analysisSize": "3447x3447",
+      "config": {
+        "background": {
+          "method": "gaussianDivide",
+          "radius": 250
+        },
+        "denoise": {
+          "method": "bilateral",
+          "sigma": 1,
+          "ksize": 21
+        },
+        "clahe": {
+          "enabled": true,
+          "clipLimit": 2,
+          "tiles": 8
+        },
+        "threshold": {
+          "method": "adaptiveGaussian",
+          "blockSize": 255,
+          "C": -5
+        },
+        "instance": {
+          "method": "watershed"
+        },
+        "maxSide": 4096
+      },
+      "runs": 1,
+      "count": 4018,
+      "warmupCount": 4018,
+      "consistent": true,
+      "warmupRoundTripMs": 61229.9,
+      "roundTripMsMedian": 58379.8,
+      "roundTripMsRuns": [
+        58379.8
+      ],
+      "workerTotalMsMedian": 58256.6,
+      "overheadMsMedian": 123.2,
+      "stagesMsMedian": {
+        "decode": 0.1,
+        "channel": 30.2,
+        "background": 31368,
+        "denoise": 7663,
+        "clahe": 96.4,
+        "threshold": 2976.6,
+        "morphology": 258.7,
+        "instance": 781.7,
+        "measure": 221.3,
+        "qc": 14799.5,
+        "preview": 61,
+        "total": 58256.6
+      },
+      "heapMiB": 1024,
+      "peakSbrkMiB": 766.2,
+      "defaultWatchdogMs": 118818,
+      "slowestRunVsWatchdog": 0.515,
+      "heavy": true
+    }
+  ]
+}

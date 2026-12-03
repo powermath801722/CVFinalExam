@@ -14,7 +14,7 @@ Large images, slow jobs, memory warnings, benchmarks.
 Cap longest side (2048 interactive / 4096 full); downsample with INTER_AREA and record factor; measure per-stage timings; rAF heartbeat for responsiveness.
 
 ## Mathematical definitions
-Peak ≈ 22·W·H bytes.
+Peak ≈ 6.8 MiB + 5·W·H + ≤43.4·w·h bytes (W×H original, w×h analysis; measured sbrk high-water mark).
 
 ## Scientific considerations
 —

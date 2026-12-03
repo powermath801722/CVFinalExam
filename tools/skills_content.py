@@ -92,7 +92,7 @@ mistakes="Non-canonical JSON → different hashes for identical configs; unseede
 src="docs/12; Wilkinson 2016", ex="knowledge/indexeddb-expert/examples/")
 S["webassembly"] = dict(when="Loading, memory, performance and threading questions about Wasm.",
 proc="Know the build: SINGLE_FILE, no pthreads, heap 128 MB → ~1 GB max (measured). Report heap after jobs. Never assume memory shrinks.",
-math="Memory budget ≈ 22 bytes/pixel peak (docs/15).", sci="—", std="Separate .wasm files need `application/wasm` for streaming compile.",
+math="Measured peak ≈ 6.8 MiB + 5·W·H + ≤43.4·w·h bytes (≤63.4 with gaussianDivide); heap max 1024 MiB (docs/performance-report.md, D15 amendment 2).", sci="—", std="Separate .wasm files need `application/wasm` for streaming compile.",
 mistakes="Reading stale HEAP views after growth; expecting GC to free Mats.", verify="Heap stable after 20 repeated jobs.",
 src="https://webassembly.org ; MDN WebAssembly; Haas 2017; Jangda 2019", ex="knowledge/wasm-expert/examples/")
 S["web-workers"] = dict(when="Running OpenCV off the main thread.",
@@ -102,7 +102,7 @@ mistakes="Lost promises after a crash; copying large buffers instead of transfer
 src="MDN Web Workers; MDN Transferable objects", ex="knowledge/wasm-expert/examples/")
 S["browser-performance"] = dict(when="Large images, slow jobs, memory warnings, benchmarks.",
 proc="Cap longest side (2048 interactive / 4096 full); downsample with INTER_AREA and record factor; measure per-stage timings; rAF heartbeat for responsiveness.",
-math="Peak ≈ 22·W·H bytes.", sci="—", std="Report median of 5 runs + environment.", mistakes="Benchmarking first (cold) run only.",
+math="Peak ≈ 6.8 MiB + 5·W·H + ≤43.4·w·h bytes (W×H original, w×h analysis; measured sbrk high-water mark).", sci="—", std="Report median of 5 runs + environment.", mistakes="Benchmarking first (cold) run only.",
 verify="benchmarks/bench.mjs output committed in performance report.", src="docs/15; web.dev long tasks", ex="benchmarks/")
 S["indexeddb"] = dict(when="Any persistence.",
 proc="""open('microscope-lab', 2); onupgradeneeded with `if (oldVersion < 1)`, `if (oldVersion < 2)`; onblocked → banner; db.onversionchange → close.

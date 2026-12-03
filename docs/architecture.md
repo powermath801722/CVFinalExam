@@ -99,8 +99,9 @@ Every request gets exactly one `result`/`ready` or `error`. Requests run seriall
 * `imageData` = `{data: Uint8ClampedArray|Uint8Array, width, height}` with positive safe-integer dims and `data.length = w·h·4`.
 * Order per image request: `normalizeConfig` (stage `config`) → input checks (`decode`) → **pre-flight** (`preflight`, D15) →
   ImageBitmap → OffscreenCanvas → ImageData → pipeline. No Wasm call happens before pre-flight passes.
-* Pre-flight refuses (`code:'too-large'`, not fatal) when `w·h·4 > 768 MiB` or `5·W·H + 22·w·h > 900 MB`
-  (W×H original, w×h analysis size after `maxSide`; the second term is ≤ `maxSide²·22 B`, D15).
+* Pre-flight refuses (`code:'too-large'`, not fatal) when `W·H·4 > 768 MiB` or `8 MiB + 5·W·H + k·w·h > 900 MB`
+  (W×H original, w×h analysis size after `maxSide`; k = 48 B, or 70 B with `gaussianDivide`; D15 amendment 2, measured
+  peak ≤ 43.4 / 63.4 B per analysis px — docs/performance-report.md §5).
 * `code`: `'too-large' | 'oom' | 'wasm-exception' | 'runtime' | 'poisoned' | 'internal'`. `fatal:true` for an undecodable numeric
   throw, `WebAssembly.RuntimeError`, abort, "null function", out-of-bounds, or an OpenCV out-of-memory message. After a fatal error
   the worker is poisoned: later requests get a fatal error without touching Wasm (`memory` reports `poisoned:true`).

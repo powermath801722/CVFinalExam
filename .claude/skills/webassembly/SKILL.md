@@ -14,7 +14,7 @@ Loading, memory, performance and threading questions about Wasm.
 Know the build: SINGLE_FILE, no pthreads, heap 128 MB → ~1 GB max (measured). Report heap after jobs. Never assume memory shrinks.
 
 ## Mathematical definitions
-Memory budget ≈ 22 bytes/pixel peak (docs/15).
+Measured peak ≈ 6.8 MiB + 5·W·H + ≤43.4·w·h bytes (≤63.4 with gaussianDivide); heap max 1024 MiB (docs/performance-report.md, D15 amendment 2).
 
 ## Scientific considerations
 —

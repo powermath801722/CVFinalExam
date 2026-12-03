@@ -149,7 +149,7 @@ A package is limited to about 400 MiB of package text (about 300 MB of originals
 
 ### L20. Large images are downsampled; memory is capped
 - The analysis side is capped by `maxSide`: default 2048 px, allowed 64 to 4096 px. Results are converted back to original pixels, but the analysis runs on the downsampled image, so fine detail can be lost (architecture section 1, "Spatial parameters are in analysis pixels").
-- At full resolution (4096²), the Wasm heap reaches the 1024 MB ceiling, which is an out-of-memory risk (K8). The default 2048² keeps the heap at about 256 MB (K8).
+- The Wasm heap is capped at 1024 MiB in this OpenCV.js build. Pre-flight uses measured coefficients (8 MiB + 5·W·H + 48·w·h, +22·w·h for gaussianDivide) so every accepted job peaks at ≤ 858 MiB; e.g. full-resolution 4096² is accepted except with gaussianDivide (limit 3447²), and 8192² at maxSide 4096 is refused (K8 fixed; [performance-report.md](performance-report.md)) [measured, synthetic].
 - Pre-flight refuses an image whose RGBA buffer is above 768 MiB, or whose estimated footprint is above 900 MB (decision D15). These limits were set from measurements in Chromium and Node; other browsers may have lower ceilings [U].
 - **Evidence:** [docs/15](15-browser-performance.md) (4096² is the practical upper bound with a 1 GB Wasm ceiling); D15 and K8 in [decision-log.md](decision-log.md) and [known-issues.md](known-issues.md).
 - **What to do:** keep `maxSide` at the default unless you need more detail, and expect slower runs on large images.
@@ -201,7 +201,7 @@ All data stays in the browser. An export package (`.msrl.json`) contains the ori
 | K2 | `backgroundCV` is offset-dependent, not an evenness measure | [known-issues.md](known-issues.md) |
 | K4 | IndexedDB tested only in Chromium | [known-issues.md](known-issues.md) |
 | K5 | External links not checked live | [known-issues.md](known-issues.md) |
-| K8 | 4096² reaches the 1024 MB heap | [known-issues.md](known-issues.md) |
+| K8 | Memory pre-flight recalibrated (fixed; coefficients specific to pipeline 1.1.0) | [known-issues.md](known-issues.md) |
 | K10 | Illumination thresholds calibrated on synthetic shading only | [known-issues.md](known-issues.md) |
 | K11 | Top-hat on zero-clipped noisy images (fixed, D18) | [known-issues.md](known-issues.md) |
 | K12 | No annotation canvas | [known-issues.md](known-issues.md) |
