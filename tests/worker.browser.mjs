@@ -183,8 +183,21 @@ try {
     running = false;
     return { maxGap, frames, ms, count: res.count };
   });
-  check('main-thread max rAF gap during 2048² analysis < 100 ms', r6.maxGap < 100 && r6.frames > 2 && r6.count > 0,
+  check('main-thread max rAF gap during 2048² analysis < 100 ms', r6.maxGap < 100 && r6.frames > 2,
     `max gap ${r6.maxGap.toFixed(1)} ms over ${r6.frames} frames, analysis ${r6.ms.toFixed(0)} ms, count ${r6.count}`);
+
+  // 6b. determinism across Wasm heap growth: fresh worker (128 MB heap), the same 2048² image twice → identical counts
+  const r6b = await page.evaluate(async () => {
+    const c = new T.VisionClient({ url: '/workers/vision.worker.js' });
+    const before = (await c.init()).heap;
+    const img = T.makeImage(2048, 4);
+    const a = await c.analyze(img, {}); const hA = (await c.memory()).heap;
+    const b = await c.analyze(img, {});
+    c.dispose();
+    return { before, hA, a: a.count, b: b.count };
+  });
+  check('same 2048² image twice on a fresh worker → identical count > 0 (heap growth must not change results)', r6b.a === r6b.b && r6b.a > 0,
+    `first ${r6b.a}, second ${r6b.b}, heap ${(r6b.before / 2 ** 20).toFixed(0)} → ${(r6b.hA / 2 ** 20).toFixed(0)} MB during first job`);
 
   // 7. heap stability over 10 jobs
   const r7 = await page.evaluate(async () => {
