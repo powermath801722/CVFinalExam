@@ -82,17 +82,23 @@ test('counts are exact on well-separated discs for all 10 pipelines (synthetic, 
 });
 
 test('DT watershed splits touching pairs that connected components merge (synthetic)', () => {
-  const discs = [];
-  for (let k = 0; k < 4; k++) { const cy = 40 + k * 70; discs.push([50, cy, 20], [86, cy, 20]); }   // centre distance 36 < 2r
-  const img = makeImage(160, 300, discs, { noise: 3 });
+  // r = 20 pairs with centre distance 40 (tangent) and 38 (5% overlap); default α = 0.4.
+  const pairs = d => { const discs = []; for (let k = 0; k < 4; k++) { const cy = 40 + k * 70; discs.push([50, cy, 20], [50 + d, cy, 20]); } return discs; };
   const cfg = { ...plain, morphology: { openRadius: 1 } };
-  const cc = P.analyze(cv, img, { ...cfg, instance: { method: 'cc' } });
-  const ws = P.analyze(cv, img, { ...cfg, instance: { method: 'watershed' } });
-  assert.equal(cc.count, 4);
-  assert.equal(ws.count, 8);
-  // Watershed keeps the mask: total labelled area identical to CC.
   const area = r => r.objects.reduce((s, o) => s + o.area, 0);
-  assert.equal(area(ws), area(cc));
+  for (const d of [40, 38]) {
+    const img = makeImage(160, 300, pairs(d), { noise: 3 });
+    const cc = P.analyze(cv, img, { ...cfg, instance: { method: 'cc' } });
+    const ws = P.analyze(cv, img, { ...cfg, instance: { method: 'watershed' } });
+    assert.equal(cc.count, 4, 'cc d=' + d);
+    assert.equal(ws.count, 8, 'watershed d=' + d);
+    assert.equal(area(ws), area(cc));   // watershed is constrained to the mask: no area lost to dams
+  }
+  // α sensitivity (documented failure mode, docs/06): at d = 36 the neck distance (≈8.7) exceeds 0.4·max D (=8),
+  // so α = 0.4 yields one marker per pair; α = 0.6 separates them.
+  const img36 = makeImage(160, 300, pairs(36), { noise: 3 });
+  assert.equal(P.analyze(cv, img36, { ...cfg, instance: { alpha: 0.4 } }).count, 4);
+  assert.equal(P.analyze(cv, img36, { ...cfg, instance: { alpha: 0.6 } }).count, 8);
 });
 
 test('single disc morphometry: area within 2% of πr², circularity/solidity/eccentricity plausible (synthetic)', () => {
