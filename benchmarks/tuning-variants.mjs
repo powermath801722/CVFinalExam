@@ -41,7 +41,7 @@ const OCTAGON_REGULAR = {
 
 /** Variants: exact substitutions (each `old` must occur exactly once in the base file) and the recorded SHA-256. */
 export const VARIANTS = {
-  A: { desc: 'D18 on, alternate (shipped; unpatched copy)', subs: [], sha256: BASE_SHA256 },
+  A: { desc: 'D18 on, alternate; shipped, unpatched copy', subs: [], sha256: BASE_SHA256 },
   B: { desc: 'D18 off, alternate', subs: [D18_OFF], sha256: '8f5c3c2a5589f7e3e2788b6b93f49c55aebf983eabc6b144ee02ec868176cff8' },
   C: { desc: 'D18 on, regular', subs: [OCTAGON_REGULAR], sha256: 'eb03c00dd96708129eab169edeaa7db8aef4254e94447820715af01d15cd9614' },
   D: { desc: 'D18 off, regular', subs: [D18_OFF, OCTAGON_REGULAR], sha256: '2f33f00c8a2aed283dc680b24070e90b6f8be0351da9288bfa5fb317ed78f564' },

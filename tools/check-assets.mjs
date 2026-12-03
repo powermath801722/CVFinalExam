@@ -178,6 +178,7 @@ async function main() {
         fail(`${line}  -> wrong: ${why}  [${from}]`);
       }
     }
+    const assetPasses = passes;   // summary counts asset lines only; the hash check is reported separately
     const pinFile = path.join(repo, VENDOR_DIR, 'SHA256');
     if (!fs.existsSync(pinFile)) fail(`${VENDOR_DIR}/SHA256 is missing: no pin to check against`);
     else if (vendorSha === null) fail(`/${VENDOR_DIR}/opencv.js was not served (200): cannot hash`);
@@ -196,7 +197,7 @@ async function main() {
       const crawled = new Set(entries.map(([p]) => p));
       for (const f of localRuntimeFiles()) if (!crawled.has(f)) info(`${f} is not reached by the static graph (dead module or dynamically loaded)`);
     }
-    console.log(`\n== ${entries.length} assets crawled: ${passes} PASS, ${warns} WARN, ${fails} FAIL, ${unresolved.length} UNRESOLVED dynamic reference(s) ==`);
+    console.log(`\n== ${entries.length} assets crawled: ${assetPasses} PASS, ${warns} WARN, ${fails} FAIL, ${unresolved.length} UNRESOLVED dynamic reference(s) ==`);
   } finally {
     started?.child.kill();
   }

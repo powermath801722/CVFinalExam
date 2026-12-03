@@ -35,8 +35,25 @@ across the 3 seeds; "95% CI" is a seeded (seed 20261203, B = 10 000) percentile 
 Two open questions from the 1.1.0 review: (a) D18 (top-hat opening estimated on a Gaussian σ2 copy) on or off; (b) D13
 preprocessing octagon pattern `alternate` (shipped) or `regular`. 2 × 2 factorial, created by patching copies of
 `js/vision/pipeline.js` (no app file edited): **A** = shipped (D18 on, alternate); **B** = D18 off (`src.copyTo(bg)` instead of
-`GaussianBlur`), alternate; **C** = D18 on, regular; **D** = D18 off, regular. Run with
-`node benchmarks/run-validation.mjs --split tuning --pipeline <copy> --no-alpha-sweep` (variants are refused on the test split).
+`GaussianBlur`), alternate; **C** = D18 on, regular; **D** = D18 off, regular. Results: `benchmarks/results/tuning-phase1/`
+(`tuning_{A,B,C,D}.json` + `PREREGISTRATION.md`).
+
+**Recipe (reproduce from the repo).** `benchmarks/tuning-variants.mjs` holds the variants as exact line substitutions on
+`js/vision/pipeline.js` (B: the `cv.GaussianBlur(src, bg, …TOPHAT_EST_SIGMA…)` line → `src.copyTo(bg);`; C: `octagonOpenInPlace(cv,
+bg, r, 'alternate', kc, kr)` → `'regular'`; D: both; A: none), writes them to `os.tmpdir()/msrl-tuning-variants/pipeline_X.cjs`
+and checks each SHA-256 against the `pipelineSha256` recorded in `tuning_X.json` (base `0194ac9f…3ec1`, B `8f5c3c2a…cff8`,
+C `eb03c00d…9614`, D `2f33f00c…f564`); it stops if `pipeline.js` has changed since phase 1.
+
+| step | command |
+|---|---|
+| data | `python3 tests/fixtures/generate.py --validation` (tuning seeds 21–23 are in `benchmarks/data/`) |
+| derive + check hashes | `node benchmarks/tuning-variants.mjs` |
+| run + compare | `node benchmarks/tuning-variants.mjs --run` (≈ 4 min), which calls, per variant, `node benchmarks/run-validation.mjs --split tuning --pipeline <tmp copy> --pipeline-desc "<repo-relative description>" --label variant-X --no-alpha-sweep --bootstrap 2000 --out <tmp>/tuning_X.json` and compares the output byte-for-byte with the committed file |
+
+`--pipeline` is refused on the test split (default split), so a variant can never be scored on test seeds.
+`--pipeline-desc` stores a repo-relative description in `pipelineFile` instead of the temp path (audit M12). The committed files
+originally carried scratch paths in `pipelineFile`; that field was rewritten, and a full re-run (Node v22.23.5, linux x64,
+OpenCV.js 4.12.0) reproduced every other field exactly before and byte-for-byte after the rewrite [measured, synthetic].
 
 **Decision rule, written before any variant was run** (pre-registration file SHA-256 `f4cbba80…9bc39`): primary endpoint =
 mean objF1 of the default config otsu+dtws over the 39 tuning images (brightfield-like scored with `+inv`); highest wins;
@@ -47,7 +64,7 @@ mean objF1 of the default config otsu+dtws over the 39 tuning images (brightfiel
 | A shipped (D18 on, alternate) | 0.9814 ± 0.052 | 0.9333 ± 0.115 | 0.985 ± 0.010 | 0.62 ± 1.65 | 0 | −0.85 ± 2.25 | 0.901 |
 | B D18 off, alternate | 0.9829 ± 0.047 | 0.9352 ± 0.112 | 0.984 ± 0.010 | 0.59 ± 1.60 | 0 | −0.79 ± 2.11 | 0.906 |
 | C D18 on, regular | 0.9814 ± 0.052 | 0.9334 ± 0.115 | 0.985 ± 0.010 | 0.62 ± 1.65 | 0 | −0.85 ± 2.25 | 0.901 |
-| D D18 off, regular | 0.9814 ± 0.052 | 0.9331 ± 0.116 | 0.984 ± 0.010 | 0.62 ± 1.65 | 0 | −0.85 ± 2.25 | 0.907 |
+| D D18 off, regular | 0.9814 ± 0.052 | 0.9331 ± 0.116 | 0.984 ± 0.010 | 0.62 ± 1.65 | 0 | −0.85 ± 2.25 | 0.906 |
 
 **Outcome by the rule: tie on objF1 (B − A = +0.0015) and on DSB (+0.0019) → keep D18 on and `alternate`** [measured,
 synthetic, tuning]. For the default config the four variants differ on exactly one image (touching_s22: B 34 objects,

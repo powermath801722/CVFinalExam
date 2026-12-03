@@ -77,3 +77,31 @@ test('run-validation: output schema, provenance fields, determinism (1 seed, 2 c
 test('run-validation refuses a variant pipeline on the test split', async () => {
   await assert.rejects(run(['--pipeline', path.join(ROOT, 'js/vision/pipeline.js'), '--split', 'test']), /tuning split only/);
 });
+
+test('run-validation: --pipeline-desc needs --pipeline', async () => {
+  await assert.rejects(run(['--split', 'tuning', '--pipeline-desc', 'x']), /needs --pipeline/);
+});
+
+test('tuning-variants: phase-1 variants derive from js/vision/pipeline.js by exact substitutions (audit M12)', async () => {
+  const { VARIANTS, BASE_SHA256, deriveVariant } = await import('../benchmarks/tuning-variants.mjs');
+  const { createHash } = await import('node:crypto');
+  const sha = t => createHash('sha256').update(t).digest('hex');
+  const base = readFileSync(path.join(ROOT, 'js/vision/pipeline.js'), 'utf8');
+  assert.equal(deriveVariant(base, 'A'), base, 'A = shipped, unpatched');
+  const lines = t => t.split('\n');
+  for (const [id, nSubs] of [['B', 1], ['C', 1], ['D', 2]]) {
+    const v = deriveVariant(base, id), a = lines(base), b = lines(v);
+    assert.equal(a.length, b.length, `${id}: line count unchanged`);
+    assert.equal(a.filter((l, i) => l !== b[i]).length, nSubs, `${id}: ${nSubs} line(s) changed`);
+  }
+  assert.throws(() => deriveVariant('no target here', 'B'), /found 0 times/);
+  // Recorded hashes reproduce only while pipeline.js equals the phase-1 base; otherwise the committed numbers describe
+  // the older file (tuning-variants.mjs refuses to run without --allow-drift).
+  if (sha(base) === BASE_SHA256) for (const id of Object.keys(VARIANTS)) assert.equal(sha(deriveVariant(base, id)), VARIANTS[id].sha256, id);
+  for (const id of Object.keys(VARIANTS)) {
+    const R = JSON.parse(readFileSync(path.join(ROOT, `benchmarks/results/tuning-phase1/tuning_${id}.json`), 'utf8'));
+    assert.equal(R.pipelineSha256, VARIANTS[id].sha256, `tuning_${id}.json pipelineSha256`);
+    assert.equal(R.split, 'tuning');
+    assert.doesNotMatch(R.pipelineFile, /\/tmp\/|\/home\/|^\.\.\//, `tuning_${id}.json pipelineFile is repo-relative`);
+  }
+});
