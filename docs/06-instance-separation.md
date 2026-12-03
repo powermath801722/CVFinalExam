@@ -40,7 +40,7 @@ the validation report.
 
 ## Boundary ambiguity
 Where two nuclei overlap in projection, the "true" boundary is undefined in 2-D; annotators disagree there too
-(09). The app therefore reports object-level metrics at **IoU ≥ 0.5** matching, which tolerates boundary noise.
+(09). The app therefore reports object-level metrics at **IoU > 0.5** matching, which tolerates boundary noise.
 
 ## Tests
 Synthetic pairs of discs with controlled overlap (0–40% of radius) → measure split success rate vs. overlap

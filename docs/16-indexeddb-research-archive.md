@@ -45,3 +45,10 @@ SHA-256 of each original (`crypto.subtle.digest`) stored and re-verified on expo
 Export: JSON package (12). Import: validate schema version + hashes, then write in one transaction per project.
 Reset: close connections → `indexedDB.deleteDatabase('microscope-lab')` → handle `blocked` → reload. The UI offers
 "Export first" before reset and requires typing `RESET`.
+
+## As implemented (Step 9, Ledger)
+* v2 adds `byProject` indexes on `analyses`, `annotations`, `validations`; v1 analysis records get `projectId` back-filled from their image.
+* `history`: keyPath `seq` (autoIncrement), index `byTs`. v2 migration lifts legacy top-level `group` into `metadata.group` and marks `migratedFrom: 1`.
+* `outputHash` = SHA-256 of the raw Int32 label array (encoder-independent); `labelsSha256` = hash of the stored PNG Blob.
+* Export refuses to package an original that fails its hash; import assigns new ids and verifies every hash before writing.
+* Tested in Chromium 158 only (15/15, incl. rollback, blocked upgrade, tamper rejection); Firefox/Safari untested.

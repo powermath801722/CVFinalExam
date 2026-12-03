@@ -154,17 +154,11 @@ test('blur: project-relative rule (median − 3·MAD) when a focus reference exi
   assert.ok(!has(advise(qc({ laplacianVar: 6000 }), m).reasons, /Possible blur/));
 });
 
-test('blur: noise-normalised fallback without a project reference', () => {
-  // ratio = 3400 / (20 · 8.9²) ≈ 2.15 < 2.5 → warn (synthetic blur σ 3 case in docs/algorithm-decisions.md §7)
-  const a = advise(qc({ laplacianVar: 3400, noiseSigma: 8.9 }), FLUO);
-  assert.ok(has(a.reasons, /Possible blur \(or a nearly empty field\): Laplacian variance 3400 is only 2\.15×/));
-  // ratio = 7700 / (20 · 8.9²) ≈ 4.9 → no warning
-  assert.ok(!has(advise(qc({ laplacianVar: 7700, noiseSigma: 8.9 }), FLUO).reasons, /Possible blur/));
-});
-
-test('blur: absolute fallback when no noise estimate exists', () => {
-  const a = advise(qc({ laplacianVar: 40, noiseSigma: null }), FLUO);
-  assert.ok(has(a.reasons, /Laplacian variance 40 is very low/));
+test('blur: without a project reference → no warning, value reported, confidence unaffected', () => {
+  const out = advise(qc({ laplacianVar: 40 }), FLUO);
+  assert.ok(!has(out.reasons, /Possible blur/));
+  assert.ok(has(out.reasons, /Focus not assessed: Laplacian variance 40 cannot be judged on its own/));
+  assert.equal(out.confidence, 'medium');
 });
 
 test('pctSaturated > 0.5% → saturation warning with measured value; config unchanged', () => {
@@ -185,8 +179,9 @@ test('calibration applied only with a source; channel taken from metadata', () =
 });
 
 test('every rule-triggered reason quotes a number', () => {
-  const out = advise(qc({ foregroundFraction: 0.01, backgroundCV: 0.3, noiseSigma: 15, laplacianVar: 100, pctSaturated: 3 }), FLUO);
-  const ruleReasons = out.reasons.filter((r) => /→|Possible blur|Saturation/.test(r) && !/^Default pipeline/.test(r));
+  const out = advise(qc({ foregroundFraction: 0.01, backgroundCV: 0.3, noiseSigma: 15, laplacianVar: 100, pctSaturated: 3 }),
+    { ...FLUO, focusReference: { median: 700, mad: 50 } });
+  const ruleReasons = out.reasons.filter((r) => /→|Possible blur|Saturation|Focus not assessed/.test(r) && !/^Default pipeline/.test(r));
   assert.ok(ruleReasons.length >= 5, ruleReasons.join('\n'));
   for (const r of ruleReasons) assert.match(r, /\d/);
 });

@@ -23,10 +23,7 @@ export const THRESHOLDS = Object.freeze({
   denseForegroundFraction: 0.35,    // [H] above this, top-hat's opening rarely reaches true background between objects
   noiseSigma: 8,                    // [R]/[H] grey levels; synthetic calibration in docs/algorithm-decisions.md §7
   pctSaturated: 0.5,                // [R] docs/08 (percent)
-  focusMadK: 3,                     // [R] docs/08: project median − 3·MAD
-  laplacianNoiseGain: 20,           // [E] variance gain of the 4-neighbour Laplacian on white noise (1+1+1+1+16)
-  focusNoiseRatio: 2.5,             // [H] laplacianVar / (gain·σ²) below this → possible defocus (or a nearly empty field)
-  focusAbsoluteFallback: 100,       // [H] only when no noise estimate and no project reference exist
+  focusMadK: 3,                     // [R] docs/08: project median − 3·MAD (the only blur rule; see §8 of the decisions doc)
 });
 
 export const DEFAULTS = Object.freeze({
@@ -211,16 +208,11 @@ export function advise(qc, metadata) {
         reasons.push(`Possible blur: Laplacian variance ${fmt(lv, 1)} is below this project's median − 3·MAD (${fmt(limit, 1)}). ` +
           'Blurred edges bias areas and merge neighbours; consider re-acquiring or excluding the image.');
       }
-    } else if (isNum(ns) && ns > 0) {
-      const ratio = lv / (THRESHOLDS.laplacianNoiseGain * ns * ns);
-      if (ratio < THRESHOLDS.focusNoiseRatio) {
-        low = true;
-        reasons.push(`Possible blur (or a nearly empty field): Laplacian variance ${fmt(lv, 1)} is only ${fmt(ratio, 2)}× what noise of σ ${fmt(ns, 1)} alone would give. ` +
-          'Focus measures depend on content, so compare with other images of the same project before acting.');
-      }
-    } else if (lv < THRESHOLDS.focusAbsoluteFallback) {
-      low = true;
-      reasons.push(`Possible blur: Laplacian variance ${fmt(lv, 1)} is very low (< ${THRESHOLDS.focusAbsoluteFallback}). Compare with other images of the same project.`);
+    } else {
+      // No single-image blur rule: on the docs/23 tuning set (synthetic) neither absolute laplacianVar nor its
+      // noise-normalised ratio separated blurred from sharp images (docs/algorithm-decisions.md §8).
+      reasons.push(`Focus not assessed: Laplacian variance ${fmt(lv, 1)} cannot be judged on its own because it depends on content and noise. ` +
+        'Analyse several images of the same project so this image can be compared with the project median.');
     }
   }
 

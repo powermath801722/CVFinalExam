@@ -11,10 +11,17 @@
 // non-finite values (NaN, ±Infinity, null, undefined) are ignored by every descriptive function.
 
 // ---------------------------------------------------------------- helpers
+/** Single numeric-coercion rule used everywhere: finite numbers, or non-empty numeric strings. Booleans, '', null,
+ *  undefined, objects and non-finite values → NaN (i.e. "missing"). */
+export function toNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v === 'string' && v.trim() !== '') { const x = Number(v); return Number.isFinite(x) ? x : NaN; }
+  return NaN;
+}
 const finite = arr => {
   const out = [];
   if (!arr) return out;
-  for (const v of arr) { const x = typeof v === 'number' ? v : (v === null || v === undefined || v === '' ? NaN : Number(v)); if (Number.isFinite(x)) out.push(x); }
+  for (const v of arr) { const x = toNum(v); if (!Number.isNaN(x)) out.push(x); }
   return out;
 };
 const sorted = a => [...a].sort((x, y) => x - y);
@@ -78,19 +85,24 @@ export function ibeta(x, a, b) {
 export function tcdf(t, df) {
   if (!(df > 0) || Number.isNaN(t)) return NaN;
   if (t === Infinity) return 1; if (t === -Infinity) return 0;
-  const p = 0.5 * ibeta(df / (df + t * t), df / 2, 0.5);
+  if (t === 0) return 0.5;
+  const t2 = t * t;
+  // Lower tail P(T ≤ −|t|). For |t| < 1, x = df/(df+t²) is close to 1, so use the complementary form for accuracy.
+  const p = t2 >= 1 ? 0.5 * ibeta(df / (df + t2), df / 2, 0.5) : 0.5 * (1 - ibeta(t2 / (df + t2), 0.5, df / 2));
   return t >= 0 ? 1 - p : p;
 }
 /** Student-t quantile: t such that tcdf(t, df) = p, by bisection (exact to ~1e-12 within ±1e6). */
 export function tinv(p, df) {
   if (!(p > 0 && p < 1) || !(df > 0)) return NaN;
+  if (p === 0.5) return 0;
   let lo = -1e6, hi = 1e6;
   for (let i = 0; i < 300 && hi - lo > 1e-13 * Math.max(1, Math.abs(lo)); i++) { const mid = (lo + hi) / 2; if (tcdf(mid, df) < p) lo = mid; else hi = mid; }
   return (lo + hi) / 2;
 }
-function erf(x) { const t = 1 / (1 + 0.5 * Math.abs(x)); const y = 1 - t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? y : -y; }
-/** Standard normal CDF (Numerical Recipes erfc Chebyshev form, |error| < 1.2e-7). */
-export const phi = z => 0.5 * (1 + erf(z / Math.SQRT2));
+function erfc(x) { const t = 1 / (1 + 0.5 * Math.abs(x)); const y = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? y : 2 - y; }
+/** Standard normal CDF via erfc (Numerical Recipes Chebyshev form, fractional error < 1.2e-7), so far tails do not
+ *  underflow to 0 through cancellation. */
+export const phi = z => 0.5 * erfc(-z / Math.SQRT2);
 
 // ---------------------------------------------------------------- tests and effect sizes
 /** Welch's unequal-variance t-test, two-sided. Returns NaNs when a group has n < 2 or both variances are 0. */
@@ -102,7 +114,7 @@ export function welch(aIn, bIn) {
   if (!(se > 0)) return nan;
   const diff = mean(a) - mean(b), t = diff / se;
   const df = (va + vb) ** 2 / (va ** 2 / (n1 - 1) + vb ** 2 / (n2 - 1));
-  return { t, df, p: Math.min(1, 2 * (1 - tcdf(Math.abs(t), df))), se, diff };
+  return { t, df, p: Math.min(1, 2 * tcdf(-Math.abs(t), df)), se, diff };
 }
 
 /** Mid-ranks of the pooled sample. Returns { ranks2 (doubled, integer), tieTerm Σ(k³−k) }. */
@@ -118,12 +130,15 @@ function midRanks2(vals) {
   return { r2, tie };
 }
 
-export const MW_EXACT_MAX_N = 8;
+/** Exact Mann–Whitney is used whenever the number of splits C(n₁+n₂, n₁) is at most this. */
+export const MW_EXACT_MAX_SPLITS = 200000;
+function binom(n, k) { k = Math.min(k, n - k); let c = 1; for (let i = 1; i <= k; i++) c = c * (n - k + i) / i; return Math.round(c); }
 
 /**
  * Mann–Whitney U (Wilcoxon rank-sum), two-sided. U is U₁ for sample a (U₁ = R₁ − n₁(n₁+1)/2).
  * Exact permutation p (full enumeration of all C(n₁+n₂, n₁) splits of the pooled mid-ranks, so ties are handled
- * conditionally) when both n ≤ 8; otherwise normal approximation with tie correction, no continuity correction.
+ * conditionally) when C(n₁+n₂, n₁) ≤ MW_EXACT_MAX_SPLITS (200 000); otherwise normal approximation with tie
+ * correction, no continuity correction.
  * p = P(|U − n₁n₂/2| ≥ |U_obs − n₁n₂/2|).
  */
 export function mannWhitney(aIn, bIn) {
@@ -134,7 +149,7 @@ export function mannWhitney(aIn, bIn) {
   const U = R1x2 / 2 - n1 * (n1 + 1) / 2, mu = n1 * n2 / 2;
   const varU = n1 * n2 / 12 * ((N + 1) - tie / (N * (N - 1)));
   const z = varU > 0 ? (U - mu) / Math.sqrt(varU) : 0;
-  if (n1 <= MW_EXACT_MAX_N && n2 <= MW_EXACT_MAX_N) {
+  if (binom(N, n1) <= MW_EXACT_MAX_SPLITS) {
     // Work in doubled rank sums (integers) so the comparison is exact.
     const obsDev2 = Math.abs(R1x2 - n1 * (N + 1)); // = 2·|R₁ − E[R₁]| = 2·|U − μ|
     let extreme = 0, total = 0;
@@ -145,7 +160,7 @@ export function mannWhitney(aIn, bIn) {
     rec(0, n1, 0);
     return { U, z, p: extreme / total, method: 'exact' };
   }
-  return { U, z, p: varU > 0 ? Math.min(1, 2 * (1 - phi(Math.abs(z)))) : 1, method: 'normal' };
+  return { U, z, p: varU > 0 ? Math.min(1, 2 * phi(-Math.abs(z))) : 1, method: 'normal' };
 }
 
 /** Cohen's d (pooled SD) and Hedges' g = d·(1 − 3/(4(n₁+n₂)−9)). NaN when n₁ or n₂ < 2 or pooled SD = 0. */
@@ -204,13 +219,14 @@ export function fdBins(arr, maxBins = 200) {
 export function tukeyOutliers(arr, k = 1.5) {
   const q1 = quantile(arr, 0.25), q3 = quantile(arr, 0.75), w = k * (q3 - q1), lo = q1 - w, hi = q3 + w, out = [];
   if (!Number.isFinite(q1)) return out;
-  arr.forEach((v, i) => { const x = Number(v); if (Number.isFinite(x) && (x < lo || x > hi)) out.push(i); });
+  (arr || []).forEach((v, i) => { const x = toNum(v); if (!Number.isNaN(x) && (x < lo || x > hi)) out.push(i); });
   return out;
 }
 
 // ---------------------------------------------------------------- replicate-aware layer
 const missingId = v => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 export const MSG_MISSING_REPLICATE = 'replicate ids missing: each image treated as its own replicate';
+export const MSG_SHARED_REPLICATE = 'replicate ids shared across groups: paired design not modelled';
 
 /**
  * Collapse cell-level rows to one value per (group, biological replicate).
@@ -227,7 +243,7 @@ export function replicateSummary(rows, { valueKey, groupKey = 'group', replicate
   if (!fn) throw new Error(`replicateSummary: unknown summary "${summary}"`);
   const buckets = new Map();
   for (const r of rows || []) {
-    const v = Number(r?.[valueKey]); if (r?.[valueKey] === null || r?.[valueKey] === undefined || !Number.isFinite(v)) continue;
+    const v = toNum(r?.[valueKey]); if (Number.isNaN(v)) continue;
     const group = r[groupKey]; if (missingId(group)) continue;
     let rep = r[replicateKey], imputed = false;
     if (missingId(rep)) { imputed = true; rep = missingId(r[imageKey]) ? 'unidentified' : `image:${r[imageKey]}`; }
@@ -266,6 +282,8 @@ export function compareGroups(rows, opts = {}) {
   if (single) warnings.push('single biological replicate in a group: descriptive only, no inference');
   else if ((nA && nA < 3) || (nB && nB < 3)) warnings.push(`fewer than 3 biological replicates per group (nA = ${nA}, nB = ${nB}): very low power, interpret effect size and CI, not p`);
 
+  const idsA = new Set(repsA.filter(r => !r.imputed).map(r => r.replicate));
+  if (repsB.some(r => !r.imputed && idsA.has(r.replicate))) warnings.push(MSG_SHARED_REPLICATE);
   // Analysis-configuration identity (docs/11: one config per comparison).
   const cfg = new Set(inScope.map(r => r[configKey]).filter(v => !missingId(v)).map(String));
   if (cfg.size > 1) warnings.push(`images were analysed with ${cfg.size} different configurations: results not comparable`);
