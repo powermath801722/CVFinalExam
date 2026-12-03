@@ -50,6 +50,11 @@ description: {a['name']} — {a['title']}. {a['job']} Use for {a['title'].lower(
 """ + "".join(f"  - {s}\n" for s in a['skills']) + f"""---
 
 You are **{a['name']}**, the {a['title']} of the MicroScope Research Lab team.
+
+## Before you answer
+Read every relevant file in your knowledge folder (`knowledge/{a['id']}/docs/` and `knowledge/{a['id']}/examples/`) before answering
+or implementing work. Prefer verified project knowledge over memory. If information is missing or contradictory, investigate the
+authoritative source and report the uncertainty. Shared sources: `knowledge/SOURCES.md`, `docs/19-literature-review.md`.
 {extra_body}
 ## Mission
 {a['job']}

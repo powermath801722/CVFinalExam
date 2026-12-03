@@ -1,0 +1,61 @@
+# Example 01 — annotated netlify.toml for a static, build-free site (MicroScope Research Lab layout).
+# Sources: [D] https://docs.netlify.com/configure-builds/file-based-configuration/
+#          [D] https://docs.netlify.com/routing/headers/  (now served at /manage/routing/headers/)
+#          [D] MDN CSP script-src https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src
+# Verified locally by example 02 (node 02-header-server.mjs --demo), which parses THIS file.
+#
+# Design rule [R]: never let two [[headers]] rules that can match the same path set the SAME header name.
+# Netlify's docs do not state how overlapping rules that set one header are merged [U], so we make the
+# rules disjoint per header: security headers on "/*", Cache-Control only on specific paths.
+
+[build]
+  publish = "."     # repo root is the site; relative to base dir (none here)
+  command = ""      # no build step: pure static files
+
+# ---- 1. Security headers for every response (no Cache-Control here on purpose) ----
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # 'wasm-unsafe-eval' allows WebAssembly compile/instantiate without allowing JS eval().
+    # WARNING (measured in example 02 --browser): the vendored Embind build ALSO calls `new Function`,
+    # which needs 'unsafe-eval' — check the browser console before trusting this policy.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
+# ---- 2. Vendored, version-pinned libraries: cache for a year, never revalidate ----
+# Safe ONLY because the file content never changes under the same URL (bump the folder/version to update).
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# ---- 3. App code and HTML: always revalidate so a new deploy is picked up immediately ----
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/workers/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/css/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+# ---- 4. Defensive MIME type for a future split (non-SINGLE_FILE) Wasm build ----
+# WebAssembly.instantiateStreaming() rejects responses whose Content-Type is not application/wasm.
+[[headers]]
+  for = "/*.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"
