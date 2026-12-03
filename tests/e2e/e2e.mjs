@@ -105,6 +105,7 @@ await scenario('keyboard navigation of the main nav; focus lands on the h1 after
   await page.locator('[data-nav="archive"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('#view h1') && document.querySelector('#view h1').textContent === 'Archive');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.tagName === 'H1', null, { timeout: 5000 }).catch(() => {});
   assert((await page.evaluate(() => document.activeElement.tagName)) === 'H1', 'focus on h1 after nav');
   assert((await page.locator('[data-nav="archive"]').getAttribute('aria-current')) === 'page', 'aria-current on active nav item');
   assert((await page.title()).startsWith('Archive'), 'title updated');

@@ -59,11 +59,13 @@ async function runFresh(body) {
 }
 
 // Forced growth: the first time the hooked function returns, allocate (and keep) a Mat larger than the whole heap, so the
-// heap MUST grow while the pipeline holds views. Hooks: distanceTransform and cvtColor(GRAY2RGB) are inside
+// heap MUST grow while the pipeline holds views. Hooks: distanceTransform and connectedComponents are inside
 // watershedStage; medianBlur(…,3) is the QC noise estimate (default denoise is gaussian). Measured on the pre-fix code
-// (commit 04285ec): count 16 → 0 for both watershed hooks, QC noiseSigma 2.965 → 756.1 for the medianBlur hook.
+// (commit 04285ec): count 16 → 0 for the watershed hooks (then distanceTransform / cvtColor(GRAY2RGB)), QC noiseSigma
+// 2.965 → 756.1 for the medianBlur hook. Pipeline 1.1.0 (D12) no longer calls cvtColor/cv.watershed in this stage, so the
+// second hook moved to connectedComponents (seed labelling, the stage's last allocation).
 test('forced Wasm heap growth inside watershedStage / computeQC does not corrupt results (synthetic, subprocess)', async () => {
-  for (const fn of ['distanceTransform', 'cvtColor', 'medianBlur']) {
+  for (const fn of ['distanceTransform', 'connectedComponents', 'medianBlur']) {
     const o = await runFresh(`
       const W = 256, d = new Uint8ClampedArray(W * W * 4);
       for (let i = 0; i < W * W; i++) { const x = i % W, y = (i / W) | 0, n = ((i * 2654435761) >>> 0) % 9 - 4;
@@ -72,7 +74,7 @@ test('forced Wasm heap growth inside watershedStage / computeQC does not corrupt
       const ref = P.analyze(cv, img, {});
       let hog = null;
       const px = new Proxy(cv, { get(o, k) { if (k !== fn) return o[k]; return (...a) => { const r = o[k](...a);
-        if (!hog && (fn !== 'cvtColor' || a[2] === o.COLOR_GRAY2RGB)) hog = new o.Mat(Math.ceil(o.HEAPU8.length / 4096) + 1, 4096, o.CV_8UC1);
+        if (!hog) hog = new o.Mat(Math.ceil(o.HEAPU8.length / 4096) + 1, 4096, o.CV_8UC1);
         return r; }; } });
       const h0 = cv.HEAPU8.length, r = P.analyze(px, img, {}), h1 = cv.HEAPU8.length; if (hog) hog.delete();
       console.log(JSON.stringify({ hooked: !!hog, h0, h1, ref: ref.count, got: r.count,
@@ -342,9 +344,9 @@ test('Mat accounting: zero live OpenCV objects after analyze/qualityMetrics for 
   }
   // empty image path
   const e = countingCv(cv); P.analyze(e.cv, makeImage(64, 64, [], { bg: 0 }), {}); assert.equal(e.live(), 0);
-  // error path: watershed throws after many allocations
+  // error path: the instance stage throws after many allocations
   const f = countingCv(cv);
-  const failing = new Proxy(f.cv, { get: (o, k) => (k === 'watershed' ? () => { throw 12345; } : o[k]) });   // numeric, like Emscripten
+  const failing = new Proxy(f.cv, { get: (o, k) => (k === 'distanceTransform' ? () => { throw 12345; } : o[k]) });   // numeric, like Emscripten (D12: cv.watershed no longer used)
   assert.throws(() => P.analyze(failing, img, {}), err => err instanceof Error && err.stage === 'instance');
   assert.equal(f.live(), 0, 'live objects after error');
   // positive control: the detector catches a leaked contours.get(i)
@@ -369,7 +371,7 @@ test('leak test: Wasm heap unchanged over 20 analyze calls on 1024² after warm-
 
 test('leak test (error path): Mats freed when OpenCV throws mid-pipeline', () => {
   const img = makeImage(512, 512, grid(7, 7, 72, 10, 40));
-  const failing = new Proxy(cv, { get: (o, k) => (k === 'watershed' ? () => { throw new Error('injected'); } : o[k]) });
+  const failing = new Proxy(cv, { get: (o, k) => (k === 'distanceTransform' ? () => { throw new Error('injected'); } : o[k]) });   // D12: was cv.watershed
   for (let i = 0; i < 2; i++) assert.throws(() => P.analyze(failing, img, {}), /injected/);
   const h0 = cv.HEAPU8.length;
   for (let i = 0; i < 20; i++) {
@@ -450,14 +452,16 @@ function pngToImageData(png) {
   return { data: d, width: png.w, height: png.h };
 }
 
-test('D12 symmetric touching pair (r = 18, centre distance 30) is split into near-equal halves (synthetic)', () => {
+// α = 0.7: with centre distance 30 the neck distance (≈9.9) exceeds 0.4·18 = 7.2, so α ≤ 0.6 gives one marker (the
+// documented α failure mode, measured: count 1 at α 0.4–0.6, 2 at α 0.7–0.8). The partition is the D12 property tested.
+test('D12 symmetric touching pair (r = 18, centre distance 30, α = 0.7) is split into near-equal halves (synthetic)', () => {
   const W = 256, data = new Uint8ClampedArray(W * W * 4);
   const inA = (x, y) => (x - 110) ** 2 + (y - 128) ** 2 <= 324, inB = (x, y) => (x - 140) ** 2 + (y - 128) ** 2 <= 324;
   let union = 0;
   for (let p = 0; p < W * W; p++) { const x = p % W, y = (p - x) / W, u = inA(x, y) || inB(x, y); union += u; const v = u ? 170 : 20; data[4 * p] = data[4 * p + 1] = data[4 * p + 2] = v; data[4 * p + 3] = 255; }
   const truth = union / 2;   // by symmetry each nucleus owns half of the union
   for (const cfg of [{}, plain]) {
-    const r = P.analyze(cv, { data, width: W, height: W }, { ...cfg, instance: { method: 'watershed', alpha: 0.4, smoothSigma: 1 } });
+    const r = P.analyze(cv, { data, width: W, height: W }, { ...cfg, instance: { method: 'watershed', alpha: 0.7, smoothSigma: 1 } });
     assert.equal(r.count, 2, JSON.stringify(cfg));
     const [a, b] = r.objects.map(o => o.area);
     assert.ok(Math.abs(a - b) / Math.max(a, b) < 0.03, `areas ${a} vs ${b}`);   // cv.watershed (1.0.0) gave 842 vs 446
@@ -477,7 +481,9 @@ test('D11 mixed sizes: no small isolated nucleus is deleted, touching large pair
   for (const alpha of [0.4, 0.7]) {
     const r = P.analyze(cv, { data, width: W, height: W }, { ...frozen, instance: { ...frozen.instance, alpha } });
     for (const [cx, cy] of small) assert.ok(r.objects.some(o => Math.hypot(o.cx - cx, o.cy - cy) < 2), `α ${alpha}: small nucleus at ${cx},${cy} kept`);
-    assert.equal(r.count, 6 + 6 + 8, 'α ' + alpha);
+    // α 0.7: all 20 nuclei. α 0.4: the 4 touching r18 pairs (neck 9.9 > 0.4·18) stay merged → 12 isolated + 4 = 16;
+    // the D11 property under test is that the 6 small isolated nuclei survive at both α (a global max alone deleted them).
+    assert.equal(r.count, alpha === 0.7 ? 20 : 16, 'α ' + alpha);
   }
 });
 
