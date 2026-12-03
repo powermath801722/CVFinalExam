@@ -47,7 +47,7 @@ p('### Overall per configuration (macro over all images of the split)\n');
 p('Brightfield-like images scored with the `+inv` variant (pre-declared appropriate polarity); the last column repeats objF1 with brightfield-like run as-is. ' +
   'SD here is over all 39 images and is dominated by between-condition differences; it is not a seed-to-seed (sampling) SD. ' +
   `Two bootstrap 95% CIs of the mean (B = ${R.bootstrap.B}, seed ${R.bootstrap.seed}): **[CI, exchangeable]** (stored in the results file) resamples the 39 images freely, i.e. treats them as exchangeable across conditions; ` +
-  '**[CI, stratified]** resamples within each condition and so holds this condition mix fixed. Neither describes performance on another condition mix.\n');
+  '**[CI, stratified]** resamples within each condition and so holds this condition mix fixed; with only 3 images per condition it inherits the plug-in variance factor (n − 1)/n = 2/3 and is likely too narrow. Neither describes performance on another condition mix.\n');
 p('| config | n | objF1 mean ± SD [95% CI, exchangeable] | objF1 [95% CI, stratified] | DSB [95% CI, exchangeable] | Dice | merges / img | splits / img | count error / img | objF1 (brightfield as-is) |');
 p('|---|---|---|---|---|---|---|---|---|---|');
 for (const id of ids) {

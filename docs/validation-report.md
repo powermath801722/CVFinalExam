@@ -149,28 +149,28 @@ Source: `benchmarks/results/validation-1.1.0.json` — split test, seeds 11, 12,
 
 ### Overall per configuration (macro over all images of the split)
 
-Brightfield-like images scored with the `+inv` variant (pre-declared appropriate polarity); the last column repeats objF1 with brightfield-like run as-is.
+Brightfield-like images scored with the `+inv` variant (pre-declared appropriate polarity); the last column repeats objF1 with brightfield-like run as-is. SD here is over all 39 images and is dominated by between-condition differences; it is not a seed-to-seed (sampling) SD. Two bootstrap 95% CIs of the mean (B = 10000, seed 20261203): **[CI, exchangeable]** (stored in the results file) resamples the 39 images freely, i.e. treats them as exchangeable across conditions; **[CI, stratified]** resamples within each condition and so holds this condition mix fixed; with only 3 images per condition it inherits the plug-in variance factor (n − 1)/n = 2/3 and is likely too narrow. Neither describes performance on another condition mix.
 
-| config | n | objF1 mean ± SD [95% CI] | DSB | Dice | merges / img | splits / img | count error / img | objF1 (brightfield as-is) |
-|---|---|---|---|---|---|---|---|---|
-| global+cc | 39 | 0.848 ± 0.304 [0.748, 0.935] | 0.629 ± 0.289 [0.537, 0.715] | 0.867 ± 0.248 | 1.3 ± 3.2 | 0.1 ± 0.4 | -5.4 ± 10.6 | 0.848 ± 0.304 |
-| global+dtws | 39 | 0.909 ± 0.268 [0.813, 0.984] | 0.701 ± 0.241 [0.622, 0.770] | 0.867 ± 0.248 | 0.3 ± 0.8 | 0.2 ± 0.6 | -3.0 ± 8.8 | 0.909 ± 0.268 |
-| otsu+cc | 39 | 0.931 ± 0.171 [0.873, 0.978] | 0.864 ± 0.256 [0.778, 0.936] | 0.985 ± 0.010 | 1.5 ± 3.2 | 0.0 ± 0.0 | -2.8 ± 6.8 | 0.854 ± 0.302 |
-| otsu+dtws (default) | 39 | 0.985 ± 0.050 [0.967, 0.998] | 0.937 ± 0.112 [0.898, 0.968] | 0.985 ± 0.010 | 0.6 ± 1.5 | 0.0 ± 0.0 | -0.7 ± 2.2 | 0.908 ± 0.270 |
-| triangle+cc | 39 | 0.790 ± 0.289 [0.696, 0.875] | 0.349 ± 0.190 [0.289, 0.407] | 0.825 ± 0.062 | 3.4 ± 3.3 | 0.0 ± 0.0 | -4.9 ± 6.7 | 0.714 ± 0.352 |
-| triangle+dtws | 39 | 0.853 ± 0.280 [0.760, 0.934] | 0.390 ± 0.192 [0.330, 0.449] | 0.825 ± 0.062 | 1.7 ± 3.1 | 0.0 ± 0.0 | -2.8 ± 5.6 | 0.776 ± 0.358 |
-| adaptive-mean+cc | 39 | 0.873 ± 0.236 [0.795, 0.941] | 0.593 ± 0.234 [0.518, 0.662] | 0.915 ± 0.033 | 1.5 ± 3.2 | 0.0 ± 0.0 | 5.4 ± 30.3 | 0.797 ± 0.329 |
-| adaptive-mean+dtws | 39 | 0.928 ± 0.163 [0.874, 0.974] | 0.641 ± 0.175 [0.584, 0.692] | 0.915 ± 0.033 | 0.9 ± 2.2 | 0.0 ± 0.0 | 7.2 ± 29.1 | 0.851 ± 0.297 |
-| adaptive-gaussian+cc | 39 | 0.893 ± 0.216 [0.821, 0.955] | 0.780 ± 0.278 [0.689, 0.861] | 0.966 ± 0.024 | 1.4 ± 3.4 | 0.0 ± 0.0 | 6.2 ± 31.2 | 0.817 ± 0.321 |
-| adaptive-gaussian+dtws | 39 | 0.955 ± 0.156 [0.896, 0.999] | 0.872 ± 0.190 [0.807, 0.925] | 0.966 ± 0.024 | 0.0 ± 0.0 | 0.0 ± 0.0 | 8.6 ± 29.9 | 0.878 ± 0.301 |
+| config | n | objF1 mean ± SD [95% CI, exchangeable] | objF1 [95% CI, stratified] | DSB [95% CI, exchangeable] | Dice | merges / img | splits / img | count error / img | objF1 (brightfield as-is) |
+|---|---|---|---|---|---|---|---|---|---|
+| global+cc | 39 | 0.848 ± 0.304 [0.748, 0.935] | [0.836, 0.859] | 0.629 ± 0.289 [0.537, 0.715] | 0.867 ± 0.248 | 1.3 ± 3.2 | 0.1 ± 0.4 | -5.4 ± 10.6 | 0.848 ± 0.304 |
+| global+dtws | 39 | 0.909 ± 0.268 [0.813, 0.984] | [0.904, 0.914] | 0.701 ± 0.241 [0.622, 0.770] | 0.867 ± 0.248 | 0.3 ± 0.8 | 0.2 ± 0.6 | -3.0 ± 8.8 | 0.909 ± 0.268 |
+| otsu+cc | 39 | 0.931 ± 0.171 [0.873, 0.978] | [0.918, 0.942] | 0.864 ± 0.256 [0.778, 0.936] | 0.985 ± 0.010 | 1.5 ± 3.2 | 0.0 ± 0.0 | -2.8 ± 6.8 | 0.854 ± 0.302 |
+| otsu+dtws (default) | 39 | 0.985 ± 0.050 [0.967, 0.998] | [0.974, 0.994] | 0.937 ± 0.112 [0.898, 0.968] | 0.985 ± 0.010 | 0.6 ± 1.5 | 0.0 ± 0.0 | -0.7 ± 2.2 | 0.908 ± 0.270 |
+| triangle+cc | 39 | 0.790 ± 0.289 [0.696, 0.875] | [0.780, 0.801] | 0.349 ± 0.190 [0.289, 0.407] | 0.825 ± 0.062 | 3.4 ± 3.3 | 0.0 ± 0.0 | -4.9 ± 6.7 | 0.714 ± 0.352 |
+| triangle+dtws | 39 | 0.853 ± 0.280 [0.760, 0.934] | [0.841, 0.864] | 0.390 ± 0.192 [0.330, 0.449] | 0.825 ± 0.062 | 1.7 ± 3.1 | 0.0 ± 0.0 | -2.8 ± 5.6 | 0.776 ± 0.358 |
+| adaptive-mean+cc | 39 | 0.873 ± 0.236 [0.795, 0.941] | [0.863, 0.883] | 0.593 ± 0.234 [0.518, 0.662] | 0.915 ± 0.033 | 1.5 ± 3.2 | 0.0 ± 0.0 | 5.4 ± 30.3 | 0.797 ± 0.329 |
+| adaptive-mean+dtws | 39 | 0.928 ± 0.163 [0.874, 0.974] | [0.919, 0.938] | 0.641 ± 0.175 [0.584, 0.692] | 0.915 ± 0.033 | 0.9 ± 2.2 | 0.0 ± 0.0 | 7.2 ± 29.1 | 0.851 ± 0.297 |
+| adaptive-gaussian+cc | 39 | 0.893 ± 0.216 [0.821, 0.955] | [0.881, 0.902] | 0.780 ± 0.278 [0.689, 0.861] | 0.966 ± 0.024 | 1.4 ± 3.4 | 0.0 ± 0.0 | 6.2 ± 31.2 | 0.817 ± 0.321 |
+| adaptive-gaussian+dtws | 39 | 0.955 ± 0.156 [0.896, 0.999] | [0.953, 0.956] | 0.872 ± 0.190 [0.807, 0.925] | 0.966 ± 0.024 | 0.0 ± 0.0 | 0.0 ± 0.0 | 8.6 ± 29.9 | 0.878 ± 0.301 |
 
 ### Per configuration × condition
 
-Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bootstrap 95% CI of the mean. With n = 3 a bootstrap has at most 10 distinct resamples, so the CI is close to [min, max] and is **not** a reliable interval — shown because the protocol asks for it.
+Each cell: mean ± SD over the seeds (n = 3 images) and, in brackets, the seeded percentile bootstrap stored in the results file. With n = 3 that bootstrap has at most 10 distinct resamples and **equals [min, max] of the 3 seeds** in 280 of 280 objF1/DSB cells here, so the brackets are a range, **not** a 95% confidence interval (a simulation by the statistics reviewer found ≈ 74% coverage) — shown because the protocol asks for it.
 
 #### baseline
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.848 ± 0.012 [0.836, 0.859] | 0.957 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.077 ± 0.013 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.848 ± 0.012 [0.836, 0.859] | 0.957 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.077 ± 0.013 |
@@ -185,7 +185,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### blurred
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.478 ± 0.015 [0.461, 0.488] | 0.857 ± 0.003 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.240 ± 0.026 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.478 ± 0.015 [0.461, 0.488] | 0.857 ± 0.003 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.240 ± 0.026 |
@@ -200,7 +200,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### blurred-mild
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.729 ± 0.008 [0.719, 0.736] | 0.927 ± 0.002 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.131 ± 0.020 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.729 ± 0.008 [0.719, 0.736] | 0.927 ± 0.002 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.131 ± 0.020 |
@@ -215,7 +215,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### brightfield-like
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 0.000 ± 0.000 [0.000, 0.000] | 0.000 ± 0.000 [0.000, 0.000] | 0.000 ± 0.000 | 0.0 ± 0.0 | 0.0 ± 0.0 | -40.0 ± 0.0 | — ± — |
 | global+cc+inv | 0.000 ± 0.000 [0.000, 0.000] | 0.000 ± 0.000 [0.000, 0.000] | 0.029 ± 0.018 | 0.0 ± 0.0 | 1.0 ± 1.0 | -33.3 ± 3.1 | — ± — |
@@ -240,7 +240,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### dense
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.846 ± 0.007 [0.838, 0.850] | 0.956 ± 0.002 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.082 ± 0.007 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.846 ± 0.007 [0.838, 0.850] | 0.956 ± 0.002 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.082 ± 0.007 |
@@ -255,7 +255,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### jpeg-artifact
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.853 ± 0.002 [0.852, 0.855] | 0.957 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.075 ± 0.011 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.853 ± 0.002 [0.852, 0.855] | 0.957 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.075 ± 0.011 |
@@ -270,7 +270,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### noisy
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.872 ± 0.005 [0.866, 0.876] | 0.961 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.069 ± 0.011 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.872 ± 0.005 [0.866, 0.876] | 0.961 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.069 ± 0.011 |
@@ -285,7 +285,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### sparse
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.861 ± 0.028 [0.835, 0.891] | 0.958 ± 0.007 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.072 ± 0.025 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.861 ± 0.028 [0.835, 0.891] | 0.958 ± 0.007 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.072 ± 0.025 |
@@ -300,7 +300,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### touching
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 0.399 ± 0.146 [0.231, 0.492] | 0.149 ± 0.047 [0.096, 0.185] | 0.960 ± 0.002 | 9.7 ± 2.5 | 0.0 ± 0.0 | -22.7 ± 4.7 | 0.098 ± 0.040 |
 | global+dtws | 0.957 ± 0.037 [0.935, 1.000] | 0.752 ± 0.087 [0.684, 0.850] | 0.960 ± 0.002 | 1.7 ± 1.5 | 0.0 ± 0.0 | -2.0 ± 1.7 | 0.071 ± 0.006 |
@@ -315,7 +315,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### touching-mild
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 0.720 ± 0.075 [0.667, 0.806] | 0.392 ± 0.085 [0.323, 0.487] | 0.959 ± 0.004 | 7.7 ± 0.6 | 0.0 ± 0.0 | -11.7 ± 3.2 | 0.087 ± 0.027 |
 | global+dtws | 0.961 ± 0.035 [0.921, 0.987] | 0.730 ± 0.074 [0.662, 0.809] | 0.959 ± 0.004 | 2.0 ± 1.0 | 0.0 ± 0.0 | -2.3 ± 1.5 | 0.075 ± 0.025 |
@@ -330,7 +330,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### uneven-illumination
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 0.910 ± 0.026 [0.883, 0.935] | 0.541 ± 0.063 [0.469, 0.585] | 0.859 ± 0.021 | 0.0 ± 0.0 | 0.7 ± 0.6 | -2.3 ± 1.2 | 0.161 ± 0.024 |
 | global+dtws | 0.901 ± 0.040 [0.857, 0.935] | 0.540 ± 0.065 [0.465, 0.585] | 0.859 ± 0.021 | 0.0 ± 0.0 | 0.7 ± 0.6 | -2.3 ± 1.2 | 0.160 ± 0.022 |
@@ -345,7 +345,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### uneven-illumination-mild
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.738 ± 0.035 [0.697, 0.760] | 0.932 ± 0.007 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.132 ± 0.020 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.738 ± 0.035 [0.697, 0.760] | 0.932 ± 0.007 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.132 ± 0.020 |
@@ -360,7 +360,7 @@ Each cell: mean ± SD over the seeds (n = 3 images) and the seeded percentile-bo
 
 #### very-noisy
 
-| config | objF1 [95% CI] | DSB [95% CI] | Dice | merges | splits | count error | median rel. area error |
+| config | objF1 [bootstrap range, n = 3, not a CI] | DSB [bootstrap range, n = 3, not a CI] | Dice | merges | splits | count error | median rel. area error |
 |---|---|---|---|---|---|---|---|
 | global+cc | 1.000 ± 0.000 [1.000, 1.000] | 0.868 ± 0.009 [0.857, 0.873] | 0.959 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.074 ± 0.009 |
 | global+dtws | 1.000 ± 0.000 [1.000, 1.000] | 0.868 ± 0.009 [0.857, 0.873] | 0.959 ± 0.001 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.074 ± 0.009 |
