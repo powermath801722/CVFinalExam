@@ -26,7 +26,7 @@ import { VisionClient } from '/js/worker-client.js';
 function makeImage(n, seed = 1) {
   const c = new OffscreenCanvas(n, n); const g = c.getContext('2d');
   g.fillStyle = 'rgb(25,25,25)'; g.fillRect(0, 0, n, n);
-  let s = seed; const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
+  let s = seed >>> 0; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296); // exact 32-bit LCG
   g.fillStyle = 'rgb(210,210,210)';
   const step = 48;
   for (let y = step / 2; y < n; y += step) for (let x = step / 2; x < n; x += step) {
@@ -183,7 +183,7 @@ try {
     running = false;
     return { maxGap, frames, ms, count: res.count };
   });
-  check('main-thread max rAF gap during 2048² analysis < 100 ms', r6.maxGap < 100 && r6.frames > 2,
+  check('main-thread max rAF gap during 2048² analysis < 100 ms', r6.maxGap < 100 && r6.frames > 2 && r6.count > 0,
     `max gap ${r6.maxGap.toFixed(1)} ms over ${r6.frames} frames, analysis ${r6.ms.toFixed(0)} ms, count ${r6.count}`);
 
   // 7. heap stability over 10 jobs

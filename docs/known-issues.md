@@ -7,3 +7,4 @@
 | K3 | Top-hat corrects additive background only; multiplicative shading needs gaussianDivide/adaptive | docs/04, Lumen | Lumen | Documented |
 | K4 | IndexedDB layer tested in Chromium only | Ledger | Ledger | Open (Firefox/Safari untested) |
 | K5 | External links not checked live (sandbox proxy blocks most doc hosts) | Scribe | Scribe | Open — run a link check from a networked machine |
+| K6 | Export/import limited to ≈ 400 MB per project (single JSON string, V8 cap) | Probe N1, measured 500 MB → RangeError | Ledger | Open — pre-flight check being added; chunked export future work |
