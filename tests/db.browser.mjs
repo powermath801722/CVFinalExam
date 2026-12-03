@@ -361,6 +361,263 @@ async function inPage() {
     return 'queued delete completed after the blocker closed';
   });
 
+  // =============================================================================================================
+  // Regression tests for Probe's review (B1, N1–N8)
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc = u8 => { let c = 0xFFFFFFFF; for (const b of u8) c = crcT[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const u32 = n => new Uint8Array([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  const cat = (...a) => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+  const chunkOf = (type, data) => { const t = new TextEncoder().encode(type); return cat(u32(data.length), t, data, u32(crc(cat(t, data)))); };
+  const deflate = async raw => new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const craftPng = async ({ w, h, colorType, bitDepth, rows, plte }) => {
+    const ihdr = cat(u32(w), u32(h), new Uint8Array([bitDepth, colorType, 0, 0, 0]));
+    const raw = cat(...rows.map(r => cat(new Uint8Array([0]), new Uint8Array(r))));
+    return new Blob([cat(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunkOf('IHDR', ihdr), ...(plte ? [chunkOf('PLTE', new Uint8Array(plte))] : []),
+      chunkOf('IDAT', await deflate(raw)), chunkOf('IEND', new Uint8Array(0)))], { type: 'image/png' });
+  };
+  const throwsNamed = async (fn, name, m) => { let e = null; try { await fn(); } catch (x) { e = x; } assert(e && e.name === name, `${m}: expected ${name}, got ${e && e.name}: ${e && e.message}`); return e; };
+  const validPkg = () => JSON.parse(pkgText);
+  const importErr = async (pkg, re, m) => { const e = await throwsNamed(() => db.importProject(typeof pkg === 'string' ? pkg : JSON.stringify(pkg)), 'ImportError', m); assert(re.test(e.message), `${m}: expected ${re}, got "${e.message}"`); return e.message; };
+
+  await t('B1: pngBlobToLabels decodes 16-bit grey exactly (labels 256 and 257 stay distinct)', async () => {
+    const d = await L.pngBlobToLabels(await craftPng({ w: 4, h: 1, colorType: 0, bitDepth: 16, rows: [[0, 0, 0x01, 0x00, 0x01, 0x01, 0xFF, 0xFF]] }));
+    eq(JSON.stringify([...d.labels]), '[0,256,257,65535]', '16-bit ids'); eq(d.mode, 'grey', 'mode'); eq(d.bitDepth, 16, 'bitDepth');
+    eq(JSON.stringify(d.ids), '[256,257,65535]', 'unique ids');
+    return 'ids [0,256,257,65535] intact';
+  });
+  await t('B1: indexed PNG gives the palette INDEX, not the palette colour', async () => {
+    const d = await L.pngBlobToLabels(await craftPng({ w: 4, h: 1, colorType: 3, bitDepth: 8, rows: [[0, 1, 2, 3]], plte: [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] }));
+    eq(JSON.stringify([...d.labels]), '[0,1,2,3]', 'palette indices'); eq(d.mode, 'grey', 'mode');
+    await throwsNamed(() => craftPng({ w: 2, h: 1, colorType: 3, bitDepth: 8, rows: [[0, 9]], plte: [0, 0, 0, 1, 1, 1] }).then(b => L.pngBlobToLabels(b)), 'InvalidPngError', 'index beyond palette');
+  });
+  await t('B1: RGBA with partial alpha is rejected (UnsupportedPngError); alpha 0/255 accepted; grey+alpha too', async () => {
+    for (const a of [1, 128, 254]) {
+      const e = await throwsNamed(async () => L.pngBlobToLabels(await craftPng({ w: 2, h: 1, colorType: 6, bitDepth: 8, rows: [[1, 2, 3, a, 4, 5, 6, 255]] })), 'UnsupportedPngError', `alpha ${a}`);
+      assert(/partial alpha/.test(e.message), 'message names the cause');
+    }
+    await throwsNamed(async () => L.pngBlobToLabels(await craftPng({ w: 2, h: 1, colorType: 4, bitDepth: 8, rows: [[10, 128, 20, 255]] })), 'UnsupportedPngError', 'grey+alpha 128');
+    const ok = await L.pngBlobToLabels(await craftPng({ w: 3, h: 1, colorType: 6, bitDepth: 8, rows: [[1, 2, 3, 255, 9, 9, 9, 0, 7, 0, 0, 255]] }), { mode: 'rgb24' });
+    eq(JSON.stringify([...ok.labels]), JSON.stringify([1 | (2 << 8) | (3 << 16), 0, 7]), 'A=255 decoded, A=0 background');
+    await throwsNamed(async () => L.pngBlobToLabels(await craftPng({ w: 1, h: 1, colorType: 2, bitDepth: 16, rows: [[0, 1, 0, 2, 0, 3]] })), 'UnsupportedPngError', '16-bit RGB');
+    await throwsNamed(() => L.pngBlobToLabels(new Blob(['not a png'])), 'InvalidPngError', 'garbage');
+    await throwsNamed(() => L.pngBlobToLabels(new Blob([])), 'InvalidPngError', 'empty');
+  });
+  await t('B1: our own RGBA A=255 encoding still round-trips bit-exactly through the new decoder (canvas-encoded PNG)', async () => {
+    const w = 211, h = 97, lab = new Int32Array(w * h);
+    for (let i = 0; i < lab.length; i++) lab[i] = (i * 104729) % 16777216;
+    lab[0] = 0; lab[1] = 0xFFFFFF; lab[2] = 65793; lab[3] = 1; lab[4] = 256;
+    const back = await L.pngBlobToLabels(await L.labelsToPngBlob(lab, w, h), { mode: 'rgb24' });
+    assert(labelsEqual(back.labels, lab), 'bit-exact 24-bit ids'); eq(back.colorType, 6, 'colorType 6'); eq(back.bitDepth, 8, 'depth 8');
+    const auto = await L.pngBlobToLabels(await L.labelsToPngBlob(lab, w, h));
+    eq(auto.mode, 'rgb24', 'auto picks rgb24'); assert(labelsEqual(auto.labels, lab), 'auto identical');
+    return `${w}x${h} random 24-bit ids identical`;
+  });
+
+  await t('N1: export pre-flight throws ExportTooLargeError (sizes in the error), writes no history; import size limit too', async () => {
+    const p = await db.createProject({ name: 'size-limit' });
+    const bytes = new Uint8Array(60000); crypto.getRandomValues(bytes);
+    await db.addImage({ projectId: p.id, blob: new Blob([bytes], { type: 'image/png' }), name: 'big.png' });
+    const big = (await db.exportProject(p.id)); // normal limit works; logs an export entry
+    const S = big.size;
+    const h0 = await count('history'), saved = db.LIMITS.maxPackageBytes;
+    try {
+      db.LIMITS.maxPackageBytes = 50000;
+      const e = await throwsNamed(() => db.exportProject(p.id), 'ExportTooLargeError', 'export over limit');
+      eq(e.limitBytes, 50000, 'limitBytes'); assert(e.estimatedBytes > 50000, 'estimate > limit'); assert(/MB/.test(e.message) && /limit/.test(e.message), 'message names sizes');
+      eq(await count('history'), h0, 'failed export logged nothing');
+      db.LIMITS.maxPackageBytes = 1000;
+      const ei = await throwsNamed(() => db.importProject(big), 'ImportTooLargeError', 'import Blob over limit');
+      assert(ei.estimatedBytes === S, 'blob size reported');
+      await throwsNamed(() => db.importProject('x'.repeat(2000)), 'ImportTooLargeError', 'import text over limit');
+      db.LIMITS.maxPackageBytes = 1; // estimate accuracy: compare with the real package of the same state
+      const e2 = await throwsNamed(() => db.exportProject(p.id), 'ExportTooLargeError', 'estimate probe');
+      db.LIMITS.maxPackageBytes = saved;
+      const real = (await db.exportProject(p.id)).size;
+      assert(Math.abs(e2.estimatedBytes - real) < 4096, `estimate ${e2.estimatedBytes} vs real ${real}`);
+      return `estimate ${e2.estimatedBytes} vs real ${real} bytes`;
+    } finally { db.LIMITS.maxPackageBytes = saved; }
+  });
+
+  // a fresh, valid package for the N2/N3/N4 tests
+  await t('N2: importProject rejects duplicate ids, cross-kind references, bad project/metadata/config, oversize strings/history', async () => {
+    const msgs = [];
+    let p = validPkg(); p.images.push({ ...p.images[0] }); msgs.push(await importErr(p, /duplicate image id/, 'dup image'));
+    p = validPkg(); p.analyses.push({ ...p.analyses[0] }); msgs.push(await importErr(p, /duplicate analysis id/, 'dup analysis'));
+    p = validPkg(); p.validations[0].analysisId = p.images[0].id; msgs.push(await importErr(p, /unknown id/, 'validation.analysisId → image id'));
+    p = validPkg(); p.validations[0].annotationId = p.analyses[0].id; msgs.push(await importErr(p, /unknown id/, 'validation.annotationId → analysis id'));
+    p = validPkg(); p.analyses[0].imageId = p.annotations[0].id; msgs.push(await importErr(p, /unknown id/, 'analysis.imageId → annotation id'));
+    for (const bad of [undefined, '', '   ', { a: 1 }, 5]) { p = validPkg(); if (bad === undefined) delete p.project.name; else p.project.name = bad; msgs.push(await importErr(p, /project name/, 'project name ' + JSON.stringify(bad))); }
+    p = validPkg(); p.project = []; await importErr(p, /missing project/, 'project is array');
+    p = validPkg(); p.images[0].metadata = 'abc'; msgs.push(await importErr(p, /metadata must be a plain object/, 'metadata string'));
+    p = validPkg(); p.images[0].metadata = [1, 2]; await importErr(p, /metadata must be a plain object/, 'metadata array');
+    p = validPkg(); p.images[0].metadata = { umPerPixel: -3 }; await importErr(p, /umPerPixel/, 'metadata umPerPixel');
+    p = validPkg(); p.images[0].width = 1.5; await importErr(p, /width/, 'width');
+    p = validPkg(); delete p.analyses[0].config; msgs.push(await importErr(p, /config missing/, 'analysis without config'));
+    p = validPkg(); p.analyses[0].config = [1]; await importErr(p, /config missing/, 'config array');
+    p = validPkg(); p.images[0] = null; await importErr(p, /image entry must be an object/, 'null image');
+    p = validPkg(); p.history.push(null); await importErr(p, /history entry/, 'null history');
+    p = validPkg(); p.annotations[0].labels = null; await importErr(p, /no labels/, 'annotation without labels');
+    p = validPkg(); p.validations[0].analysisId = p.analyses[1].id; await importErr(p, /different image/, 'validation analysis of another image');
+    await importErr('[]', /format/, 'array package'); await importErr('null', /format/, 'null package'); await importErr('', /valid JSON/, 'empty text');
+    const L0 = { ...db.LIMITS };
+    try {
+      db.LIMITS.maxHistory = 2; p = validPkg(); assert(p.history.length > 2, 'fixture history'); msgs.push(await importErr(p, /history has \d+ entries \(limit 2\)/, 'history count'));
+      db.LIMITS.maxHistory = L0.maxHistory; db.LIMITS.maxRecords = 1; await importErr(validPkg(), /entries \(limit 1\)/, 'record count'); db.LIMITS.maxRecords = L0.maxRecords;
+      db.LIMITS.maxStringChars = 10; p = validPkg(); p.project.description = 'x'.repeat(11); msgs.push(await importErr(p, /string longer than 10/, 'long string'));
+      db.LIMITS.maxStringChars = L0.maxStringChars; db.LIMITS.maxNameChars = 3; await importErr(validPkg(), /project name longer/, 'long name');
+      db.LIMITS.maxNameChars = L0.maxNameChars; db.LIMITS.maxDepth = 2; p = validPkg(); p.project.description = 'ok'; p.images[0].metadata = { a: { b: { c: { d: 1 } } } }; await importErr(p, /nested deeper/, 'depth');
+    } finally { Object.assign(db.LIMITS, L0); }
+    p = validPkg(); p.images[0].original.type = 'text/html'; const pid = await db.importProject(JSON.stringify(p));
+    eq((await db.listImages(pid))[0].type, 'application/octet-stream', 'non-image original type neutralised');
+    eq((await db.getProject(pid)).name, 'Alpha', 'a valid package still imports');
+    return msgs.slice(0, 3).join(' | ');
+  });
+
+  await t('N3: configHash always derived on save; import re-verifies configHash and outputHash', async () => {
+    const p = await db.createProject({ name: 'n3' });
+    const im = await db.addImage({ projectId: p.id, blob: new Blob([7]), name: 'n3.png' });
+    const spoof = await db.saveAnalysis({ imageId: im.id, config: { a: 1, b: 2 }, configHash: 'spoof' });
+    eq(spoof.configHash, await P.configHash({ b: 2, a: 1 }), 'caller configHash ignored');
+    const lab = new Int32Array(12); lab[3] = 9;
+    const blob = await L.labelsToPngBlob(lab, 4, 3);
+    const good = await db.saveAnalysis({ imageId: im.id, config: { z: 1 }, labelsBlob: blob, outputHash: await P.sha256Hex(lab) });
+    eq(good.outputHash.length, 64, 'matching outputHash accepted');
+    const e = await throwsNamed(() => db.saveAnalysis({ imageId: im.id, config: { z: 1 }, labelsBlob: blob, outputHash: 'a'.repeat(64) }), 'IntegrityError', 'save with wrong outputHash');
+    assert(/outputHash mismatch/.test(e.message), e.message);
+    await throwsNamed(() => db.saveAnalysis({ imageId: im.id, config: { z: 1 }, outputHash: 'nothex' }), 'TypeError', 'outputHash format');
+    // import side
+    let pk = validPkg(); pk.analyses[0].config.tampered = 1; await importErr(pk, /configHash mismatch/, 'config edited, old configHash');
+    pk = validPkg(); pk.analyses[0].configHash = 'b'.repeat(64); await importErr(pk, /configHash mismatch/, 'configHash edited');
+    pk = validPkg(); delete pk.analyses[0].configHash; await importErr(pk, /configHash mismatch/, 'configHash missing');
+    pk = validPkg(); const a0 = pk.analyses.find(a => a.outputHash); a0.outputHash = 'c'.repeat(64); await importErr(pk, /outputHash mismatch/, 'outputHash edited');
+    pk = validPkg(); pk.analyses.find(a => a.outputHash).outputHash = 'XYZ'; await importErr(pk, /outputHash/, 'outputHash not hex');
+    // corruption behind the API's back: verifyArchive reports it, export refuses (a package must be importable)
+    const c = await db.openDB();
+    const x = c.transaction('analyses', 'readwrite'); const s = x.objectStore('analyses'); const rec = await req2p(s.get(spoof.id)); rec.configHash = 'd'.repeat(64); s.put(rec); await tx2p(x);
+    const v = await db.verifyArchive();
+    assert(!v.ok && v.problems.some(q => q.id === spoof.id && q.code === 'configHash'), 'verifyArchive reports configHash: ' + JSON.stringify(v.problems));
+    const ee = await throwsNamed(() => db.exportProject(p.id), 'IntegrityError', 'export of a record import would reject');
+    assert(ee.id === spoof.id, 'error names the record');
+    await db.deleteAnalysis(spoof.id);
+    assert((await db.verifyArchive()).ok, 'clean again'); await db.exportProject(p.id);
+    return 'save derives, import verifies, export/verify agree';
+  });
+
+  await t('N4: own __proto__ / constructor / prototype keys are stripped at import; no pollution', async () => {
+    const txt = pkgText.replace('"project":{', '"project":{"__proto__":{"polluted":1},"constructor":{"prototype":{"isAdmin":true}},')
+      .replace('"metadata":{', '"metadata":{"__proto__":{"polluted":1},"prototype":{"x":1},').replace('"config":{', '"config":{"__proto__":{"polluted":1},')
+      .replace('{"format"', '{"__proto__":{"polluted":1},"format"');
+    assert(txt.includes('"constructor":{"prototype"') && (txt.match(/__proto__/g) || []).length >= 3, 'fixture really carries the keys');
+    const pid = await db.importProject(txt);
+    eq(({}).polluted, undefined, 'Object.prototype clean'); eq(({}).isAdmin, undefined, 'isAdmin clean'); eq(Object.prototype.x, undefined, 'x clean');
+    const pr = await db.getProject(pid), im = (await db.listImages(pid))[0], an = (await db.listAnalyses({ projectId: pid }))[0];
+    for (const [n, o] of [['project', pr], ['metadata', im.metadata], ['config', an.config]]) {
+      for (const k of ['__proto__', 'constructor', 'prototype']) assert(!Object.hasOwn(o, k), `${n} has own ${k}`);
+    }
+    eq({ ...im.metadata }.polluted, undefined, 'spread of metadata clean');
+    const h = (await db.listHistory(500)).find(q => q.action === 'import' && q.entityId === pid);
+    assert(h.detail.strippedKeys >= 4, 'strippedKeys recorded: ' + h.detail.strippedKeys);
+    return `strippedKeys=${h.detail.strippedKeys}`;
+  });
+
+  await t('N5: by-parent lists throw TypeError on falsy ids / present-but-empty filters', async () => {
+    for (const [n, f] of [['listImages()', () => db.listImages()], ['listImages(null)', () => db.listImages(null)], ['listImages("")', () => db.listImages('')],
+      ['listAnnotations(undefined)', () => db.listAnnotations(undefined)], ['listAnalyses imageId:""', () => db.listAnalyses({ imageId: '' })],
+      ['listAnalyses imageId:undefined', () => db.listAnalyses({ imageId: undefined })], ['listAnalyses projectId:null', () => db.listAnalyses({ projectId: null })],
+      ['listValidations imageId:0', () => db.listValidations({ imageId: 0 })], ['listValidations projectId:undefined', () => db.listValidations({ projectId: undefined })],
+      ['getProject()', () => db.getProject()], ['getImage(null)', () => db.getImage(null)], ['exportProject()', () => db.exportProject()]]) await throwsNamed(f, 'TypeError', n);
+    assert(Array.isArray(await db.listAnalyses()) && Array.isArray(await db.listAnalyses({})) && Array.isArray(await db.listValidations()), 'unfiltered lists still work');
+  });
+
+  await t('N6: writes validate names, dimensions, calibration, settings, history args', async () => {
+    const T = (f, n) => throwsNamed(f, 'TypeError', n);
+    for (const bad of ['', '   ', null, undefined, 5]) await T(() => db.createProject({ name: bad }), 'createProject name ' + JSON.stringify(bad));
+    const g = await db.createProject({ name: '  Gamma  ', description: 'd' }); eq(g.name, 'Gamma', 'name stored trimmed');
+    await T(() => db.updateProject(g.id, { name: '  ' }), 'updateProject empty name'); await T(() => db.updateProject(g.id, { name: null }), 'updateProject null name');
+    await T(() => db.updateProject(g.id, { description: 5 }), 'updateProject description');
+    eq((await db.updateProject(g.id, { description: undefined, name: ' G2 ' })).name, 'G2', 'undefined patch values ignored, name trimmed');
+    const b = new Blob([1]);
+    await T(() => db.addImage({ projectId: g.id, blob: b, name: '' }), 'addImage empty name');
+    for (const [w, h] of [['abc', 1], [1, -5], [0, 1], [1.5, 1], [NaN, 1]]) await T(() => db.addImage({ projectId: g.id, blob: b, width: w, height: h }), `addImage ${w}x${h}`);
+    for (const u of [-1, 0, NaN, Infinity, '0.5']) await T(() => db.addImage({ projectId: g.id, blob: b, metadata: { umPerPixel: u } }), 'umPerPixel ' + u);
+    await T(() => db.addImage({ projectId: g.id, blob: b, metadata: { na: -1 } }), 'na'); await T(() => db.addImage({ projectId: g.id, blob: b, metadata: 'x' }), 'metadata string');
+    await T(() => db.addImage({ projectId: g.id, blob: b, metadata: { group: '  ' } }), 'empty group'); await T(() => db.addImage({ projectId: g.id, blob: b, metadata: { bioReplicate: 3 } }), 'replicate type');
+    await T(() => db.addImage({ blob: b }), 'addImage without projectId');
+    const ok = await db.addImage({ projectId: g.id, blob: b, name: ' ok ', width: 5, height: 6, metadata: { umPerPixel: 0.5, na: null, group: 'A' } });
+    eq(ok.name, 'ok', 'image name trimmed'); eq(ok.width, 5, 'width'); eq((await db.addImage({ projectId: g.id, blob: b, metadata: null })).metadata.group, 'unassigned', 'metadata null → defaults');
+    await T(() => db.updateImageMetadata(ok.id, { umPerPixel: Infinity }), 'updateImageMetadata Infinity'); await T(() => db.updateImageMetadata(ok.id, { umPerPixel: -2 }), 'updateImageMetadata negative');
+    eq((await db.updateImageMetadata(ok.id, { umPerPixel: null, notes: 'n' })).metadata.umPerPixel, null, 'null clears calibration');
+    await T(() => db.saveAnalysis({ imageId: ok.id }), 'saveAnalysis without config'); await T(() => db.saveAnalysis({ imageId: ok.id, config: {}, count: -1 }), 'count');
+    await T(() => db.saveAnalysis({ imageId: ok.id, config: {}, width: 0 }), 'analysis width'); await T(() => db.saveAnalysis({ imageId: ok.id, config: { m: new Map() } }), 'non-canonical config');
+    await T(() => db.saveAnnotation({ imageId: ok.id, labelsBlob: b, width: -1 }), 'annotation width');
+    await T(() => db.saveValidation({ imageId: ok.id, metrics: 'x' }), 'metrics');
+    await throwsNamed(() => db.saveValidation({ imageId: ok.id, analysisId: 'nope' }), 'NotFoundError', 'validation dangling analysis');
+    const other = await db.addImage({ projectId: g.id, blob: b, name: 'o' }); const oa = await db.saveAnalysis({ imageId: other.id, config: {} });
+    await T(() => db.saveValidation({ imageId: ok.id, analysisId: oa.id }), 'validation analysis of other image');
+    // settings
+    await db.setSetting('s1', { a: 1 }); eq((await db.getSetting('s1')).a, 1, 'set');
+    eq(await db.setSetting('s1', undefined), undefined, 'returns value'); eq(await db.getSetting('s1', 'FB'), 'FB', 'undefined deletes → fallback');
+    await db.setSetting('never-set', undefined); eq(await db.getSetting('never-set', 'FB'), 'FB', 'deleting a missing key is fine');
+    await db.setSetting('s2', null); eq(await db.getSetting('s2', 'FB'), null, 'null is a value');
+    await T(() => db.setSetting(undefined, 1), 'setSetting key undefined'); await T(() => db.setSetting('', 1), 'setSetting empty key'); await T(() => db.getSetting(), 'getSetting no key');
+    await T(() => db.logHistory(), 'logHistory no args'); await T(() => db.logHistory('a'), 'logHistory no entity'); await T(() => db.listHistory(-1), 'listHistory -1'); await T(() => db.listHistory('5'), 'listHistory string');
+    eq((await db.listHistory(0)).length, 0, 'listHistory(0)');
+  });
+
+  await t('N7: canonicalJSON in-browser: Blob in a config is rejected, not hashed as {}', async () => {
+    await throwsNamed(async () => P.canonicalJSON({ b: new Blob([1]) }), 'TypeError', 'Blob'); eq(P.canonicalJSON([, 1]), '[null,1]', 'sparse');
+    let e = null; try { let o = {}; for (let i = 0; i < 20000; i++) o = { a: o }; P.canonicalJSON(o); } catch (x) { e = x; }
+    assert(e && e.name === 'RangeError' && /deeper/.test(e.message), 'deep nesting → clean RangeError: ' + (e && e.message));
+  });
+
+  await t('N8: v2 → v3 migration adds history.byProject and keeps every record; export uses it', async () => {
+    await db.closeDB(); await rawDelete();
+    const blob = await pngOf(8, 8, 5), sha = await P.sha256Hex(blob);
+    const conn = await new Promise((res, rej) => {
+      const r = indexedDB.open(db.DB_NAME, 2);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        const p = d.createObjectStore('projects', { keyPath: 'id' }); p.createIndex('byCreated', 'created');
+        const i = d.createObjectStore('images', { keyPath: 'id' }); i.createIndex('byProject', 'projectId'); i.createIndex('byGroup', 'metadata.group'); i.createIndex('bySha', 'sha256');
+        const a = d.createObjectStore('analyses', { keyPath: 'id' }); a.createIndex('byImage', 'imageId'); a.createIndex('byConfigHash', 'configHash'); a.createIndex('byCreated', 'created'); a.createIndex('byProject', 'projectId');
+        d.createObjectStore('settings', { keyPath: 'key' });
+        const an = d.createObjectStore('annotations', { keyPath: 'id' }); an.createIndex('byImage', 'imageId'); an.createIndex('byProject', 'projectId');
+        const v = d.createObjectStore('validations', { keyPath: 'id' }); v.createIndex('byImage', 'imageId'); v.createIndex('byAnalysis', 'analysisId'); v.createIndex('byProject', 'projectId');
+        d.createObjectStore('history', { keyPath: 'seq', autoIncrement: true }).createIndex('byTs', 'ts');
+      };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    eq(conn.version, 2, 'fixture is v2');
+    const x = conn.transaction(['projects', 'images', 'analyses', 'history', 'settings'], 'readwrite');
+    x.objectStore('projects').put({ id: 'v2p', name: 'V2 project', description: '', created: '2025-06-01T00:00:00.000Z', updated: '2025-06-01T00:00:00.000Z' });
+    x.objectStore('projects').put({ id: 'v2q', name: 'Other', description: '', created: '2025-06-02T00:00:00.000Z', updated: '2025-06-02T00:00:00.000Z' });
+    x.objectStore('images').put({ id: 'v2i', projectId: 'v2p', name: 'v2.png', blob, type: 'image/png', size: blob.size, sha256: sha, width: 8, height: 8, metadata: { ...db.DEFAULT_METADATA, group: 'g' }, created: '2025-06-01T00:00:01.000Z' });
+    x.objectStore('analyses').put({ id: 'v2a', imageId: 'v2i', projectId: 'v2p', config: { k: 1 }, configHash: await P.configHash({ k: 1 }), labelsSha256: null, outputHash: null, created: '2025-06-01T00:00:02.000Z' });
+    for (const [action, projectId] of [['create', 'v2p'], ['add', 'v2p'], ['analyse', 'v2p'], ['create', 'v2q'], ['verify', null]]) x.objectStore('history').add({ ts: '2025-06-01T00:00:00.000Z', action, entity: 'x', entityId: null, projectId, detail: null });
+    x.objectStore('settings').put({ key: 'theme', value: 'light' });
+    await tx2p(x);
+    const hist0 = await req2p(conn.transaction('history').objectStore('history').count());
+    assert(!conn.transaction('history').objectStore('history').indexNames.contains('byProject'), 'v2 has no byProject yet');
+    conn.close();
+    const c3 = await db.openDB(); // upgrades 2 → 3
+    eq(c3.version, 3, 'now v3');
+    const hs = c3.transaction('history').objectStore('history');
+    assert(hs.indexNames.contains('byProject'), 'byProject index created');
+    eq(await req2p(hs.count()), hist0, 'no history record lost');
+    eq((await req2p(hs.index('byProject').getAll('v2p'))).length, 3, 'index covers pre-existing entries (v2p)');
+    eq((await req2p(hs.index('byProject').getAll('v2q'))).length, 1, 'index covers pre-existing entries (v2q)');
+    const im = await db.getImage('v2i');
+    eq(await P.sha256Hex(im.blob), sha, 'original intact'); eq(im.metadata.group, 'g', 'metadata intact'); eq((await db.getAnalysis('v2a')).config.k, 1, 'analysis intact');
+    eq(await db.getSetting('theme'), 'light', 'settings intact'); eq((await db.listProjects()).length, 2, 'projects intact');
+    assert((await db.verifyArchive()).ok, 'archive verifies after migration');
+    const pkg = JSON.parse(await (await db.exportProject('v2p')).text());
+    eq(pkg.history.filter(h => h.action !== 'verify').length, 3, 'export history = this project only (via index)');
+    assert(pkg.history.every(h => h.projectId === 'v2p'), 'no foreign history');
+    const back = await db.importProject(JSON.stringify(pkg));
+    eq((await db.listImages(back)).length, 1, 'migrated project round-trips');
+    return `history ${hist0} records kept; byProject: v2p=3, v2q=1`;
+  });
+
   await db.closeDB();
   await rawDelete();
   return results;

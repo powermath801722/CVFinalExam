@@ -295,8 +295,12 @@
    *      object areas are not biased by 1-px dams.
    */
   function watershedStage(cv, t, bin, cc, nComp, cfg) {
-    const W = bin.cols, H = bin.rows, N = W * H, bd = bin.data;
+    const W = bin.cols, H = bin.rows, N = W * H;
     if (nComp === 0) return new Int32Array(N);
+    // HEAP-GROWTH SAFETY: any Mat allocation may grow the Wasm heap and detach every existing typed-array view
+    // (length 0, writes silently dropped). The mask is copied into JS memory; Mat views are (re)read only after the last
+    // allocation that precedes each loop.
+    const bd = Uint8Array.from(bin.data);
     const dist = t(new cv.Mat());
     cv.distanceTransform(bin, dist, cv.DIST_L2, 5);
     let D = dist;
@@ -305,29 +309,36 @@
       cv.GaussianBlur(dist, s, new cv.Size(0, 0), cfg.instance.smoothSigma, cfg.instance.smoothSigma, cv.BORDER_REFLECT);
       D = s;
     }
-    const d = D.data32F;
+    let d = D.data32F;   // no allocation between here and the loops below that use it
     const compMax = new Float32Array(nComp + 1);
     let gmax = 0;
     for (let p = 0; p < N; p++) { const c = cc[p]; if (c && d[p] > compMax[c]) compMax[c] = d[p]; }
     for (let c = 1; c <= nComp; c++) if (compMax[c] > gmax) gmax = compMax[c];
     const alpha = cfg.instance.alpha;
+    const isSeed = new Uint8Array(N);
+    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && compMax[c] > 0 && d[p] >= alpha * compMax[c]) isSeed[p] = 1; }
+    const inv = gmax > 0 ? 255 / gmax : 0;
+    const relief8 = new Uint8Array(N);
+    for (let p = 0; p < N; p++) { if (bd[p]) { const v = 255 - Math.round(d[p] * inv); relief8[p] = v < 0 ? 0 : v; } else relief8[p] = 255; }
+    d = null;
     const seed = t(new cv.Mat(H, W, cv.CV_8UC1, new cv.Scalar(0)));
-    const sd = seed.data;
-    for (let p = 0; p < N; p++) { const c = cc[p]; if (c && compMax[c] > 0 && d[p] >= alpha * compMax[c]) sd[p] = 255; }
+    seed.data.set(isSeed);   // fresh view; values 0/1 suffice (non-zero = foreground)
     const markers = t(new cv.Mat());
     cv.connectedComponents(seed, markers, 8, cv.CV_32S);
-    const md = markers.data32S;
     const relief = t(new cv.Mat(H, W, cv.CV_8UC1));
-    const rd = relief.data, inv = gmax > 0 ? 255 / gmax : 0;
-    for (let p = 0; p < N; p++) {
-      if (bd[p]) { md[p] = sd[p] ? md[p] + 1 : 0; const v = 255 - Math.round(d[p] * inv); rd[p] = v < 0 ? 0 : v; }
-      else { md[p] = 1; rd[p] = 255; }
-    }
+    relief.data.set(relief8);
     const rgb = t(new cv.Mat());
     cv.cvtColor(relief, rgb, cv.COLOR_GRAY2RGB);
+    {
+      const md = markers.data32S;   // read after the last allocation (rgb)
+      for (let p = 0; p < N; p++) md[p] = bd[p] ? (isSeed[p] ? md[p] + 1 : 0) : 1;
+    }
     cv.watershed(rgb, markers);
     const out = new Int32Array(N);
-    for (let p = 0; p < N; p++) if (bd[p] && md[p] > 1) out[p] = md[p] - 1;
+    {
+      const md = markers.data32S;   // re-read: watershed may allocate internally
+      for (let p = 0; p < N; p++) if (bd[p] && md[p] > 1) out[p] = md[p] - 1;
+    }
     // BFS: assign unlabelled mask pixels to the nearest labelled neighbour (8-connectivity, raster-ordered seeds).
     const queue = new Int32Array(N);
     let qh = 0, qt = 0;
@@ -464,7 +475,9 @@
   function computeQC(cv, raw, cfg, scale, mask) {
     const t = scope();
     try {
-      const W = raw.cols, H = raw.rows, N = W * H, I = raw.data;
+      // HEAP-GROWTH SAFETY: raw.data is re-read before every loop that follows a Mat allocation (see watershedStage).
+      const W = raw.cols, H = raw.rows, N = W * H;
+      let I = raw.data;
       const hist = new Float64Array(256);
       let sum = 0, sum2 = 0;
       for (let p = 0; p < N; p++) { const v = I[p]; hist[v]++; sum += v; sum2 += v * v; }
@@ -482,6 +495,7 @@
       for (let p = 0; p < N; p++) ten += gxd[p] * gxd[p] + gyd[p] * gyd[p];
       // Noise: 1.4826 · MAD(I − median3(I)).
       const med = t(new cv.Mat()); cv.medianBlur(raw, med, 3);
+      I = raw.data;
       const md = med.data, rh = new Float64Array(511);
       for (let p = 0; p < N; p++) rh[I[p] - md[p] + 255]++;
       const rMed = percentileFromHist(rh, N, 0.5) - 255;
@@ -504,6 +518,7 @@
 
       let foregroundFraction = null, cnr = null;
       if (mask) {
+        I = raw.data;
         let nf = 0, sf = 0, nb = 0, sb = 0, sb2 = 0;
         for (let p = 0; p < N; p++) { const v = I[p]; if (mask[p]) { nf++; sf += v; } else { nb++; sb += v; sb2 += v * v; } }
         foregroundFraction = nf / N;
