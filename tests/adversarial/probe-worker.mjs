@@ -96,7 +96,7 @@ try {
     await c0.analyze(img, {}); const t0 = performance.now(); await c0.analyze(img, {}); const dur = performance.now() - t0; c0.dispose();
     const outcomes = []; const bad = [];
     for (const f of [0.5, 0.8, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2, 1.5]) {
-      const c = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 600000 }); await c.init(); await c.analyze(img, {});
+      const c = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 600000, timeoutPerMegapixelMs: 0 }); await c.init(); await c.analyze(img, {});
       c.timeoutMs = Math.max(1, Math.round(dur * f));
       const q = c.analyze(T.makeImage(256), {}); // queued behind: must survive the watchdog on job 1
       c.timeoutMs = 600000;

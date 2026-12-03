@@ -14,8 +14,12 @@ const r = await P.evaluate(async()=>{
  // metadata-as-string shape
  const PV=await import('/js/provenance.js');
  const bytes=new Uint8Array([1,2,3]); const sha=await PV.sha256Hex(new Blob([bytes]));
- const pid=await db.importProject(JSON.stringify({format:'msrl',schemaVersion:2,project:{id:'p',name:'n'},images:[{id:'i',sha256:sha,original:{base64:btoa('\x01\x02\x03')},metadata:'abc'}]}));
- R.metadataString=Object.keys((await db.listImages(pid))[0].metadata).slice(0,5).concat(['...']).join(',');
+ const pk=m=>JSON.stringify({format:'msrl',schemaVersion:2,project:{id:'p',name:'n'},images:[{id:'i',sha256:sha,original:{base64:btoa('\x01\x02\x03')},metadata:m}]});
+ const before=(await db.listProjects()).length;
+ for(const [k,m] of [['string','abc'],['array',[1]],['number',5],['umPerPixel -1',{umPerPixel:-1}],['group empty',{group:' '}]]){
+  try{await db.importProject(pk(m));R['metadata '+k]='ACCEPTED (regression)';}catch(e){R['metadata '+k]=e.name+(e.name==='ImportError'?' (ok)':' (UNEXPECTED)');}}
+ R.noPartialProjectAfterRejections=(await db.listProjects()).length===before;
+ await db.importProject(pk({notes:'ok'})); R.validMetadataImports=true;
  // history getAll cost in export of a tiny project
  const small=await db.createProject({name:'small'});
  const mk=n=>JSON.stringify({format:'msrl',schemaVersion:2,project:{id:'h',name:'hist'},images:[],history:Array.from({length:n},(_,i)=>({ts:'t',action:'a',entity:'e',detail:{i}}))});
@@ -26,7 +30,7 @@ const r = await P.evaluate(async()=>{
  for(let n=0;n<100;n++){crypto.getRandomValues(chunk.subarray(0,65536));chunk[chunk.length-1]=n;await db.addImage({projectId:p.id,blob:new Blob([chunk.slice()]),name:'b'+n});}
  t=performance.now();
  try{const b=await db.exportProject(p.id);R.export500MB={ok:true,MB:Math.round(b.size/1048576),ms:Math.round(performance.now()-t)};}
- catch(e){R.export500MB={err:e.name+': '+e.message,ms:Math.round(performance.now()-t)};}
+ catch(e){R.export500MB={err:e.name+': '+e.message.slice(0,120),named:e.name!=='Error'&&e.name!=='RangeError',ms:Math.round(performance.now()-t)};}
  R.historyAfterFailedExport=(await db.listHistory(3)).map(x=>x.action).join(',');
  R.dbStillUsable=(await db.listProjects()).length;
  return R;});

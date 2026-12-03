@@ -229,8 +229,13 @@ const newPage = async ctx => { const p = await ctx.newPage(); p.on('pageerror', 
   const r = await P.evaluate(async () => {
     const db = await import('/js/db.js'); const PV = await import('/js/provenance.js'); const R = {};
     window.__xss = 0;
-    const names = ['<img src=x onerror="window.__xss=1">', '"><script>window.__xss=2</script>', "'; DROP TABLE projects;--", 'javascript:alert(1)', '\u0000nul\u0000', '\ud800lone', '‮evil-rtl', '__proto__', 'constructor', 'toString', '{{7*7}}', 'a'.repeat(1_000_000), '\u{1F600}'.repeat(10)];
+    const names = ['<img src=x onerror="window.__xss=1">', '"><script>window.__xss=2</script>', "'; DROP TABLE projects;--", 'javascript:alert(1)', '\u0000nul\u0000', '\ud800lone', '‮evil-rtl', '__proto__', 'constructor', 'toString', '{{7*7}}', 'a'.repeat(1000), '\u{1F600}'.repeat(10)];
     const bad = [];
+    // Ledger's new API: names > LIMITS.maxNameChars must be rejected with a RangeError (named, no partial write)
+    { const before = (await db.listProjects()).length; const rej = {};
+      for (const [k, fn] of Object.entries({ createProject: () => db.createProject({ name: 'a'.repeat(1001) }), 'createProject 1e6': () => db.createProject({ name: 'a'.repeat(1_000_000) }), 'addImage 1e6': async () => { const q = await db.createProject({ name: 'nm' }); return db.addImage({ projectId: q.id, blob: new Blob([1]), name: 'a'.repeat(1_000_000) }); } })) {
+        try { await fn(); rej[k] = 'ACCEPTED (regression)'; } catch (e) { rej[k] = e.name; } }
+      R.longNameRejections = rej; R.longNameNoLeakProject = (await db.listProjects()).length - before <= 1; }
     for (const n of names) {
       const p = await db.createProject({ name: n, description: n });
       const g = await db.getProject(p.id);
@@ -283,18 +288,23 @@ const newPage = async ctx => { const p = await ctx.newPage(); p.on('pageerror', 
     await tryit('exportProject(unknown)', () => db.exportProject('nope'));
     await tryit('exportProject writes history even if export huge? ok', async () => { const h = await db.listHistory(3); return h.map(x => x.action).join(','); });
     // canonicalJSON edges
-    const cj = PV.canonicalJSON;
+    const cj0 = PV.canonicalJSON; const cj = x => { try { return cj0(x); } catch (e) { return 'throws ' + e.name; } };
+    const deep = (() => { let o = {}; for (let i = 0; i < 20000; i++) o = { a: o }; try { cj0(o); return 'ok'; } catch (e) { return e.name + ': ' + e.message.slice(0, 40); } })();
     R.cj = {
       map: cj(new Map([['a', 1]])), set: cj(new Set([1])), numWrapper: cj({ a: new Number(1) }), sparse: cj([, 1]), negZero: cj(-0),
-      dateInvalid: cj({ d: new Date(NaN) }), protoKey: cj(JSON.parse('{"__proto__":{"x":1},"a":2}')), undefinedTop: String(cj(undefined)),
-      sortUnicode: cj({ 'é': 1, z: 2, '😀': 3, '￿': 4 }), deep: (() => { let o = {}; for (let i = 0; i < 20000; i++) o = { a: o }; try { cj(o); return 'ok'; } catch (e) { return e.name + ': ' + e.message.slice(0, 40); } })(),
-      float32: cj({ a: new Float32Array([0.1]) }), bigint: (() => { try { cj({ a: 1n }); return 'ok'; } catch (e) { return e.name; } })(),
+      dateInvalid: cj({ d: new Date(NaN) }), protoKey: cj(JSON.parse('{"__proto__":{"x":1},"a":2}')), undefinedTop: cj(undefined),
+      sortUnicode: cj({ 'é': 1, z: 2, '😀': 3, '￿': 4 }), deep,
+      float32: cj({ a: new Float32Array([0.1]) }), bigint: cj({ a: 1n }), fn: cj({ f() {} }), nan: cj({ a: NaN }),
+      circular: (() => { const c = {}; c.c = c; return cj(c); })(),
       keyOrderIndependent: cj({ b: 1, a: 2 }) === cj({ a: 2, b: 1 }),
     };
+    // Named rejection (not a crash/hang/RangeError stack overflow) is the expectation for non-JSON shapes
+    R.cjNamedRejections = ['map', 'set', 'bigint', 'circular'].every(k => /^throws (TypeError|RangeError)/.test(R.cj[k]));
+    R.cjDeepNamed = /Error/.test(R.cj.deep) || R.cj.deep === 'ok';
     return R;
   });
   for (const [k, v] of Object.entries(r)) console.log('  F', k, '=>', JSON.stringify(v));
-  log('F xss/validation/canonical', r.xssFlag === 0 ? 'PASS' : 'FAIL', { xssFlag: r.xssFlag });
+  const longOK = Object.values(r.longNameRejections).every(v => v === 'RangeError') && r.longNameNoLeakProject; log('F xss/validation/canonical', r.xssFlag === 0 && longOK && r.cj.keyOrderIndependent && r.cjDeepNamed && r.cjNamedRejections && r.roundtripMismatch.length === 0 ? 'PASS' : 'FAIL', { xssFlag: r.xssFlag, longOK, roundtripMismatch: r.roundtripMismatch });
   await ctx.close();
 }
 
@@ -332,11 +342,11 @@ const newPage = async ctx => { const p = await ctx.newPage(); p.on('pageerror', 
     const t3 = performance.now(); const l = await db.listImages(p.id); R.listImages60x5MB_ms = Math.round(performance.now() - t3); R.listImagesCount = l.length;
     // export 60 x 5MB
     const t4 = performance.now(); try { const b = await db.exportProject(p.id); R.export = { MB: Math.round(b.size / 1048576), ms: Math.round(performance.now() - t4) };
-      const t5 = performance.now(); await db.importProject(b); R.import = { ms: Math.round(performance.now() - t5) }; } catch (e) { R.export = e.name + ': ' + e.message; }
+      const t5 = performance.now(); await db.importProject(b); R.import = { ms: Math.round(performance.now() - t5) }; } catch (e) { R.export = e.name + ': ' + e.message.slice(0, 160); R.exportRejectedNamed = e.name === 'PackageTooLargeError' || e.name === 'TooLargeError' || /TooLarge/.test(e.name); }
     return R;
   });
   for (const [k, v] of Object.entries(r)) console.log('  E', k, '=>', JSON.stringify(v));
-  log('E quota/pressure', 'INFO', 'see lines above');
+  log('E quota/pressure', r.simulatedQuota.err === 'QuotaExceededError' && r.simulatedQuota.historyUnchanged && r.simulatedQuota.analysesUnchanged && r.verify.ok ? 'PASS' : 'FAIL', { simulatedQuota: r.simulatedQuota, verify: r.verify, export: r.export });
   await ctx.close();
 }
 
