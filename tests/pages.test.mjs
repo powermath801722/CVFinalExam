@@ -124,7 +124,7 @@ test('key scientific facts are present and match the measured sources', () => {
   const stats = JSON.stringify(PAGES.statistics);
   assert.ok(stats.includes('87.2%') && stats.includes('3.0%') && stats.includes('synthetic'));
   const morph = JSON.stringify(PAGES.morphometry);
-  for (const k of ['0.907', '+4.9%', '1.984', 'px²']) assert.ok(morph.includes(k), 'morphometry missing ' + k);
+  for (const k of ['0.907', '+4.9%', '1.989', '1.984', 'px²']) assert.ok(morph.includes(k), 'morphometry missing ' + k);
   assert.ok(JSON.stringify(PAGES.validation).includes('strictly greater than 0.5'));
 });
 
@@ -151,14 +151,41 @@ test('morphometry page states the default-off border/small exclusion and the 30-
   assert.ok(!morph.includes('excluded from size statistics by default'), 'old wrong default wording removed');
 });
 
-test('retired advisor rule B1 (sparse → Triangle, D16) is not described as in-app behaviour; D17 is labelled planned', () => {
+test('retired advisor rule B1 (sparse → Triangle, D16) is not described as in-app behaviour; D17 is described as shipped in 1.1.0', () => {
   const all = JSON.stringify(PAGES);
   assert.ok(!all.includes('Triangle rather than Otsu'), 'D16: old sparse→Triangle wording removed');
   assert.ok(!all.includes('Very sparse foreground'), 'D16: old bullet removed');
   assert.ok(all.includes('Triangle is still available as a manual choice'), 'D16: manual Triangle stated');
   const seg = JSON.stringify(PAGES.segmentation);
-  assert.ok(seg.includes('not yet in the code') && seg.includes('K2'), 'D17: replacement measure described as planned');
-  assert.ok(!/NU > 0\.35 is (applied|shipped)/.test(all), 'D17: not claimed as shipped');
+  assert.ok(seg.includes('pipeline 1.1.0') && seg.includes('NU > 0.35') && seg.includes('F > 5'), 'D17: shipped in 1.1.0 with NU and F thresholds');
+  assert.ok(seg.includes('K10') && !seg.includes('not yet in the code'), 'D17: synthetic-only caveat (K10); not described as planned');
+});
+
+test('segmentation page: D11/D12 flood is described as the app flood, not cv.watershed (decisions doc §4.3)', () => {
+  const seg = JSON.stringify(PAGES.segmentation);
+  assert.ok(!seg.includes('labelled −1'), 'no cv.watershed boundary-label claim');
+  assert.ok(seg.includes('not by cv.watershed') && seg.includes('D11') && seg.includes('D12'), 'D11/D12 stated');
+});
+
+test('unsupported or unlabelled claims removed (audit M3, M4)', () => {
+  const all = JSON.stringify(PAGES);
+  assert.ok(!all.includes('state-of-the-art'), 'M3: no comparison with state-of-the-art models');
+  assert.ok(!all.includes('Every scientific claim'), 'M4: no universal labelling claim');
+  assert.ok(!all.includes('0.2–1 s'), 'M4: unsourced re-initialisation timing removed');
+  assert.ok(all.includes('untested here'), 'L14 wording present');
+  assert.ok(PAGES.limitations && JSON.stringify(PAGES.limitations).includes('untested here'), 'L14 in limitations page');
+  assert.ok(src.includes('[H] hypothesis, not tested') && src.includes('[measured, synthetic] the same'), 'source legend lists [H], [U], [planned], [measured, synthetic]');
+});
+
+test('every external URL in the in-app pages is listed in docs/19, docs/19b or knowledge/SOURCES.md (audit M9)', () => {
+  const cited = ['docs/19-literature-review.md', 'docs/19b-citation-verification-log.md', 'knowledge/SOURCES.md']
+    .map((f) => readFileSync(join(root, f), 'utf8')).join('\n');
+  for (const u of new Set(allUrls())) {
+    if (u.startsWith(REPO_URL)) continue; // the project's own repository and docs/ pages
+    const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.ok(new RegExp(esc + '(?![\\w/.@-])').test(cited), 'not cited in docs/19, docs/19b or SOURCES.md: ' + u);
+  }
+  assert.ok(GUIDE_URL.length > 0 && cited.includes('cvfinal-doc-scanner.netlify.app/guide'), 'guide origin recorded in docs/19b');
 });
 
 // ---- rendering -------------------------------------------------------------------------------------------------

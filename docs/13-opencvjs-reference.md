@@ -11,16 +11,16 @@ https://docs.opencv.org/4.x/d7/d1c/tutorial_js_watershed.html ; npm package http
 > `tools/probe-opencv.mjs`). Tutorial links are given for readers.
 
 ## Build used
-`vendor/opencv/opencv.js` from `@techstark/opencv-js@4.12.0-release.1` (Apache-2.0). OpenCV 4.12.0, Emscripten,
+`vendor/opencv-4.12.0/opencv.js` from `@techstark/opencv-js@4.12.0-release.1` (Apache-2.0). OpenCV 4.12.0, Emscripten,
 `SINGLE_FILE=1` (Wasm embedded as base64), `USE_PTHREADS=0`, modules `calib3d core dnn features2d flann imgproc js
-objdetect photo video`. Size 10.9 MB uncompressed (~2.8 MB gzip/brotli is typical for base64 Wasm + JS — measured
-value in 17). Initialisation in Node: ~0.2 s after parse.
+objdetect photo video`. Size 10,872,779 bytes (10.9 MB) uncompressed. `gzip -9 -c vendor/opencv-4.12.0/opencv.js | wc -c` gives 3,523,132 bytes
+(3.52 MB) [measured, this repository, 2026-12-03]. Brotli was not measured here; compression on the live site is not measured in docs/17. Initialisation in Node: ~0.2 s after parse.
 
 ## Loading and readiness
 The UMD wrapper sets `self.cv` in a worker (`importScripts`). Depending on build, `cv` may be a **Promise** (Emscripten
 MODULARIZE) or an object that fires `onRuntimeInitialized`. Robust pattern used by the app:
 ```js
-importScripts('vendor/opencv/opencv.js');
+importScripts('vendor/opencv-4.12.0/opencv.js');
 async function ready() {
   let m = self.cv;
   if (m instanceof Promise) m = await m;

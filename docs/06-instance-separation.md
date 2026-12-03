@@ -18,21 +18,20 @@ causes systematic **under-counting** and inflated areas — a bias, not random e
 |---|---|---|---|---|
 | Erosion then CC | Shrink until bridges break | Simple | Loses small objects; shape distorted | `cv.erode` |
 | Distance-transform peaks | Centres = maxima of D | Works for convex blobs | Elongated cells give multiple peaks | `cv.distanceTransform` |
-| Marker-controlled watershed on −D | Flood from peaks | Standard for round nuclei (Malpica 1997) | Over-segmentation if markers noisy | `cv.watershed` (verified) |
+| Marker-controlled watershed on −D | Flood from peaks | Standard for round nuclei (Malpica 1997) | Over-segmentation if markers noisy | `cv.watershed` (verified present; not called by the app since 1.1.0, D12) |
 | Watershed on gradient | Flood intensity edges | Uses intensity boundaries | Needs good markers; noise | `cv.Sobel` + `cv.watershed` |
 | Concavity / ellipse fitting | Split at concave points | Interpretable | Fragile; many heuristics | `cv.convexityDefects` (not verified) |
 | Star-convex / flow DL | Learned shape priors | State of the art | Model, runtime, validation | Not in OpenCV.js |
 
 ## App algorithm (distance-transform watershed) [R]
 ```
-bin  = foreground mask (05), cleaned by opening + hole fill
-D    = distanceTransform(bin, L2, 5), smoothed by Gaussian σ=1
-sure_fg = D > α·max(D)            (α default 0.4, user-adjustable)
-sure_bg = dilate(bin, 3×3, 3 iterations)
-unknown = sure_bg − sure_fg
-markers = connectedComponents(sure_fg) + 1 ; markers[unknown] = 0
-watershed(3-channel image of −D (normalised), markers)
-labels  = markers with −1 boundaries → 0 ; background label 1 → 0
+bin   = foreground mask (05), cleaned by opening + hole fill
+D     = distanceTransform(bin, L2, 5), smoothed by Gaussian σ = smoothSigma (1.0)
+seeds = D_s ≥ α·max(D_s) over the whole image         (α default 0.4; D11)
+        + for each mask component with no seed: D_s ≥ α·max over that component (rescue)
+markers = connectedComponents(seeds)
+labels  = in-mask priority flood on −D_s from the markers (8-bit relief, FIFO within a level);
+          every mask pixel takes a marker label; no background marker, no dam lines (D12)
 ```
 A **global** α is crude: large and small nuclei in the same image compete. Alternative tested: local maxima of D
 with minimum distance (h-maxima-like) by dilation comparison `D == dilate(D)` & `D > h`. Both are compared in

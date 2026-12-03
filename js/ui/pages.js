@@ -4,7 +4,8 @@
 // scripts — CSP script-src 'self'). Every claim is traceable to docs/ (numbers: docs/07, 10, 22, 23, knowledge/*/examples),
 // every citation to docs/19-literature-review.md, every official-docs URL to knowledge/SOURCES.md.
 // Evidence labels used in text: [E] peer-reviewed / consensus, [D] official documentation, [R] our recommendation,
-// [measured] produced by running a script in this repository (command named next to the number).
+// [measured] produced by running a script in this repository (command named next to the number), [measured, synthetic]
+// the same on synthetic data, [H] hypothesis not tested, [U] uncertain or not re-run, [planned] designed, not yet in the code.
 //
 // Exports: PAGES, PAGE_ORDER, RESOURCES, REPO_URL, GUIDE_URL, getPage(slug), renderPage(slug, container),
 // renderResources(container).
@@ -141,9 +142,10 @@ export const PAGES = {
         paragraphs: [
           'The app was designed and implemented by a team of Claude Code subagents (one per specialty: OpenCV, WebAssembly, ' +
             'IndexedDB, segmentation, morphometry, validation, statistics, UX, QA, documentation, deployment), coordinated by an ' +
-            'orchestrator. Every scientific claim in these pages is labelled [E] peer-reviewed, [D] official documentation, ' +
-            '[R] our recommendation, or [measured] in this repository, and the 51 cited publications were checked against ' +
-            'Crossref or publisher pages.',
+            'orchestrator. Factual statements carry a label: [E] peer-reviewed, [D] official documentation, [R] our recommendation, ' +
+            '[H] hypothesis, [U] uncertain, [planned] not yet built, or [measured] / [measured, synthetic] from a script in this ' +
+            'repository. Not every number is labelled yet: a few settings and thresholds are stated without a label. The 51 cited ' +
+            'publications were checked against Crossref or publisher pages (two only partly; see docs/19b).',
         ],
       },
     ],
@@ -205,7 +207,7 @@ export const PAGES = {
         heading: 'Cancelling, recovering and security',
         paragraphs: [
           'A WebAssembly call cannot be interrupted halfway. The Cancel button and the watchdog timeout therefore stop the ' +
-            'worker and start a fresh one (OpenCV re-initialises in roughly 0.2–1 s). Pending requests fail with a clear ' +
+            'worker and start a fresh one (re-starting OpenCV takes a machine-dependent time that has not been benchmarked in this release). Pending requests fail with a clear ' +
             'message instead of hanging.',
           'The page itself runs under a strict Content Security Policy (scripts only from this site). The OpenCV.js glue code ' +
             'needs JavaScript evaluation to start, which was confirmed by testing in Chromium, so \'unsafe-eval\' and ' +
@@ -417,15 +419,20 @@ export const PAGES = {
         heading: 'Distance-transform watershed (splitting touching nuclei)',
         paragraphs: [
           'The distance transform gives each foreground pixel its distance to the background, so nucleus centres become ' +
-            'peaks. Peaks above a fraction α of the maximum become markers, and a watershed floods from the markers; where ' +
-            'floods meet, a boundary is drawn (Vincent & Soille 1991; Meyer 1994; Malpica 1997). [E]',
+            'peaks. The smoothed map is thresholded at a fraction α of the maximum, and each resulting peak becomes a marker. ' +
+            'Each foreground pixel is then flooded from the markers, highest distance first, inside the foreground mask only; ' +
+            'it takes the label of the marker that reaches it first (Vincent & Soille 1991; Meyer 1994; Malpica 1997). [E]',
+          'Since pipeline 1.1.0 (decisions D11 and D12): a foreground component that has no peak above α gets its own peak, so ' +
+            'small isolated nuclei are not deleted; and the flood is done by the app, not by cv.watershed. On a symmetric pair of ' +
+            'synthetic discs, cv.watershed split the pixels 842 / 446 before post-processing, and the in-app flood split them 979 / 958 ' +
+            '(each disc ≈ 968 px) [measured, synthetic].',
           'α (default 0.4) controls splitting: too low merges, too high over-splits elongated cells. One global α is crude ' +
             'when large and small nuclei share an image. [R]',
         ],
         formulas: [
-          'D(x) = min over background pixels y of ‖x − y‖₂',
-          'markers = connected components of (D > α · max D)',
-          'watershed floods −D from the markers; boundary pixels are labelled −1 by cv.watershed and then cleared',
+          'D(x) = min over background pixels y of ‖x − y‖₂, then smoothed as D_s (Gaussian, σ = 1 by default)',
+          'seeds = { x : D_s(x) ≥ α · max over the image of D_s }, plus, for each foreground component with no seed, { x : D_s(x) ≥ α · max over that component }',
+          'markers = connected components of the seeds; flood the foreground mask from the highest D_s down, labels from the markers (no background marker, no boundary lines)',
         ],
       },
       {
@@ -434,7 +441,7 @@ export const PAGES = {
           'Default: white top-hat background → Gaussian σ = 1 → Otsu → opening and hole filling → distance-transform ' +
             'watershed with α = 0.4. The Method Advisor suggests a starting pipeline from measured image quality (foreground ' +
             'fraction, background unevenness, noise). It is a suggestion, not a guarantee — check the overlay. [R]',
-          'Background unevenness: the shipped background-variation coefficient of variation depends on camera offset and is not a reliable warning on its own (known issue K2). A replacement, an object-contrast non-uniformity score flagged only above NU 0.35 with a significant surface fit (F > 5), is decided but not yet in the code. Its thresholds were calibrated on synthetic images only and must be re-checked on real data. [planned; measured, synthetic]',
+          'Background unevenness: the old background-variation coefficient of variation depended on camera offset and is no longer used as a warning (known issue K2, fixed). Since pipeline 1.1.0 (decision D17) the quality check also reports an object-contrast non-uniformity score, NU, and an F statistic for a fitted smooth surface. It shows a "possible uneven illumination" warning only when NU > 0.35 and F > 5. The warning is a prompt to look, not a correction: flat-field correction is outside the app. These thresholds were calibrated on synthetic images only and must be re-checked on real data (known issue K10). [measured, synthetic]',
         ],
         bullets: [
           'Fluorescence, dense and touching nuclei: Otsu + watershed, or top-hat → Otsu + watershed.',
@@ -535,7 +542,7 @@ export const PAGES = {
         bullets: [
           'Area is within about ±1% for r ≥ 10 px in our measurements; at r = 3 and 5 px the errors are +2.6% and +3.1%.',
           'Contour perimeter is about 5% too long (staircase boundary), so a perfect digital disc has circularity ≈ 0.91, not 1. Calibrate any "round" threshold on discs.',
-          'Aspect ratio from pixel moments tracks the drawn shape: a nominal 2.0 ellipse (60 × 30 px) drawn with cv.ellipse at nine angles reads 1.977–1.989 (1.984 at 30°). [measured, synthetic]',
+          'Aspect ratio from pixel moments tracks the drawn shape: a nominal 2.0 ellipse (60 × 30 px) drawn with cv.ellipse at nine angles reads 1.977–1.989, and 1.989 at 30°. The rendered pixel set (60.5 × 30.5 px) has a reference ratio of 1.984, so the measurement is about 0.25 % higher [measured, synthetic].',
           'Objects touching the image border are truncated, so their size is biased low. They are included by default; tick "Exclude objects touching the border or flagged Small" in the Morphometry view to remove them.',
           'Objects with fewer than 30 analysis pixels are flagged Small: their shape descriptors are unreliable.',
         ],
@@ -828,7 +835,7 @@ export const PAGES = {
           'Statistics exclude segmentation uncertainty. Confidence intervals reflect replicate variability only, not errors in the masks.',
           'Browser storage is evictable. IndexedDB can be cleared by the browser or by you; export projects to keep them.',
           'Single 2-D images: no 3-D, time-lapse, tracking or multi-channel colocalisation.',
-          'Classical methods only: no deep-learning model is included; accuracy on diverse modalities (brightfield, phase, histology) is lower than state-of-the-art models (Caicedo et al. 2019).',
+          'Classical methods only: no deep-learning model is included. Accuracy on other modalities (brightfield, phase contrast, histology) is untested here. The literature on deep-learning nucleus segmentation (Caicedo et al. 2019 [E]) does not measure this app.',
           'Large images are downsampled to a maximum side length (2048 px by default) to fit browser memory; measurements are converted back to original pixels.',
           'JPEG compression artifacts can bias measurements; prefer lossless PNG.',
         ],
@@ -1061,7 +1068,7 @@ export const RESOURCES = [
       { title: 'Netlify: manage deploys and rollbacks', url: 'https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/', note: 'One-click rollback.' },
       { title: 'MDN: Content Security Policy', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP', note: 'Why there are no inline scripts.' },
       { title: 'MDN: CSP script-src', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src', note: '\'wasm-unsafe-eval\' and \'unsafe-eval\'.' },
-      { title: 'MDN: Cross-Origin-Embedder-Policy', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cross-Origin-Embedder-Policy', note: 'Not needed: the build is single-threaded.' },
+      { title: 'MDN: Cross-Origin-Embedder-Policy', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy', note: 'Not needed: the build is single-threaded.' },
     ],
   },
   {
@@ -1078,7 +1085,6 @@ export const RESOURCES = [
       { title: 'NIST/SEMATECH e-Handbook of Statistical Methods', url: 'https://www.itl.nist.gov/div898/handbook/', note: 't-tests, nonparametric tests.' },
       { title: 'Nikon MicroscopyU: microscopy basics', url: 'https://www.microscopyu.com/microscopy-basics', note: 'Optics, resolution, modalities.' },
       { title: 'W3C PROV overview', url: 'https://www.w3.org/TR/prov-overview/', note: 'Provenance model.' },
-      { title: 'OME data model', url: 'https://docs.openmicroscopy.org/ome-model/', note: 'Microscopy metadata conventions.' },
       { title: 'WCAG 2.2', url: 'https://www.w3.org/TR/WCAG22/', note: 'Accessibility guidelines the UI follows.' },
     ],
   },
@@ -1210,7 +1216,8 @@ function renderSources(d, sources, slug) {
   s.appendChild(h2);
   s.appendChild(el(d, 'p', 'source-legend',
     'Labels: [E] peer-reviewed or established consensus · [D] official documentation · [R] our engineering recommendation · ' +
-    '[measured] produced by a script in this repository.'));
+    '[H] hypothesis, not tested · [U] uncertain or not re-run · [planned] designed, not yet in the code · ' +
+    '[measured] produced by a script in this repository · [measured, synthetic] the same, on synthetic images.'));
   const ul = el(d, 'ul', 'source-list');
   for (const src of sources) {
     const li = el(d, 'li');

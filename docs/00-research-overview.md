@@ -41,10 +41,10 @@ research workbench (OpenCV.js on WebAssembly in a Web Worker, IndexedDB archive,
 ```
 index.html (SPA, hash routing) ── js/app.js (views) ── js/ui/* (charts, overlays, dialogs)
      │                                 │
-     │                                 ├── js/db.js (IndexedDB v2: projects, images, analyses, annotations, validations, history, settings)
+     │                                 ├── js/db.js (IndexedDB v3: projects, images, analyses, annotations, validations, history, settings)
      │                                 ├── js/stats.js, js/validation.js (pure, unit-tested)
      │                                 └── js/worker-client.js (promise RPC, watchdog, restart, cancel)
-     └── workers/vision.worker.js ── vendor/opencv/opencv.js (Wasm)
+     └── workers/vision.worker.js ── vendor/opencv-4.12.0/opencv.js (Wasm)
                                    └── js/vision/pipeline.js (pure functions on cv; shared with Node tests/benchmarks)
 ```
 

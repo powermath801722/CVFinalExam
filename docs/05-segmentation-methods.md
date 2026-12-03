@@ -50,10 +50,12 @@ regions in microscopy; used here only as a **quality / focus** signal, not as a 
 
 ## 9. Distance transform + watershed (marker-controlled)
 Distance transform `D(x) = min_{y∈bg} ‖x − y‖` (`cv.distanceTransform(bin, dist, cv.DIST_L2, 5)`). Its
-regional maxima approximate object centres; markers = `D > α·max(D)` (or local maxima). Watershed floods
-the inverted distance (or the gradient) from the markers; dams form where floods meet (Vincent–Soille immersion,
-Meyer's flooding). OpenCV.js `cv.watershed(img8UC3, markers32S)` — **verified present**; it requires a
-3-channel 8-bit image and a 32-bit marker image, boundaries are written as −1.
+regional maxima approximate object centres. The app (pipeline 1.1.0) takes as markers the components of
+`D_s ≥ α·max(D_s)` over the whole image, with a per-component rescue (decision D11), and floods the foreground mask
+from those markers with an in-mask priority flood (Vincent–Soille; Meyer), with no background marker and no dam
+lines (decision D12). OpenCV.js `cv.watershed(img8UC3, markers32S)` is **present in the build (verified)** and writes
+boundaries as −1, but the app no longer calls it, because its background marker gave asymmetric partitions of
+symmetric pairs. See docs/algorithm-decisions.md §4.3.
 Failure modes: over-segmentation from noisy maxima (fix: smooth D, raise α, h-maxima), under-segmentation
 when necks are wide.
 

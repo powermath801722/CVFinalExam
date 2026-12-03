@@ -8,7 +8,7 @@ mask, compare groups with replicate-aware statistics, and keep a reproducible re
 It makes no biological claims: a number from this tool describes an image-processing result, not a property of cells
 or of a patient. Read [docs/limitations.md](docs/limitations.md) before you quote any number.
 
-Credit: the original guide this project builds on is at <https://cvfinal-doc-scanner.netlify.app/guide/>.
+Credit: the original guide this project builds on is at <https://cvfinal-doc-scanner.netlify.app/guide/> (titled "Computer Vision Final Exam"). The project owner supplied this link with the project request; see [docs/19b](docs/19b-citation-verification-log.md).
 
 ---
 
@@ -39,7 +39,7 @@ links to the references and standards the project uses.
 
 ## Architecture
 
-- **OpenCV.js 4.12.0** is vendored at `vendor/opencv/opencv.js` (single-threaded, WebAssembly embedded). It runs in **one
+- **OpenCV.js 4.12.0** is vendored at `vendor/opencv-4.12.0/opencv.js` (single-threaded, WebAssembly embedded). It runs in **one
   Web Worker** (`workers/vision.worker.js`). Requests are serial, with a watchdog, cancel by terminate and respawn, and
   pre-flight size checks. See [docs/architecture.md](docs/architecture.md) sections 1–3 and decisions D1, D2, D15.
 - The image-processing pipeline is pure JavaScript and OpenCV calls in `js/vision/pipeline.js` (version 1.1.0). The
@@ -91,8 +91,8 @@ the other commands are documented here, not re-run, so their results are not cla
 | `node tools/check-headers.mjs` | Checks that the headers produced by `netlify.toml` are as designed. | Node 22. |
 | `python3 knowledge/docs-writer/examples/02_check_links.py` | Relative links and anchors in `docs/*.md`. External links are not checked. | python3 standard library. |
 
-Measured results: the project's own records list `node tests/run.mjs --e2e` as passing (unit 133, db, worker 23/23, E2E 18/18)
-in [docs/handoff-log.md](docs/handoff-log.md) row 67. These were not re-run for this README.
+Recorded results: `node tests/run.mjs --e2e` passed in the Step 11 audit on 2026-12-03 (unit 133/133, IndexedDB 28/28,
+worker 30/30, E2E 18/18; [docs/audit-report.md](docs/audit-report.md) §2). This README did not re-run it.
 
 ## Validation: headline numbers
 
@@ -139,7 +139,7 @@ workers/vision.worker.js   the one Web Worker that runs OpenCV.js
 js/worker-client.js        promise-based client for the worker
 js/db.js, labels.js, provenance.js   IndexedDB archive, label PNG codec, canonical JSON and hashes
 js/stats.js, validation.js, advisor.js  pure statistics, validation metrics, Method Advisor
-vendor/opencv/             OpenCV.js 4.12.0 and its Apache-2.0 LICENSE
+vendor/opencv-4.12.0/             OpenCV.js 4.12.0 and its Apache-2.0 LICENSE
 samples/                   bundled SYNTHETIC images with ground truth
 tests/                     unit, browser and end-to-end tests; tests/fixtures/generate.py
 benchmarks/                validation and performance scripts; results/
@@ -150,7 +150,7 @@ netlify.toml               publish = ".", no build, HTTP headers
 ```
 
 Project records: [docs/architecture.md](docs/architecture.md) · [docs/decision-log.md](docs/decision-log.md) (D1–D18) ·
-[docs/known-issues.md](docs/known-issues.md) (K1–K14) · [docs/validation-report.md](docs/validation-report.md) ·
+[docs/known-issues.md](docs/known-issues.md) (K1–K15) · [docs/validation-report.md](docs/validation-report.md) ·
 [docs/handoff-log.md](docs/handoff-log.md).
 
 ## How this project was built: the agent team
@@ -187,8 +187,8 @@ Netlify deploy previews and one-click rollback are described in docs/17.
 
 ## Licences
 
-- **OpenCV.js 4.12.0**: Apache License 2.0. The licence is at `vendor/opencv/LICENSE`, and the source note is in
-  `vendor/opencv/README.md`.
+- **OpenCV.js 4.12.0**: Apache License 2.0. The licence is at `vendor/opencv-4.12.0/LICENSE`, and the source note is in
+  `vendor/opencv-4.12.0/README.md`.
 - **Synthetic samples and generator**: "MIT (generated)" in `samples/MANIFEST.json`. No third-party data is included.
 - **Repository licence**: this repository has no root `LICENSE` file [U]. The owner should choose and add one before release.
 

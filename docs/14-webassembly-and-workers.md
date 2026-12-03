@@ -40,7 +40,7 @@ worker ──{id,type:'error',message,stage}──► main   (every request gets
 * **Cancellation:** Wasm calls are synchronous and cannot be interrupted mid-call. Cancellation therefore =
   (a) cooperative check between stages via a `SharedArrayBuffer`-free method: the worker yields with `await 0`
   between stages and checks a cancelled-id set — messages are only processed between stages, so (b) **hard cancel =
-  `worker.terminate()` + restart** (OpenCV re-init ~0.2–1 s). The app uses (b) for the Cancel button and for the
+  `worker.terminate()` + restart** (re-starting OpenCV takes a machine-dependent time, not benchmarked in this release). The app uses (b) for the Cancel button and for the
   watchdog timeout (default 60 s).
 * **Recovery:** on `error` event, timeout or `messageerror`, the client rejects all pending promises, terminates,
   re-spawns, re-initialises, and reports "Recovered".

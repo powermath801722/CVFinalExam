@@ -233,7 +233,7 @@ Each step is written as **User action → System response (exact text)**. Probe'
    samples are single images per condition, not replicated experiments. Images with `polarity: 'dark-on-bright'` get the
    Analyze hint `This image has dark objects on a bright background. Turn on Advanced › Invert.` Progress is shown inline: `Importing samples… {i} of {n}`. When done:
    `Sample project created: {n} synthetic images with exact ground-truth masks.` Focus moves to the new project's `<h1>`.
-4. When the engine is ready, the pill shows `Ready` and the announcement is `Image engine ready · OpenCV 4.12.0 · pipeline 1.0.0`.
+4. When the engine is ready, the pill shows `Ready` and the announcement is `Image engine ready · OpenCV 4.12.0 · pipeline 1.1.0`.
 
 ### J2 — Analyze one image
 1. In the project, activate a thumbnail → `#/analyze/:imageId`. Focus goes to the `<h1>` “nuclei_dense_01.png”.

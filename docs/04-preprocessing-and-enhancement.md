@@ -24,7 +24,7 @@ Peng et al. 2017 (BaSiC); Smith et al. 2015 (CIDRE); Cromey 2010 (ethics). Full 
 ## When preprocessing helps segmentation [E]/[R]
 
 1. **Uneven illumination** → threshold fails in corners → top-hat or Gaussian-division background correction.
-2. **Low contrast clusters** → CLAHE improves Otsu separability (measured in validation report).
+2. **Low contrast clusters** → CLAHE may help Otsu separability [H]; the validation report does not measure this (CLAHE is off in the frozen configurations).
 3. **Noise** → light Gaussian (σ ≈ 1–2 px) before threshold reduces speckle objects.
 
 ## When it hurts

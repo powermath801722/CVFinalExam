@@ -26,7 +26,7 @@
 | Brightfield / phase | ✘ | ✘ | ✘ | ✔ (inverted) | ✔ | ✔✔ |
 | Very sparse (<5% FG) | ✘ | ✘ | ✔✔ | ✔ | ✔ | ✔ |
 
-The app's **Method Advisor** applies this table using measured QC (foreground fraction, background CV, noise σ̂) to suggest
+The app's **Method Advisor** applies this table using measured QC (foreground fraction, noise σ̂, and the M9 non-uniformity warning NU and F; background CV is no longer read, decision D17) to suggest
 a starting pipeline — clearly labelled as a suggestion.
 
 ## C. Classical vs. optional machine learning

@@ -65,3 +65,33 @@ Method: DOI metadata was pulled from Crossref through doi.org content negotiatio
 | BBBC005 (Synthetic cells), v1 | License and content | **CC0**: Anne Carpenter waived all rights to the blurred synthetic images and ground truth. Generated with SIMCEP (#36). The cell count (1–100) is encoded in the filename; blur levels 1–48; 19,200 images. Foreground ground truth exists for the 1,200 in-focus (F1) images. Recommended citation: Ljosa et al. 2012 (#15). | https://bbbc.broadinstitute.org/BBBC005 |
 | Cell Tracking Challenge | Data terms | The datasets page lists "Conditions of use of the images". Use related to the challenge itself (preparing or submitting entries, reporting results) needs no explicit consent. **Any public scientific use not related to the challenge requires explicit permission from the challenge organizers.** Commercial use needs permission from both the organizers and the data providers. The datasets can be downloaded without a request, but submitting results requires registration. Condition no. 1 did not appear in the search excerpt; read the page in full before quoting it. | https://celltrackingchallenge.net/datasets/ ; https://celltrackingchallenge.net/registration/ |
 | Image Data Resource (IDR) | Licensing | FAQ: "Every study in IDR is published using a permissive public license ... usually CC0 or CC BY 4.0." Some re-published studies, mainly from the JCB DataViewer (2009–2016), are CC-BY-NC. **The license must be checked for each study.** Cite the IDR as Williams et al. 2017 (#43). | https://idr.openmicroscopy.org/about/faq/ |
+
+## Official documentation and project resources linked from the in-app pages (checked 2026-12-03)
+
+Method: each page was opened with Firecrawl `firecrawl_scrape` on 2026-12-03 (maxAge 0). Direct HTTPS requests from the build sandbox were refused by the egress proxy (HTTP 403 on CONNECT for these hosts), so this is the only route used. "Observed" is the page title the server returned. Labels: [D] official documentation or project resource.
+
+| # | Status | Resource | URL | Observed on 2026-12-03 | Used in |
+|---|---|---|---|---|---|
+| G1 | ORIGIN RECORDED | Original project guide, titled "Computer Vision Final Exam" | https://cvfinal-doc-scanner.netlify.app/guide/ | Supplied by the project owner in the project request; it does not appear in any search result. Scrape returned the title above. | README.md credit line; `GUIDE_URL` and the Resources page in js/ui/pages.js |
+| D1 | VERIFIED [D] | MDN: WebAssembly | https://developer.mozilla.org/en-US/docs/WebAssembly | "WebAssembly \| MDN" | js/ui/pages.js (science and Resources) |
+| D2 | VERIFIED [D] | MDN: Canvas API | https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API | "Canvas API - Web APIs \| MDN" | js/ui/pages.js (Resources) |
+| D3 | VERIFIED [D] | MDN: Cross-Origin-Embedder-Policy (COEP) header | https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy | "Cross-Origin-Embedder-Policy (COEP) header - HTTP \| MDN". The older path /Web/HTTP/Headers/Cross-Origin-Embedder-Policy is served from this location (a move, not a removal). | js/ui/pages.js (Resources) |
+| D4 | VERIFIED [D] | OpenCV.js: Image Processing tutorials index | https://docs.opencv.org/4.x/d2/df0/tutorial_js_table_of_contents_imgproc.html | "OpenCV: Image Processing" (the 4.x alias was served from the 4.13.0 tree) | js/ui/pages.js (Resources) |
+| D5 | VERIFIED [D] | OpenCV.js: Contours tutorials index | https://docs.opencv.org/4.x/d0/d43/tutorial_js_table_of_contents_contours.html | "OpenCV: Contours in OpenCV.js" (4.13.0 tree) | js/ui/pages.js (Resources) |
+| D6 | VERIFIED [D] | npm: @techstark/opencv-js | https://www.npmjs.com/package/@techstark/opencv-js | Package page. The latest published version it shows is 5.0.0-release.1; the vendored build is 4.12.0-release.1 (`vendor/opencv-4.12.0/`, README). | js/ui/pages.js (OpenCV.js sources and Resources) |
+| D7 | VERIFIED [D] | Netlify documentation | https://docs.netlify.com/ | "Netlify Documentation" | js/ui/pages.js (Resources) |
+| D8 | VERIFIED [D] | W3C PROV-Overview | https://www.w3.org/TR/prov-overview/ | "PROV-Overview", W3C Working Group Note of 30 April 2013 (the latest-published link) | js/ui/pages.js (Resources) |
+| D9 | VERIFIED [D] | Broad Bioimage Benchmark Collection (BBBC) | https://bbbc.broadinstitute.org/ | "Broad Bioimage Benchmark Collection"; cites Ljosa et al. 2012, DOI 10.1038/nmeth.2083 (row 15 above) | js/ui/pages.js (Resources) |
+| D10 | VERIFIED [D] | Image Data Resource (IDR) | https://idr.openmicroscopy.org/ | "IDR: Image Data Resource" | js/ui/pages.js (Resources) |
+| D11 | VERIFIED [D] | BioImage Archive (EMBL-EBI) | https://www.ebi.ac.uk/bioimage-archive/ | "BioImage Archive" home page (EMBL-EBI) | js/ui/pages.js (Resources) |
+
+Removed on 2026-12-03: the "OME data model" link (https://docs.openmicroscopy.org/ome-model/). It resolves only to a directory listing of model versions, not to a documentation page, so it was dropped from the Resources page rather than cited.
+
+## Cited in knowledge/ notes but not in docs/19 (checked against Crossref on 2026-12-03)
+
+Crossref records were read through Firecrawl (direct requests to api.crossref.org are refused by the proxy from this sandbox).
+
+| # | Status | Citation (corrected) | DOI | URL | Note |
+|---|---|---|---|---|---|
+| X1 | VERIFIED | Freedman D, Diaconis P. On the histogram as a density estimator: L2 theory. Z Wahrscheinlichkeitstheorie verw Gebiete. 1981;57(4):453–476. | 10.1007/BF01025868 | https://doi.org/10.1007/BF01025868 | Crossref: title, both authors, journal, volume 57, issue 4, pages 453–476, issued 1981-12. Used for Freedman–Diaconis histogram binning in knowledge/frontend-engineer/examples/01-svg-histogram.mjs. Not in docs/19. |
+| X2 | VERIFIED | Wong B. Points of view: Color blindness. Nat Methods. 2011;8(6):441. | 10.1038/nmeth.1618 | https://doi.org/10.1038/nmeth.1618 | Crossref: single-author note, issue 6 (June 2011), published online 2011-05-27. A later Author Correction exists (10.1038/s41592-023-01974-0). Used for a colour-blindness palette in knowledge/ui-designer-apple-liquid-glass. Not in docs/19. |
