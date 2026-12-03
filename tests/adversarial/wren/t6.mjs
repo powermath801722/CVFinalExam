@@ -1,0 +1,40 @@
+import { chromium, BASE, check, newPage, audit, focusInfo, setup, focusWalk } from './lib.mjs';
+const b = await chromium.launch();
+const p = await setup(b);
+const live = [];
+await p.exposeFunction('__live', t => live.push(t));
+await p.evaluate(() => { new MutationObserver(ms => { for (const m of ms) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; const e = t && t.closest && t.closest('#app-status,#app-alert'); if (e) window.__live(e.id + ': ' + e.textContent.trim().slice(0, 160)); } }).observe(document, { childList: true, subtree: true, characterData: true }); });
+await p.click('a:has-text("baseline_s1.png")'); await p.waitForURL(/#\/analyze\//); await p.waitForTimeout(800);
+await p.click('a:has-text("Compare")'); await p.waitForURL(/#\/compare\//); await p.waitForTimeout(800);
+console.log('focus', JSON.stringify(await focusInfo(p)), await p.title());
+console.log((await p.locator('#view').innerText()).slice(0, 1200));
+await audit(p, 'compare-empty');
+live.length = 0;
+await p.keyboard.press('Control+Enter');
+await p.waitForTimeout(1500);
+// open pill popover, then cancel
+await p.locator('#status-pill').focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+console.log('pill label', await p.locator('#status-pill').textContent(), 'expanded', await p.locator('#status-pill').getAttribute('aria-expanded'));
+console.log('popover', (await p.locator('#status-details').innerText()).replace(/\n/g, ' | '), 'prog attrs', await p.locator('#status-details [role=progressbar]').evaluateAll(es => es.map(e => [e.getAttribute('aria-valuenow'), e.getAttribute('aria-valuetext'), e.getAttribute('aria-label')])));
+await p.screenshot({ path: 'popover.png' });
+await p.keyboard.press('Escape'); console.log('esc closes popover; focus', JSON.stringify(await focusInfo(p)), 'expanded', await p.locator('#status-pill').getAttribute('aria-expanded'));
+await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+// is popover tab-reachable?
+await p.keyboard.press('Tab'); console.log('tab from pill ->', JSON.stringify(await focusInfo(p)));
+await p.locator('#status-details button', { hasText: 'Cancel' }).click();
+await p.waitForTimeout(300);
+console.log('pill after cancel', await p.locator('#status-pill').textContent());
+await p.waitForTimeout(3000);
+console.log('pill later', await p.locator('#status-pill').textContent());
+console.log('LIVE', live.join('\n'));
+console.log((await p.locator('#view').innerText()).slice(0, 1500));
+await p.screenshot({ path: 'cancelled.png' });
+// run again fully
+live.length = 0;
+await p.click('button:has-text("Run all 10")'); await p.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'completed', null, { timeout: 120000 });
+console.log('LIVE2 count', live.length, live.slice(-3));
+console.log((await p.locator('#view').innerText()).slice(0, 3000));
+await audit(p, 'compare-done');
+await p.screenshot({ path: 'compare.png', fullPage: true });
+console.log('errors', p.errors);
+await b.close();

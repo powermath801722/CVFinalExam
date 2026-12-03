@@ -13,3 +13,5 @@
 | K9 | Small touching pairs (r ≈ 4 px) never split by DT-watershed at any α; neck rounding by blur+threshold | Lumen N4, synthetic | Lumen | Documented limitation |
 | K10 | M9 non-uniformity thresholds (NU > 0.35, F > 5) calibrated only on synthetic quadratic shading; real nuclei brightness variation will raise the floor | Lumen (c) | Lumen | Open — re-check on real data |
 | K11 | Top-hat inactive on noisy images with zero-clipped pixels (opening collapses) | Lumen | Iris | Fixing (D18) |
+| K12 | No in-app annotation canvas (J5.4 optional): reference masks must be imported as PNG | Wren review | Atlas | Scoped out — documented limitation |
+| K13 | Polarity misread for bright-on-dark images (Validate/Compare/Morphometry/QC inverted) | Wren B1 | Juno | Fixing (BLOCKING) |

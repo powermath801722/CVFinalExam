@@ -74,7 +74,7 @@
   const QC_BG_SIDE = 128;            // backgroundCV (diagnostic only) computed on a ≤128 px copy
   const TOPHAT_EST_SIGMA = 2;        // D18: Gaussian σ of the copy on which the top-hat opening is estimated
   // D17 / M9 object-contrast non-uniformity (docs/algorithm-decisions.md §8d)
-  const NU_GRID = 8, NU_MIN_TILE_PX = 30, NU_MIN_TILES = 16, NU_WARN = 0.35, NU_F_WARN = 5, NU_F_CAP = 1e6;
+  const NU_GRID = 8, NU_MIN_TILE_PX = 30, NU_MIN_TILES = 16, NU_WARN = 0.35, NU_F_WARN = 5;
 
   // ---------------------------------------------------------------------------------------------- utilities
   function deepFreeze(o) {
@@ -253,11 +253,29 @@
     // keeps the background estimate. NOTE: never src.clone() here — it aliases src (see deepCopy).
     const bg = t(new cv.Mat());
     cv.GaussianBlur(src, bg, new cv.Size(0, 0), TOPHAT_EST_SIGMA, TOPHAT_EST_SIGMA, cv.BORDER_REFLECT);
-    for (let i = 0; i < r; i++) cv.erode(bg, bg, i % 2 ? kr : kc);
-    for (let i = 0; i < r; i++) cv.dilate(bg, bg, i % 2 ? kc : kr);
+    octagonOpenInPlace(cv, bg, r, 'alternate', kc, kr);
     const out = t(new cv.Mat());
     cv.subtract(src, bg, out);
     return out;
+  }
+
+  /**
+   * In-place opening of `m` with an octagonal SE of radius r built from r 3×3 steps: erosions in sequence order, then
+   * dilations in reverse order. Patterns:
+   *  'alternate' — cross, square, cross, … (D13; diagonal reach 0.75 r; used by the preprocessing top-hat).
+   *  'regular'   — round(r(√2 − 1)) square steps spread evenly among crosses (diagonal reach ≈ r/√2, matching a disc);
+   *                used by M9 (D17), where it keeps |ΔNU| ≤ 0.02 vs the exact-ellipse reference (measured max 0.0097;
+   *                'alternate' gave 0.0211).
+   */
+  function octagonOpenInPlace(cv, m, r, pattern, kc, kr) {
+    const seq = [];
+    if (pattern === 'regular') {
+      const a = Math.round(r * (Math.SQRT2 - 1));
+      let acc = 0;
+      for (let i = 0; i < r; i++) { acc += a; if (acc >= r) { acc -= r; seq.push(kr); } else seq.push(kc); }
+    } else for (let i = 0; i < r; i++) seq.push(i % 2 ? kr : kc);
+    for (let i = 0; i < r; i++) cv.erode(m, m, seq[i]);
+    for (let i = r - 1; i >= 0; i--) cv.dilate(m, m, seq[i]);
   }
 
   /** Preprocessing chain on the analysis channel. Returns new 8UC1 (registered in t). */
@@ -568,7 +586,8 @@
   /**
    * Least-squares quadratic surface z = c0 + c1u + c2v + c3u² + c4uv + c5v² through tile values (u, v ∈ [−1, 1]).
    * NU = 1 − max(min, 0)/max of the fitted surface over a 33×33 grid on [−1, 1]²; F = ((SS_tot − SS_res)/5)/(SS_res/(n − 6))
-   * (quadratic vs constant). Same algorithm as Lumen's reference (tests/adversarial/lumen/nu/nu2.mjs, surfaceNU).
+   * (quadratic vs constant). Same algorithm as the normative reference m9Reference() in
+   * tests/adversarial/lumen/nu/m9_conformance.mjs (D17, §8d), including null when SS_res = 0 or max ≤ 0.
    */
   function quadraticSurfaceNU(pts) {
     const feat = (u, v) => [1, u, v, u * u, u * v, v * v];
@@ -579,19 +598,19 @@
     let ym = 0; for (const p of pts) ym += p[2]; ym /= pts.length;
     let ssT = 0, ssR = 0;
     for (const [u, v, y] of pts) { const f = feat(u, v); let s = 0; for (let k = 0; k < 6; k++) s += c[k] * f[k]; ssT += (y - ym) ** 2; ssR += (y - s) ** 2; }
-    const F = ssR > 0 ? Math.min(NU_F_CAP, ((ssT - ssR) / 5) / (ssR / Math.max(1, pts.length - 6))) : NU_F_CAP;
     let mn = Infinity, mx = -Infinity;
     for (let i = 0; i <= 32; i++) for (let j = 0; j <= 32; j++) {
       const f = feat(-1 + i / 16, -1 + j / 16); let s = 0; for (let k = 0; k < 6; k++) s += c[k] * f[k];
       if (s < mn) mn = s; if (s > mx) mx = s;
     }
-    return mx > 0 ? { nu: 1 - Math.max(mn, 0) / mx, F } : null;
+    if (!(mx > 0) || !(ssR > 0)) return null;   // §8d: degenerate surface or exact fit → not assessable (both null)
+    return { nu: 1 - Math.max(mn, 0) / mx, F: ((ssT - ssR) / 5) / (ssR / Math.max(1, pts.length - 6)) };
   }
 
   /**
    * D17 / M9 object-contrast non-uniformity (docs/algorithm-decisions.md §8d), on the analysis channel in the objects-bright
-   * polarity (inverted if cfg.invert): (i) T = top-hat with r = background.radius (the pipeline's octagon + σ2 estimate,
-   * D13/D18; the additive offset cancels); (ii) provisional object mask = Otsu on Gaussian σ1 of T; (iii) 8×8 tiles, each
+   * polarity (inverted if cfg.invert): (i) T = I − open(I, r), r = background.radius, opening with the 'regular' octagon
+   * and no smoothing (the additive offset cancels); (ii) provisional object mask = Otsu on Gaussian σ1 of T; (iii) 8×8 tiles, each
    * with ≥ 30 mask pixels contributes p90 of T over its mask pixels (value at sorted index ⌊0.9(n−1)⌋); (iv) quadratic
    * surface + F; (v) NU = 1 − min/max (gain cancels). Returns {nu, F, tiles}; nu = F = null when < 16 tiles qualify or the
    * image is constant. [measured on synthetic tuning data only; thresholds unvalidated on real data, K10]
@@ -602,7 +621,13 @@
       const W = raw.cols, H = raw.rows, N = W * H;
       let src = raw;
       if (cfg.invert) { const inv = t(new cv.Mat()); cv.bitwise_not(raw, inv); src = inv; }
-      const T = tophatOctagon(cv, t, src, cfg.background.radius);
+      // Step 1 (§8d): T = I − open(I, r). Unsmoothed opening (the reference has no σ2 estimate) with the 'regular'
+      // octagon approximating the reference's ellipse (conformance: m9_conformance.mjs).
+      const kc = t(cv.getStructuringElement(cv.MORPH_CROSS, new cv.Size(3, 3)));
+      const kr = t(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+      const op = deepCopy(cv, t, src);
+      octagonOpenInPlace(cv, op, cfg.background.radius, 'regular', kc, kr);
+      const T = t(new cv.Mat()); cv.subtract(src, op, T);
       const sm = t(new cv.Mat()); cv.GaussianBlur(T, sm, new cv.Size(0, 0), 1, 1, cv.BORDER_REFLECT);
       const mm = cv.minMaxLoc(sm);
       if (mm.minVal === mm.maxVal) return { nu: null, F: null, tiles: 0 };

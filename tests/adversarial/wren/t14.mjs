@@ -1,0 +1,17 @@
+import { chromium, BASE, check, newPage, audit, focusInfo, setup, focusWalk } from './lib.mjs';
+const b = await chromium.launch();
+const p = await setup(b);
+const live = [];
+await p.exposeFunction('__live', t => live.push(t));
+await p.evaluate(() => { new MutationObserver(ms => { for (const m of ms) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; const e = t && t.closest && t.closest('#app-status,#app-alert'); if (e) window.__live((e.id||e.className) + ': ' + e.textContent.trim().slice(0, 250)); } }).observe(document, { childList: true, subtree: true, characterData: true }); });
+await p.click('a:has-text("touching_s1.png")'); await p.waitForURL(/#\/analyze\//); await p.waitForTimeout(600);
+await p.click('button:has-text("Run analysis")'); await p.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'completed'); 
+await p.click('a:has-text("Open in Validate"), button:has-text("Open in Validate")'); await p.waitForURL(/#\/validate\//); await p.waitForTimeout(1500);
+console.log('validate focus', JSON.stringify(await focusInfo(p)), await p.title());
+console.log((await p.locator('#view').innerText()).slice(0, 3000));
+await audit(p, 'validate');
+await focusWalk(p, 60, 'validate');
+await p.screenshot({ path: 'validate.png', fullPage: true });
+console.log('LIVE', live.slice(-4));
+console.log('errors', p.errors);
+await b.close();

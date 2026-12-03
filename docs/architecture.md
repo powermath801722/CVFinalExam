@@ -69,8 +69,8 @@ noiseSigma, backgroundCV, nonUniformity|null, nonUniformityF|null, nonUniformity
 warnings: [string] }`.
 `nonUniformity` (D17, M9, docs/algorithm-decisions.md §8d): object-contrast non-uniformity in [0, 1] = 1 − min/max of a
 quadratic surface fitted to the p90 top-hat contrast of 8×8 tiles (≥ 30 provisional-mask px each); `nonUniformityF` = F statistic
-of quadratic vs constant (capped at 1e6); `nonUniformityTiles` = qualifying tiles; both values null when < 16 tiles qualify
-(not assessable). Warning "Possible uneven illumination of the objects …" only when NU > 0.35 and F > 5. `backgroundCV` is a
+of quadratic vs constant; `nonUniformityTiles` = qualifying tiles; both values null when < 16 tiles qualify or the fit is
+degenerate (not assessable). Normative spec + conformance gate: docs/algorithm-decisions.md §8d, m9_conformance.mjs. Warning "Possible uneven illumination of the objects …" only when NU > 0.35 and F > 5. `backgroundCV` is a
 diagnostic only (offset-dependent, K2): it no longer produces a warning and must not be presented as illumination evenness.
 Rules: every Mat deleted in `finally`; intensity features on the unprocessed analysis channel; deterministic; no DOM.
 Parameter limits (pipeline 1.1.0; `P.PARAM_SCHEMA` gives `[min, max, kind]`, out-of-range values are clamped): `maxSide` 64–4096

@@ -1,0 +1,10 @@
+import { chromium, BASE, check, newPage, audit, focusInfo, setup } from './lib.mjs';
+const b = await chromium.launch();
+const p = await setup(b);
+await p.click('a:has-text("baseline_s1.png")'); await p.waitForURL(/#\/analyze\//); await p.waitForTimeout(600);
+await p.click('a.btn:text-is("Compare")'); await p.waitForURL(/#\/compare\//); await p.waitForTimeout(600);
+await p.click('button:has-text("Run all 10")'); await p.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'completed', null, { timeout: 120000 });
+console.log((await p.locator('#view').innerText()).slice(0, 2600));
+await audit(p, 'compare-done');
+await p.screenshot({ path: 'compare.png', fullPage: true });
+await b.close();

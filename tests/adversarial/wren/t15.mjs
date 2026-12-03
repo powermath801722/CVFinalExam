@@ -1,0 +1,18 @@
+import { chromium, BASE, check, newPage, audit, focusInfo, setup, focusWalk } from './lib.mjs';
+const b = await chromium.launch();
+const p = await setup(b);
+const live = [];
+await p.exposeFunction('__live', t => live.push(t));
+await p.evaluate(() => { new MutationObserver(ms => { for (const m of ms) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; const e = t && t.closest && t.closest('#app-status,#app-alert'); if (e) window.__live((e.id||e.className) + ': ' + e.textContent.trim().slice(0, 250)); } }).observe(document, { childList: true, subtree: true, characterData: true }); });
+await p.click('a:has-text("touching_s1.png")'); await p.waitForURL(/#\/analyze\//); await p.waitForTimeout(600);
+await p.click('a.btn:text-is("Validate")'); await p.waitForURL(/#\/validate\//); await p.waitForTimeout(800);
+await p.locator('#val-ref').selectOption({ index: 1 });
+await p.click('button:has-text("Run default analysis now")'); await p.waitForTimeout(4000);
+console.log((await p.locator('#view').innerText()).slice(0, 3500));
+await audit(p, 'validate-metrics');
+console.log('dl count', await p.locator('dl').count(), 'tooltips/abbr', await p.locator('dt button, dt abbr, dt [title]').count());
+await p.screenshot({ path: 'validate2.png', fullPage: true });
+await p.click('button:has-text("Save validation")'); await p.waitForTimeout(500);
+console.log('LIVE', live.slice(-3), 'focus', JSON.stringify(await focusInfo(p)));
+console.log('errors', p.errors);
+await b.close();

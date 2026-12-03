@@ -1,0 +1,28 @@
+import { chromium, BASE, check, newPage, audit, focusInfo } from './lib.mjs';
+const b = await chromium.launch();
+const p = await newPage(b);
+const live = [];
+await p.exposeFunction('__live', t => live.push(t));
+await p.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { for (const id of ['app-status', 'app-alert']) { new MutationObserver(() => window.__live(id + ': ' + document.getElementById(id).textContent)).observe(document.getElementById(id), { childList: true, characterData: true, subtree: true }); } }); });
+const pills = [];
+await p.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const pl = document.getElementById('status-pill'); new MutationObserver(() => window.__live('PILL: ' + pl.textContent.trim())).observe(pl, { childList: true, subtree: true, characterData: true }); }); });
+await p.goto(BASE);
+await p.waitForSelector('h1');
+await p.waitForTimeout(3000);
+console.log('title', await p.title(), 'focus', JSON.stringify(await focusInfo(p)));
+console.log('live so far', live);
+await audit(p, 'projects-empty');
+console.log(await p.evaluate(() => document.querySelector('#view').innerText.slice(0, 600)));
+console.log('errors', p.errors);
+await p.screenshot({ path: 'projects-empty.png' });
+// open sample
+await p.click('text=Open sample project');
+await p.waitForURL(/#\/project\//, { timeout: 60000 });
+await p.waitForTimeout(1500);
+console.log('after sample url', p.url(), 'focus', JSON.stringify(await focusInfo(p)), 'title', await p.title());
+console.log('live', live.slice(-6));
+await audit(p, 'project');
+console.log(await p.evaluate(() => document.querySelector('#view').innerText.slice(0, 1500)));
+await p.screenshot({ path: 'project.png', fullPage: true });
+console.log('errors', p.errors);
+await b.close();
