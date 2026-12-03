@@ -1,2 +1,4 @@
 node_modules/
 benchmarks/data/
+__pycache__/
+*.pyc
