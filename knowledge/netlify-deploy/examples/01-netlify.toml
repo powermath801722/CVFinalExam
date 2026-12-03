@@ -6,23 +6,19 @@
 #
 # Design rule [R]: never let two [[headers]] rules that can match the same path set the SAME header name.
 # Netlify's docs do not state how overlapping rules that set one header are merged [U], so we make the
-# rules disjoint per header: security headers on "/*", Cache-Control only on specific paths.
+# rules disjoint per header: generic security headers on "/*", Cache-Control and CSP only on specific paths.
 
 [build]
   publish = "."     # repo root is the site; relative to base dir (none here)
   command = ""      # no build step: pure static files
 
-# ---- 1. Security headers for every response (no Cache-Control here on purpose) ----
+# ---- 1. Headers for every response (no Cache-Control and no CSP here, so no rule overlaps) ----
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
-    # 'wasm-unsafe-eval' allows WebAssembly compile/instantiate without allowing JS eval().
-    # WARNING (measured in example 02 --browser): the vendored Embind build ALSO calls `new Function`,
-    # which needs 'unsafe-eval' — check the browser console before trusting this policy.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 
 # ---- 2. Vendored, version-pinned libraries: cache for a year, never revalidate ----
 # Safe ONLY because the file content never changes under the same URL (bump the folder/version to update).
@@ -31,27 +27,38 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
-# ---- 3. App code and HTML: always revalidate so a new deploy is picked up immediately ----
+# ---- 3. Documents and app code: always revalidate + strict CSP ----
+# 'wasm-unsafe-eval' permits WebAssembly compilation without permitting JS eval()/new Function.
 [[headers]]
   for = "/"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 [[headers]]
   for = "/index.html"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 [[headers]]
   for = "/js/*"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
-[[headers]]
-  for = "/workers/*"
-  [headers.values]
-    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 [[headers]]
   for = "/css/*"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
+# ---- 3b. The worker script: its OWN response CSP governs the worker (and everything it importScripts) ----
+# MEASURED (example 02 --browser, Chromium): the vendored OpenCV.js 4.12.0 Embind glue calls `new Function`,
+# so with only 'wasm-unsafe-eval' the worker throws EvalError. Adding 'unsafe-eval' to the worker script's
+# response only (case C) loads OpenCV 4.12.0 while the document keeps the strict policy.
+[[headers]]
+  for = "/workers/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'"
 
 # ---- 4. Defensive MIME type for a future split (non-SINGLE_FILE) Wasm build ----
 # WebAssembly.instantiateStreaming() rejects responses whose Content-Type is not application/wasm.

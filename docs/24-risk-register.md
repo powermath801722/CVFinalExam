@@ -15,6 +15,6 @@
 | R11 | Pseudoreplication in statistics | H | H | replicate ids missing | replicate-level stats by default; warnings | Statistics |
 | R12 | Over-trust in segmentation counts | H | H | — | validation lab, wording, limitations page | Validation |
 | R13 | Unsupported formats (TIFF) | H | L | decode failure | explicit message listing supported types | Frontend |
-| R14 | CSP blocks Wasm compile | M | H | Console CSP error | `'wasm-unsafe-eval'` in CSP; tested locally with headers | Deploy |
+| R14 | CSP blocks Wasm compile | M | H | Console CSP error | worker-scoped CSP with `'wasm-unsafe-eval' 'unsafe-eval'` (measured: Embind needs `new Function`); page CSP stays strict; tested in Chromium | Deploy |
 | R15 | Malicious import package | L | M | schema/hash validation | strict validation, no HTML injection (textContent only) | IndexedDB + Frontend |
 | R16 | JPEG artifacts bias measurements | M | M | format shown | warning on JPEG import | Microscopy |

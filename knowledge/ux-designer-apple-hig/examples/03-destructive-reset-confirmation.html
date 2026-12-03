@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Example 03 — destructive-action confirmation for "Reset all data" (Wren).
+     Pattern: rare + irreversible + high impact → modal confirmation (HIG Alerts/Feedback: warn before unexpected, irreversible
+     data loss; include Cancel; Cancel is not destructive and here receives initial focus; destructive button names the verb,
+     never "OK"). Export is offered FIRST. The destructive button stays disabled until the user types RESET (deliberate input).
+     Native <dialog>.showModal(): page becomes inert, Esc cancels, focus returns to the opener on close (APG Alert dialog).
+     Sources: [D] https://developer.apple.com/design/human-interface-guidelines/alerts ;
+     [D] https://www.w3.org/WAI/ARIA/apg/patterns/alertdialog/ ; [D] https://www.w3.org/TR/WCAG22/ (SC 3.3.4, 2.1.2, 4.1.3) ;
+     [D] https://developer.mozilla.org/en-US/docs/Web/HTML/Element/dialog
+     Check: node knowledge/ux-designer-apple-hig/examples/03-check-in-chromium.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset confirmation pattern</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #ffffff; --muted: #515154; --danger: #b3261e; --accent: #0058b0; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --bg: #1c1c1e; --muted: #c7c7cc; --danger: #ff8a80; --accent: #7cb8ff; } }
+  body { font: 16px/1.5 system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg); margin: 2rem; }
+  dialog { max-width: 32rem; border: 1px solid var(--muted); border-radius: 14px; color: var(--fg); background: var(--bg); padding: 1.5rem; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+  .consequence { color: var(--muted); }
+  .row { display: flex; gap: .75rem; justify-content: flex-end; flex-wrap: wrap; margin-top: 1.25rem; }
+  button { font: inherit; min-height: 32px; padding: .35rem 1rem; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: var(--fg); }
+  button.destructive { background: var(--danger); color: var(--bg); border-color: var(--danger); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input { font: inherit; padding: .3rem .5rem; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: var(--fg); }
+</style>
+</head>
+<body>
+<h1>Archive settings</h1>
+<button id="open-reset" type="button">Reset all data…</button> <!-- ellipsis = more input is needed before the action happens -->
+<p id="status" role="status"></p>     <!-- present from page load so announcements are reliable (WCAG 4.1.3) -->
+
+<dialog id="reset-dialog" role="alertdialog" aria-labelledby="reset-title" aria-describedby="reset-desc">
+  <h2 id="reset-title">Delete all data stored in this browser?</h2>
+  <div id="reset-desc">
+    <p>This permanently deletes <strong id="counts">…</strong> from this browser. It cannot be undone.</p>
+    <p class="consequence">Nothing is stored on a server, so there is no other copy unless you export one.</p>
+  </div>
+  <p><button id="export-first" type="button">Export archive first</button></p>
+  <label for="confirm-text">Type <strong>RESET</strong> to confirm</label><br>
+  <input id="confirm-text" autocomplete="off" spellcheck="false" aria-describedby="confirm-hint">
+  <span id="confirm-hint" class="consequence">(capital letters)</span>
+  <div class="row">
+    <button id="cancel" type="button" autofocus>Cancel</button>
+    <button id="confirm" type="button" class="destructive" disabled>Delete Everything</button>
+  </div>
+</dialog>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const dlg = $('reset-dialog'), input = $('confirm-text'), confirmBtn = $('confirm'), status = $('status');
+  // In the app these come from js/db.js; textContent only (no innerHTML with data).
+  const counts = { images: 12, analyses: 31 };
+  window.__events = [];                                   // test hook
+  $('open-reset').addEventListener('click', () => {
+    $('counts').textContent = `${counts.images} images and ${counts.analyses} analyses`;
+    input.value = ''; confirmBtn.disabled = true;
+    dlg.showModal();                                      // focus → [autofocus] Cancel (safe default)
+  });
+  input.addEventListener('input', () => { confirmBtn.disabled = input.value !== 'RESET'; });
+  $('export-first').addEventListener('click', () => { window.__events.push('export'); status.textContent = 'Export started. You can reset after it finishes.'; });
+  $('cancel').addEventListener('click', () => dlg.close('cancel'));
+  confirmBtn.addEventListener('click', () => { if (input.value === 'RESET') dlg.close('reset'); });
+  dlg.addEventListener('close', () => {                    // Esc also lands here with returnValue ''
+    const did = dlg.returnValue === 'reset';
+    window.__events.push(did ? 'reset' : 'cancel');
+    status.textContent = did ? 'All local data deleted. The app has been restored to its initial state.' : 'Reset cancelled. Nothing was deleted.';
+    $('open-reset').focus();                              // return focus to the opener
+  });
+</script>
+</body>
+</html>

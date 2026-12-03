@@ -1,0 +1,113 @@
+/* Example 01 — design tokens (light + dark) and a "regular glass" panel with solid fallbacks (Sable).
+   Sources: [D] HIG Materials https://developer.apple.com/design/human-interface-guidelines/materials ;
+   [D] HIG Dark Mode https://developer.apple.com/design/human-interface-guidelines/dark-mode ;
+   [D] MDN backdrop-filter https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter ;
+   [D] MDN prefers-reduced-transparency (experimental) https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency ;
+   [D] MDN prefers-reduced-motion https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion .
+   Every hex text/background pair here is checked by 03-contrast-check.mjs (which parses THIS file). Keep values as #rrggbb.
+   The token blocks are delimited by the @tokens-light / @tokens-dark marker comments that the checker looks for. */
+
+/* @tokens-light */
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --text: #1d1d1f;
+  --text-secondary: #545458;
+  --accent: #0058b0;
+  --on-accent: #ffffff;
+  --danger: #b3261e;
+  --on-danger: #ffffff;
+  --success: #1b6e33;
+  --warning: #8a5100;
+  --border-strong: #7c7c80;   /* was #8e8e93: 2.99:1 on --bg FAILED SC 1.4.11 on first run */
+  --focus-ring: #0058b0;
+  --glass-tint: #ffffff;
+  --glass-alpha: 0.84;   /* measured minimum 0.82 (accent on glass over black = 4.55:1); +0.02 margin */
+  --canvas-backdrop: #3a3a3c;   /* neutral behind microscopy images in BOTH themes; pixels are never theme-adjusted */
+
+  --radius-panel: 16px;
+  --radius-control: 8px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --dur-fast: 120ms; --dur-base: 200ms; --ease: cubic-bezier(.2, .8, .2, 1);
+  --glass-blur: 20px;
+}
+/* @end */
+
+@media (prefers-color-scheme: dark) {
+/* @tokens-dark */
+  :root {
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --surface-elevated: #2c2c2e;
+    --text: #f5f5f7;
+    --text-secondary: #aeaeb2;
+    --accent: #5eb0ff;
+    --on-accent: #000000;
+    --danger: #ff7b72;
+    --on-danger: #000000;
+    --success: #5fd37a;
+    --warning: #ffb340;
+    --border-strong: #8e8e93;
+    --focus-ring: #5eb0ff;
+    --glass-tint: #1c1c1e;
+    --glass-alpha: 0.86;
+  }
+/* @end */
+}
+
+@media (prefers-contrast: more) {
+  :root { --text-secondary: var(--text); --border-strong: currentColor; }
+}
+
+/* ---------- base ---------- */
+html { font-family: var(--font-ui); font-size: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.numeric { font-variant-numeric: tabular-nums; text-align: end; }
+
+/* ---------- glass panel: functional layer only (toolbar, sidebar, popover) — never tables, charts, canvas ---------- */
+.glass {
+  /* 1) solid fallback first: legible everywhere, no transparency */
+  background: var(--surface-elevated);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 40%, transparent);
+  border-radius: var(--radius-panel);
+  color: var(--text);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    /* 2) translucent tint; alpha chosen by 03-contrast-check.mjs so text passes over pure black AND pure white backdrops */
+    background: color-mix(in srgb, var(--glass-tint) calc(var(--glass-alpha) * 100%), transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  }
+}
+/* 3) user asked for less transparency → solid surface (experimental media feature: progressive enhancement only) */
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: var(--surface-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------- motion ---------- */
+.glass, .button { transition: opacity var(--dur-base) var(--ease), transform var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* ---------- components using semantic tokens ---------- */
+.button { font: inherit; min-height: 28px; padding: var(--space-1) var(--space-4); border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.button--primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.button--destructive { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }
+.status--error::before { content: "Error: "; font-weight: 600; }   /* word + colour, never colour alone (SC 1.4.1) */
+.status--error { color: var(--danger); }
+.status--success { color: var(--success); }
+.status--warning { color: var(--warning); }
+.image-stage { background: var(--canvas-backdrop); }
+
+/* Verified 2026-12-03 (scratch Playwright script, Chromium via globally installed Playwright, node v22.23.5):
+   light .glass → background color(srgb 1 1 1 / 0.84), backdrop-filter "blur(20px) saturate(1.6)", text rgb(29,29,31);
+   dark  .glass → background color(srgb 0.109804 0.109804 0.117647 / 0.86); prefers-reduced-motion: reduce → transition 1e-05s;
+   prefers-reduced-transparency was recognised by this Chromium build. Contrast: see 03-contrast-check.mjs (52/52 PASS). */
