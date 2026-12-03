@@ -19,3 +19,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 11 | B | Atlas → Scribe (docs-writer) | docs/ | in-app pages + resources | launched (parallel) |
 | 12 | B | Harbor → Atlas | netlify.toml, tools/serve.mjs, tools/check-headers.mjs | Deploy config | Accepted pending review: 61 PASS / 5 WARN (app files absent) / 0 FAIL. Open: Netlify `*` scope and header merging unspecified in docs [U] → avoided by non-overlapping rules |
 | 13 | B | Atlas → Forge | Harbor's config | Peer review (Forge reviews Harbor) | queued after Forge's build task |
+| 14 | B | Quinn → Atlas | js/stats.js, tests/stats.test.mjs | Statistics | 13/13 tests pass; API notes forwarded to Juno |
+| 15 | B | Atlas → Euler (morphology-expert) | js/stats.js | Independent peer review (reviewer per matrix) | launched |
