@@ -5,8 +5,19 @@
 > Per the same instruction, the owner is asked first whether anything needs addressing, and offered the compliance checklist
 > in section 3 before anyone imports the repository into Netlify.
 
-Date of evidence: 2026-12-03. Node v22.23.5. Branch `claude/gracious-ritchie-gqj8mp`, base commit `1040467`.
-Nothing was committed (instruction: "Don't commit"); see "Uncommitted changes" below.
+Date of evidence: 2026-12-03. Node v22.23.5. Branch `claude/gracious-ritchie-gqj8mp`.
+Step 10 was committed as `ff029d1` on top of `1040467` and is contained in both `origin/main` and
+`origin/claude/gracious-ritchie-gqj8mp` (`git branch -a --contains ff029d1`, verified in Step 11).
+
+**Step 11 update (supersedes the evidence in sections 1 and 2 where they differ).** Forge's review (`docs/reviews/forge-deploy-config.md`,
+findings N1-N7) and decision D19 were implemented after `ff029d1`:
+* OpenCV.js moved to the versioned path `vendor/opencv-4.12.0/` (`git mv`); all references updated. Paths in sections 1-2 below read
+  `vendor/opencv-4.12.0/` where the Step 10 text said `vendor/opencv/`.
+* N1: worker CSP is now `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'`.
+* N3: `img-src blob:` removed from the page CSP (`img-src 'self' data:`). Previews and overlays are canvas-only; the download uses `<a href=blob:>`.
+* N5: `check-headers` and `check-assets` compare the served `opencv.js` SHA-256 with `vendor/opencv-4.12.0/SHA256`.
+* N6: worker CSP is an exact match in `check-headers`.
+* Step 11 results are in section 6.
 
 Verdicts: **PASS** = verified by a command in this session (output quoted or referenced). **FAIL** = verified and wrong.
 **OPEN** = known issue, not a blocker for the sandbox but needs an owner decision or follow-up. **PENDING** = can only be
@@ -119,9 +130,9 @@ and `FAIL /workers/vision.worker.js status 404`. `check-headers --base` on a sit
    * After deploy: run `docs/17` section A (`check-headers --base`, `check-assets --base`, `BASE=... e2e`), then section C in a browser.
    * Expect WARN only for compression (if Netlify does not compress) and for `/.git/HEAD` (if it is served).
 7. **Instruction compliance (CLAUDE.md standing instructions):**
-   * "Push every commit to both the session branch and `main`": no commit was made, so nothing was pushed.
+   * "Push every commit to both the session branch and `main`": `ff029d1` is on `origin/claude/gracious-ritchie-gqj8mp` and `origin/main`.
    * "Do not deploy to Netlify until everything is complete": not deployed; this report asks first.
-   * "Commit per step": pending the owner's review, since this step was prepared without committing (instruction of this step).
+   * "Commit per step": done for Step 10 (`ff029d1`). Step 11 changes are uncommitted at the time of writing (see section 6).
 
 ## 4. Netlify contact and uncommitted changes
 
@@ -130,16 +141,13 @@ and `FAIL /workers/vision.worker.js status 404`. `check-headers --base` on a sit
   that host). That is the only contact with a Netlify host, and it was a documentation read, not a deployment action.
 * **GitHub (read-only):** `gh api repos/powermath801722/CVFinalExam` for visibility. `gh repo view` was refused for GraphQL
   and nothing else was changed on GitHub.
-* **Uncommitted changes** (`git status`, base `1040467`, not committed as instructed):
-  `M README.md`, `M docs/17-netlify-deployment.md`, `M knowledge/netlify-deploy/examples/01-netlify.toml`,
-  `M knowledge/netlify-deploy/examples/03-post-deploy-check.sh`, `M netlify.toml`, `M tests/e2e/e2e.mjs`,
-  `M tools/check-headers.mjs`, `?? tools/check-assets.mjs`, `?? docs/step-10-deployment-readiness.md`.
-  Unchanged: `tools/serve.mjs` (it already emulates the new rules; see item 8).
+* **Step 10 changes:** all committed in `ff029d1` (README, docs/17, the two knowledge examples, netlify.toml, tests/e2e/e2e.mjs,
+  tools/check-headers.mjs, tools/check-assets.mjs, this report). `tools/serve.mjs` was not changed (it already emulates the rules).
 
 ## 5. Next actions
 
 1. Owner reviews sections 1 and 3. Harbor's agent definition names wasm-expert as the independent reviewer of this work;
    that review has not happened yet.
-2. On the owner's go-ahead: commit this step (one commit, clear message), push to the session branch and `main`.
+2. Step 10 is committed (`ff029d1`) and on both refs. Step 11 changes (section 6) are not yet committed; commit and push them only on the owner's instruction.
 3. Only after the owner's explicit go-ahead: import the repository into Netlify as in `docs/17`, then run the post-deploy
    checks against the production URL and record the results in this file (items 12 and 19 become PASS or FAIL).

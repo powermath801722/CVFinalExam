@@ -18,8 +18,8 @@ documentation before relying on them.
 |---|---|---|
 | Build | **none**: `command = ""`, `publish = "."` | Pure static files; nothing to compile (CLAUDE.md invariant) |
 | opencv.js | vendored at `vendor/opencv-4.12.0/opencv.js` (SINGLE_FILE, Wasm embedded, D1); licence and SHA256 alongside | No CDN; version-pinned. **No `opencv.wasm` file exists or is referenced**: `node tools/check-headers.mjs` asserts this |
-| Page CSP | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` | No inline script or style in `index.html`; the app never calls `eval`/`new Function` on the page; `h()` refuses `style=` attributes (`js/ui/dom.js`) |
-| Worker CSP | `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`, set **only** on `/workers/*` | Measured (D2): with `'wasm-unsafe-eval'` alone the worker throws `EvalError`; the vendored Embind glue calls `new Function`. A dedicated worker is governed by its own script response, so the page stays strict |
+| Page CSP | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` | No inline script or style in `index.html`; no `img` element or blob image source (N3, Step 11): previews and overlays are canvas-only, and the download uses `<a href=blob:>`, which `img-src` does not govern; the app never calls `eval`/`new Function` on the page; `h()` refuses `style=` attributes (`js/ui/dom.js`) |
+| Worker CSP | `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'`, set **only** on `/workers/*` (N1, N6: exact match in the checker) | Measured (D2): with `'wasm-unsafe-eval'` alone the worker throws `EvalError`; the vendored Embind glue calls `new Function`. A dedicated worker is governed by its own script response, so the page stays strict |
 | Generic headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` on `/*` | No camera, microphone or location use in the app |
 | Caching: app code | `/`, `/*.html`, `/js/*`, `/css/*`, `/workers/*`, `/samples/*`: `public, max-age=0, must-revalidate` | A redeploy is picked up on the next load (see "Cache behaviour") |
 | Caching: vendor | `/vendor/*`: `public, max-age=31536000, immutable` | Safe only because a file never changes under the same URL. Updating OpenCV.js = new folder + new importScripts path + decision-log entry |
@@ -124,7 +124,7 @@ The e2e run writes data only into its own throw-away browser profile. It does no
 curl -sI "$SITE/"                              # cache-control: public, max-age=0, must-revalidate; CSP = page policy (no unsafe-eval)
 curl -sI "$SITE/js/app.js"                     # must-revalidate; no unsafe-eval in CSP
 curl -sI "$SITE/js/vision/pipeline.js"         # nested file: must-revalidate (confirms /js/* reaches sub-folders)
-curl -sI "$SITE/workers/vision.worker.js"      # CSP: script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'
+curl -sI "$SITE/workers/vision.worker.js"      # CSP: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'
 curl -sI "$SITE/vendor/opencv-4.12.0/opencv.js"       # 200; content-type javascript; cache-control: ...max-age=31536000, immutable
 curl -sI "$SITE/samples/MANIFEST.json"         # content-type application/json; must-revalidate
 curl -sI "$SITE/samples/synthetic/baseline_s1.png"   # content-type image/png

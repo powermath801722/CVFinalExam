@@ -27,8 +27,12 @@ not a diagnostic device.
 Metrics (`js/validation.js`; docs/09, docs/22; Maier-Hein 2024 [E], docs/19 [22]): pixel Dice/IoU; object TP/FP/FN with
 strict IoU > 0.5 one-to-one matching → objF1; DSB score = mean over τ ∈ {0.50, …, 0.95} of TP/(TP+FP+FN) (Caicedo 2019 [E],
 docs/19 [16]); merges/splits (≥ 50 % area rule); count error = predicted − true; median relative area error of matched
-objects; boundary F1 @ 2 px is stored per image but not tabulated. Summaries are macro means over images; SD is the sample SD
-across the 3 seeds; "95% CI" is a seeded (seed 20261203, B = 10 000) percentile bootstrap of the mean over images in the cell.
+objects; boundary F1 @ 2 px is stored per image but not tabulated. Summaries are macro means over images. SD is the sample SD
+across the 3 seeds in per-condition cells; in the overall (n = 39) rows it is the SD across all 39 images, dominated by
+between-condition differences, and is not a sampling SD. Bootstrap (seed 20261203, B = 10 000, percentile, mean over images):
+in per-condition cells (n = 3) it equals [min, max] of the 3 seeds and is labelled a range, not a CI; for the overall rows two
+95% CIs are given, one treating the 39 images as exchangeable across conditions (stored in the results file) and one
+stratified by condition (computed by `benchmarks/validation-tables.mjs` from the same per-image rows).
 
 ## 2. Tuning-set decisions (seeds 21–23; test seeds not touched)
 
@@ -55,9 +59,15 @@ C `eb03c00d…9614`, D `2f33f00c…f564`); it stops if `pipeline.js` has changed
 originally carried scratch paths in `pipelineFile`; that field was rewritten, and a full re-run (Node v22.23.5, linux x64,
 OpenCV.js 4.12.0) reproduced every other field exactly before and byte-for-byte after the rewrite [measured, synthetic].
 
-**Decision rule, written before any variant was run** (pre-registration file SHA-256 `f4cbba80…9bc39`): primary endpoint =
+**Decision rule, recorded as written before any variant was run** (pre-registration file SHA-256 `f4cbba80…9bc39`): primary endpoint =
 mean objF1 of the default config otsu+dtws over the 39 tuning images (brightfield-like scored with `+inv`); highest wins;
 |ΔobjF1| < 0.005 is a tie → break by mean DSB; |ΔDSB| < 0.005 as well → keep the shipped setting.
+
+*Provenance of the rule* [U]: `PREREGISTRATION.md` carries an in-file time of 20:22:58Z, but it was committed together with the
+four results files (`b52ebd2`, 2026-12-03 20:35:29Z), so the claim that it was written before any variant was run rests on the
+author's own record and cannot be verified independently. Future studies: commit the pre-registration alone before running.
+*Tie margin* [R]: 0.005 was chosen as a practical-equivalence margin, about the effect of one of the 39 images changing its
+objF1 by 0.2 (0.2 / 39 ≈ 0.005); it was not derived from a power or variance calculation.
 
 | variant | objF1 mean ± SD (n = 39) | DSB | Dice | merges/img | splits/img | count error/img | mean objF1 of all 10 configs |
 |---|---|---|---|---|---|---|---|
@@ -68,7 +78,9 @@ mean objF1 of the default config otsu+dtws over the 39 tuning images (brightfiel
 
 **Outcome by the rule: tie on objF1 (B − A = +0.0015) and on DSB (+0.0019) → keep D18 on and `alternate`** [measured,
 synthetic, tuning]. For the default config the four variants differ on exactly one image (touching_s22: B 34 objects,
-objF1 0.865 vs A 32, 0.806); `regular` vs `alternate` changed no objF1 or count at all (ΔDSB ≤ 0.0003).
+objF1 0.865 vs A 32, 0.806); `regular` vs `alternate` changed no objF1 or count at all (ΔDSB ≤ 0.0003). Pre-registered
+safety note (a condition where the chosen cell lowers otsu+dtws objF1 by > 0.05 vs A): none, trivially, because the chosen
+cell is A itself.
 
 Not decisive under the rule, but material for the non-default configs (per-condition objF1 means, n = 3 each):
 
@@ -87,7 +99,8 @@ Not decisive under the rule, but material for the non-default configs (per-condi
 * **docs/23 acceptance (baseline condition): met.** Best pipeline objF1 1.000 and count error 0 (|error| ≤ 5 % required) —
   otsu+cc and otsu+dtws tie at objF1 1.000, DSB 1.000 on all 3 seeds. DSB = 1 means every matched IoU > 0.95; on
   baseline_s11 the minimum matched IoU is 0.959 (median 0.979). This ceiling reflects how easy the simulator's baseline is.
-* **Default otsu+dtws over all 39 images:** objF1 0.985 ± 0.050 [95% CI 0.967, 0.998], DSB 0.937 ± 0.112, Dice 0.985 ± 0.010,
+* **Default otsu+dtws over all 39 images:** objF1 0.985 ± 0.050 (SD across all 39 images) [95% CI 0.967, 0.998 treating
+  images as exchangeable across conditions; 0.974, 0.994 stratified by condition], DSB 0.937 ± 0.112, Dice 0.985 ± 0.010,
   0.6 merges and 0 splits per image, count error −0.7 ± 2.2 per image (brightfield-like scored with `+inv`). Run as-is on
   brightfield-like it fails completely there (objF1 0.000), giving an all-image mean of 0.908 ± 0.270.
 * **Default per condition:** objF1 1.000 on 11 of 13 conditions; touching 0.864 ± 0.132 (DSB 0.704 ± 0.226, 4.0 merges,
@@ -98,13 +111,14 @@ Not decisive under the rule, but material for the non-default configs (per-condi
 
 ## 4. Analysis
 
-**CC vs DT-watershed** (paired by image, §5). Watershed never reduces objF1 on average: Δ objF1 (dtws − CC) over all 39
+**CC vs DT-watershed** (paired by image, §5). Watershed never reduces the 39-image mean objF1: Δ objF1 (dtws − CC) over all 39
 images is +0.054 to +0.063 for every threshold method, driven entirely by touching (+0.19 to +0.58) and touching-mild
-(+0.04 to +0.24); on dense, Δ = 0 except triangle (+0.13). Splits stay 0 for every Otsu/Triangle/adaptive config — at α = 0.4
+(+0.04 to +0.24); on dense, Δ = 0 except triangle (+0.13). Per condition, the only decrease is global on
+uneven-illumination (0.910 → 0.901, Δ −0.009). Splits stay 0 for every Otsu/Triangle/adaptive config — at α = 0.4
 the separation fails by under-splitting (merges), not over-splitting.
 
 **α sweep** (exploratory, on the test split, therefore **not** a basis for changing α). For every watershed config objF1 on
-touching rises monotonically with α ∈ {0.3, 0.4, 0.5} (otsu+dtws 0.559 → 0.864 → 0.952; count error −18.7 → −5.7 → −1.7),
+touching is non-decreasing in α ∈ {0.3, 0.4, 0.5} (otsu+dtws 0.559 → 0.864 → 0.952; count error −18.7 → −5.7 → −1.7),
 no splits appear at 0.5 on these conditions, and dense is unaffected (except triangle). A change of the frozen α would need a
 tuning-set study with an over-splitting condition (elongated/irregular nuclei, which the generator does not yet produce) and a
 fresh test set, because these test seeds have now been seen.
@@ -131,9 +145,11 @@ brightfield `+inv` (objF1 0.000, see the D18 interaction in §2) and loses DSB o
 1. **Synthetic only.** Simplified SIMCEP-style images: perturbed ellipses, quadratic shading, Poisson + Gaussian noise. Exact
    labels exist only because the simulator defines them; the label boundary coincides with the rendered intensity edge, which
    makes the boundary metrics (DSB, Dice) optimistic. Real annotations have inter-observer error (Coelho 2009 [E]).
-2. **n = 3 seeds per condition.** SDs are from 3 values; the bootstrap CI over 3 values has at most 10 distinct resamples and
-   is close to [min, max] — it is reported because docs/23 asks for it, not because it is a valid 95 % interval. The 39-image
-   overall CIs mix conditions and describe this particular condition mix only.
+2. **n = 3 seeds per condition.** SDs are from 3 values; the bootstrap over 3 values has at most 10 distinct resamples and
+   equals [min, max] in all 280 objF1/DSB cells of §5, so it is shown as a range — reported because docs/23 asks for it, not
+   a valid 95 % interval (the statistics review simulated ≈ 74 % coverage). The 39-image overall CIs come in two forms: the
+   stored one treats the images as exchangeable across conditions (resamples can drop a condition); the stratified one holds
+   this condition mix fixed but, with 3 images per stratum, is likely too narrow. Neither transfers to another condition mix.
 3. **Results do not transfer.** No real microscopy image was evaluated; the BBBC039 protocol (docs/23 step 6) is user-run in
    the app. Calibration is in pixels; these numbers are not biological measurements.
 4. **One factor at a time.** Interactions (e.g. touching × noise, illumination × brightfield) are untested.
