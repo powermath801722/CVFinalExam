@@ -237,6 +237,31 @@ function checkFilter(opts, key, what) {
   if (!Object.hasOwn(opts, key)) return undefined;
   return requireId(opts[key], `${what}.${key}`); // a present-but-empty filter must not silently mean "everything"
 }
+// Non-negative safe integer or null/undefined (analysis `count`).
+function checkCount(v, what) {
+  if (v != null && !(Number.isSafeInteger(v) && v >= 0)) throw new TypeError(`${what}: count must be a non-negative safe integer`);
+}
+// Validation metrics: exactly the keys js/validation.js produces. Numeric keys: finite number or null; `empty`: one of
+// both|pred|ref|none; `matched`: array of { p, r (non-negative integers), iou (finite number) }. Unknown keys are rejected
+// (a new metric must be added here deliberately). Returns the metrics unchanged.
+export const METRIC_NUMBER_KEYS = Object.freeze(['dice', 'iou', 'precision', 'recall', 'objTP', 'objFP', 'objFN', 'objPrecision',
+  'objRecall', 'objF1', 'dsb', 'merges', 'splits', 'countPred', 'countRef', 'countError', 'boundaryF1', 'pixTP', 'pixFP', 'pixFN']);
+function checkMetrics(m, what) {
+  if (!isPlainObject(m)) throw new TypeError(`${what}: metrics must be a plain object`);
+  for (const [k, v] of Object.entries(m)) {
+    if (METRIC_NUMBER_KEYS.includes(k)) {
+      if (v !== null && !(typeof v === 'number' && Number.isFinite(v))) throw new TypeError(`${what}: metrics.${k} must be a finite number or null`);
+    } else if (k === 'empty') {
+      if (!['both', 'pred', 'ref', 'none'].includes(v)) throw new TypeError(`${what}: metrics.empty must be both|pred|ref|none`);
+    } else if (k === 'matched') {
+      if (!Array.isArray(v) || v.length > LIMITS.maxRecords * 10 || !v.every(x => isPlainObject(x) && Number.isSafeInteger(x.p) && x.p >= 0
+        && Number.isSafeInteger(x.r) && x.r >= 0 && typeof x.iou === 'number' && Number.isFinite(x.iou))) {
+        throw new TypeError(`${what}: metrics.matched must be an array of { p, r, iou }`);
+      }
+    } else throw new TypeError(`${what}: unknown metric "${k.slice(0, 40)}"`);
+  }
+  return m;
+}
 const withoutUndefined = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 const byCreated = (a, b) => String(a.created || '').localeCompare(String(b.created || ''));
@@ -413,7 +438,7 @@ export async function saveAnalysis(rec = {}) {
   if (!isPlainObject(rec.config)) throw new TypeError('saveAnalysis: config (plain object) required');
   if (rec.labelsBlob != null && !isBlob(rec.labelsBlob)) throw new TypeError('saveAnalysis: labelsBlob must be a Blob');
   checkDim(rec.width, 'saveAnalysis: width'); checkDim(rec.height, 'saveAnalysis: height');
-  if (rec.count != null && !(Number.isInteger(rec.count) && rec.count >= 0)) throw new TypeError('saveAnalysis: count must be a non-negative integer');
+  checkCount(rec.count, 'saveAnalysis');
   if (rec.outputHash != null && !HEX64.test(rec.outputHash)) throw new TypeError('saveAnalysis: outputHash must be a sha256 hex string');
   const configHash = await sha256Hex(canonicalJSON(rec.config)); // throws TypeError for non-canonicalisable configs
   const labelsSha256 = rec.labelsBlob ? await sha256Hex(rec.labelsBlob) : null;
@@ -518,7 +543,7 @@ export async function saveValidation({ imageId, projectId, analysisId = null, an
   requireId(imageId, 'saveValidation imageId');
   if (analysisId !== null) requireId(analysisId, 'saveValidation analysisId');
   if (annotationId !== null) requireId(annotationId, 'saveValidation annotationId');
-  if (!isPlainObject(metrics)) throw new TypeError('saveValidation: metrics must be a plain object');
+  checkMetrics(metrics, 'saveValidation');
   const rec = { id: newId(), imageId, projectId, analysisId, annotationId, metrics, created: now() };
   await withTx(['images', 'analyses', 'annotations', 'validations', 'history'], 'readwrite', async tx => {
     const img = await req2p(tx.objectStore('images').get(imageId));
@@ -800,6 +825,7 @@ export async function importProject(blobOrText) {
       } else if (kind === 'annotation') throw importError(`${what} has no labels`);
       const cand = { ...rest, labelsBlob, labelsSha256: labelsBlob ? r.labelsSha256 : null };
       if (kind === 'analysis') {
+        guard(what, () => checkCount(r.count, 'analysis'));
         const problems = await analysisProblems(cand);
         if (problems.length) throw importError(`${problems[0].message} for ${what}`);
       } else {
@@ -819,7 +845,7 @@ export async function importProject(blobOrText) {
     const oldId = recordId(v, 'validation', validationMap);
     const what = `validation ${oldId}`;
     checkShape(v, what);
-    if (v.metrics != null && !isPlainObject(v.metrics)) throw importError(`${what}: metrics must be an object`);
+    guard(what, () => { if (v.metrics != null) checkMetrics(v.metrics, 'validation'); });
     const imageId = ref(imageMap, v.imageId, `${what} imageId`, true);
     const analysisId = ref(analysisMap, v.analysisId, `${what} analysisId`, false);
     const annotationId = ref(annotationMap, v.annotationId, `${what} annotationId`, false);

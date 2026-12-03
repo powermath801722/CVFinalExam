@@ -58,6 +58,9 @@ Reset: close connections → `indexedDB.deleteDatabase('microscope-lab')` → ha
 * Write validation (names non-empty after trim and stored trimmed, positive-integer width/height, `umPerPixel`/`na` finite > 0 or null, `setSetting(key, undefined)` deletes, by-parent lists throw `TypeError` on a falsy or present-but-empty id) — see docs/architecture.md §4.
 
 ## Import verification (what `importProject` checks)
+
+- Analysis `count`: null or a non-negative safe integer (same rule as `saveAnalysis`).
+- Validation `metrics`: plain object with known keys only (`METRIC_NUMBER_KEYS` from js/db.js — the `evaluate()` output); numeric keys finite or null, `empty` ∈ both|pred|ref|none, `matched` = array of {p, r, iou}. A new metric in js/validation.js must also be added to `METRIC_NUMBER_KEYS`.
 In order, before anything is written (one transaction at the end; any failure = nothing written; errors are `ImportError`, messages start with `import:`):
 1. Size: Blob/text above `LIMITS.maxPackageBytes` → `ImportTooLargeError`. JSON parse; own `__proto__`/`constructor`/`prototype` keys are removed recursively (count stored in the import history entry as `strippedKeys`).
 2. Format `msrl`, `schemaVersion` 1..3, project is an object with a non-empty string name, `images` array; record counts ≤ `LIMITS.maxRecords` (history ≤ `LIMITS.maxHistory`); every non-blob string ≤ `LIMITS.maxStringChars`; nesting ≤ `LIMITS.maxDepth`.

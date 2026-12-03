@@ -473,6 +473,35 @@ async function inPage() {
     return msgs.slice(0, 3).join(' | ');
   });
 
+  await t('N2b: analysis count and validation metrics are type-checked on save and on import', async () => {
+    const T = (f, n) => throwsNamed(f, 'TypeError', n);
+    const p = await db.createProject({ name: 'n2b' });
+    const im = await db.addImage({ projectId: p.id, blob: new Blob([9]), name: 'n2b.png' });
+    for (const c of [-5, 1.5, 1e308, NaN, Infinity, '<img src=x>', '3', {}, 2 ** 53]) await T(() => db.saveAnalysis({ imageId: im.id, config: {}, count: c }), 'saveAnalysis count ' + String(c));
+    eq((await db.saveAnalysis({ imageId: im.id, config: {}, count: 0 })).count, 0, 'count 0 ok'); eq((await db.saveAnalysis({ imageId: im.id, config: {}, count: null })).count, null, 'count null ok');
+    for (const [n, m] of [['string value', { dice: '0.5' }], ['Infinity string', { dice: 'Infinity' }], ['Infinity number', { dice: Infinity }], ['NaN', { iou: NaN }], ['object value', { dice: { a: 1 } }],
+      ['html string', { dice: '<img src=x onerror=1>' }], ['unknown key', { evil: 1 }], ['array metrics', [1]], ['bad empty', { empty: 'maybe' }], ['bad matched', { matched: [{ p: 1, r: 'x', iou: 0.6 }] }],
+      ['matched not array', { matched: {} }], ['matched iou Infinity', { matched: [{ p: 1, r: 1, iou: Infinity }] }]]) await T(() => db.saveValidation({ imageId: im.id, metrics: m }), 'saveValidation ' + n);
+    // the real validation.js output (incl. matched[] and empty) must be accepted
+    const V = await import('/js/validation.js');
+    const pr = new Int32Array(16), rf = new Int32Array(16); pr.fill(1, 0, 6); rf.fill(1, 2, 8); pr.fill(2, 10, 13); rf.fill(2, 10, 14);
+    const real = V.evaluate(pr, rf, { width: 4, height: 4 });
+    assert(Array.isArray(real.matched) && typeof real.empty === 'string', 'fixture has matched + empty');
+    const sv = await db.saveValidation({ imageId: im.id, metrics: real }); eq(sv.metrics.objTP, real.objTP, 'real metrics saved');
+    const nullMetric = await db.saveValidation({ imageId: im.id, metrics: { boundaryF1: null, dice: 0 } }); eq(nullMetric.metrics.boundaryF1, null, 'null metric ok');
+    // import side, from a valid package
+    let pk = validPkg(); pk.analyses[0].count = -5; await importErr(pk, /count must be a non-negative safe integer/, 'import count -5');
+    pk = validPkg(); pk.analyses[0].count = '<img src=x onerror=1>'; await importErr(pk, /count/, 'import count html');
+    pk = validPkg(); pk.analyses[0].count = 1e308; await importErr(pk, /count/, 'import count 1e308');
+    pk = validPkg(); pk.analyses[0].count = 2.5; await importErr(pk, /count/, 'import count 2.5');
+    for (const [n, m] of [['string', { dice: 'x' }], ['"Infinity"', { dice: 'Infinity' }], ['object', { dice: { a: 1 } }], ['unknown key', { evil: 'x' }], ['array', [1]], ['bad matched', { matched: [1] }], ['bad empty', { empty: 5 }]]) {
+      pk = validPkg(); pk.validations[0].metrics = m; await importErr(pk, /metrics|unknown metric/, 'import metrics ' + n);
+    }
+    pk = validPkg(); pk.validations[0].metrics = real; const okId = await db.importProject(JSON.stringify(pk));
+    eq((await db.listValidations({ projectId: okId }))[0].metrics.objTP, real.objTP, 'real metrics import');
+    pk = validPkg(); pk.analyses[0].count = 7; pk.validations[0].metrics = { dice: 0.25, boundaryF1: null }; await db.importProject(JSON.stringify(pk));
+  });
+
   await t('N3: configHash always derived on save; import re-verifies configHash and outputHash', async () => {
     const p = await db.createProject({ name: 'n3' });
     const im = await db.addImage({ projectId: p.id, blob: new Blob([7]), name: 'n3.png' });

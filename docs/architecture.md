@@ -159,7 +159,7 @@ export async function saveAnalysis(rec) -> rec with id   // rec: { imageId, conf
                                                          // labelsBlob + outputHash -> IntegrityError unless outputHash == sha256(decoded Int32 labels)
 export async function listAnalyses({ imageId, projectId }) ; getAnalysis(id) ; deleteAnalysis(id)   // a PRESENT filter key must be a non-empty string (TypeError)
 export async function saveAnnotation({ imageId, projectId, labelsBlob, width, height, source, annotator, note }) ; listAnnotations(imageId) ; deleteAnnotation(id)
-export async function saveValidation({ imageId, projectId, analysisId, annotationId, metrics }) ; listValidations({ projectId, imageId })   // referenced analysis/annotation must exist, same image
+export async function saveValidation({ imageId, projectId, analysisId, annotationId, metrics }) ; listValidations({ projectId, imageId })   // referenced analysis/annotation must exist, same image; metrics: known keys only (METRIC_NUMBER_KEYS), finite numbers or null
 export async function logHistory(action, entity, entityId, detail) ; listHistory(limit = 200)
 export async function getSetting(key, fallback) ; setSetting(key, value)   // setSetting(key, undefined) DELETES the key
 export async function exportProject(projectId) -> Blob (application/json, '.msrl.json' package, all Blobs base64, hashes)
