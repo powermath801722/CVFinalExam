@@ -1,12 +1,13 @@
 // tests/advisor.test.mjs — Method Advisor rules (Lumen). Run: node --test tests/advisor.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advise, THRESHOLDS, DEFAULTS, classifyModality, classifyPolarity, sparseThresholdRule, ADVISOR_VERSION } from '../js/advisor.js';
+import * as advisorModule from '../js/advisor.js';
+import { advise, THRESHOLDS, DEFAULTS, classifyModality, classifyPolarity, ADVISOR_VERSION } from '../js/advisor.js';
 
 // A "clean" fluorescence QC record that triggers no rule.
 const CLEAN = Object.freeze({
   meanIntensity: 40, medianIntensity: 20, rmsContrast: 50, michelson: 0.9, pctSaturated: 0.1, pctZero: 0.2,
-  dynamicRange: 0.8, laplacianVar: 7700, tenengrad: 5000, noiseSigma: 4.5, backgroundCV: 0.05,
+  dynamicRange: 0.8, laplacianVar: 7700, tenengrad: 5000, noiseSigma: 4.5, nonUniformity: 0.14, nonUniformityF: 1,
   foregroundFraction: 0.12, cnr: 10, warnings: [],
 });
 const FLUO = Object.freeze({ modality: 'widefield fluorescence', polarity: 'bright-on-dark' });
@@ -34,7 +35,7 @@ test('default (clean fluorescence) = docs/21 D pipeline, medium confidence, sugg
 
 test('never claims suitability and never returns high confidence', () => {
   const inputs = [[CLEAN, FLUO], [qc({ foregroundFraction: 0.01 }), FLUO], [{}, {}], [null, undefined],
-    [qc({ backgroundCV: 0.5, noiseSigma: 20 }), { modality: 'phase contrast' }]];
+    [qc({ nonUniformity: 0.6, nonUniformityF: 20, noiseSigma: 20 }), { modality: 'phase contrast' }]];
   for (const [q, m] of inputs) {
     const out = advise(q, m);
     assert.ok(['low', 'medium'].includes(out.confidence));
@@ -44,7 +45,7 @@ test('never claims suitability and never returns high confidence', () => {
 });
 
 test('pure: inputs are not mutated and output is deterministic', () => {
-  const q = qc({ foregroundFraction: 0.01, backgroundCV: 0.3 });
+  const q = qc({ foregroundFraction: 0.5, nonUniformity: 0.5, nonUniformityF: 12 });
   const m = { ...FLUO, expectedDiameterPx: 14 };
   const qCopy = JSON.stringify(q), mCopy = JSON.stringify(m);
   const a = advise(q, m), b = advise(q, m);
@@ -68,12 +69,13 @@ test('brightfield with unknown polarity → invert; brightfield bright-on-dark �
 });
 
 test('phase contrast → unsuitable warning, low confidence, adaptive + fill; no triangle/top-hat override', () => {
-  const out = advise(qc({ foregroundFraction: 0.01, backgroundCV: 0.4 }), { modality: 'Phase contrast', expectedDiameterPx: 20 });
+  const out = advise(qc({ foregroundFraction: 0.5, nonUniformity: 0.6, nonUniformityF: 20 }), { modality: 'Phase contrast', expectedDiameterPx: 20 });
   assert.equal(out.confidence, 'low');
   assert.ok(has(out.reasons, /generally unsuitable/));
   assert.equal(out.config.threshold.method, 'adaptiveGaussian');
   assert.equal(out.config.threshold.blockSize, 41); // odd ≥ 2·20+1
   assert.equal(out.config.morphology.fillHoles, true);
+  assert.ok(!has(out.reasons, /Possible uneven illumination/));   // C1/C2 suppressed for phase/DIC
 });
 
 test('DIC → inappropriate warning, low confidence', () => {
@@ -92,79 +94,66 @@ test('unknown / unrecognised modality → low confidence with assumption stated'
   assert.ok(has(b.reasons, /not one the advisor recognises/));
 });
 
-test('B1 v1.1: foregroundFraction < 0.05 with the default top-hat → Otsu kept, reason quotes value and why', () => {
-  assert.equal(ADVISOR_VERSION, '1.1.0');
-  const out = advise(qc({ foregroundFraction: 0.009 }), FLUO);
-  assert.equal(out.config.threshold.method, 'otsu');
-  assert.equal(out.config.background.method, 'tophat');
-  assert.ok(has(out.reasons, /Foreground fraction 0\.9% is below 5%, but a tophat background correction is applied → Otsu kept/));
-  assert.ok(!has(out.reasons, /→ Triangle threshold/));
-  // boundary: exactly 0.05 is not sparse → no sparse reason at all
-  const b = advise(qc({ foregroundFraction: THRESHOLDS.sparseForegroundFraction }), FLUO);
-  assert.equal(b.config.threshold.method, 'otsu');
-  assert.ok(!has(b.reasons, /Foreground fraction .* is below/));
-});
-
-test('B1 v1.1 helper: Triangle only with background none; null when not sparse or not a number', () => {
-  const none = sparseThresholdRule(0.02, 'none');
-  assert.deepEqual(none.threshold, { method: 'triangle' });
-  assert.match(none.reason, /Foreground fraction 2% is below 5% and no background correction is applied → Triangle threshold/);
-  for (const bg of ['tophat', 'gaussianDivide']) {
-    const r = sparseThresholdRule(0.02, bg);
-    assert.equal(r.threshold, undefined, bg);
-    assert.match(r.reason, new RegExp(`a ${bg} background correction is applied → Otsu kept`));
-  }
-  assert.equal(sparseThresholdRule(THRESHOLDS.sparseForegroundFraction, 'none'), null);
-  assert.equal(sparseThresholdRule(0.2, 'none'), null);
-  assert.equal(sparseThresholdRule(null, 'none'), null);
-  assert.equal(sparseThresholdRule(NaN, 'none'), null);
-});
-
-test('B1 v1.1: Triangle is never proposed by advise() for sparse images (background none only arises for dense ones)', () => {
-  for (const patch of [{ foregroundFraction: 0.01 }, { foregroundFraction: 0.01, backgroundCV: 0.4 },
-    { foregroundFraction: 0.01, backgroundCV: 0.4, noiseSigma: 20 }, { foregroundFraction: 0.04, backgroundCV: 0.3 }]) {
-    const out = advise(qc(patch), { ...FLUO, expectedDiameterPx: 20 });
-    assert.notEqual(out.config.threshold.method, 'triangle', JSON.stringify(patch));
+test('D16: rule B1 removed — sparse foreground keeps Otsu and adds no sparse reason; version 1.2.0', () => {
+  assert.equal(ADVISOR_VERSION, '1.2.0');
+  assert.equal(advisorModule.sparseThresholdRule, undefined);
+  assert.equal(THRESHOLDS.sparseForegroundFraction, undefined);
+  for (const ff of [0.001, 0.009, 0.04, null]) {
+    const out = advise(qc({ foregroundFraction: ff }), FLUO);
+    assert.equal(out.config.threshold.method, 'otsu', String(ff));
+    assert.ok(!has(out.reasons, /Triangle|Foreground fraction/), out.reasons.join('\n'));
+    assert.deepEqual(out.config, advise(CLEAN, FLUO).config);
   }
 });
 
-test('foregroundFraction null → rule skipped and said so', () => {
-  const out = advise(qc({ foregroundFraction: null }), FLUO);
-  assert.equal(out.config.threshold.method, 'otsu');
-  assert.ok(has(out.reasons, /Foreground fraction unknown/));
+test('C1 (D17): nonUniformity > 0.35 and F > 5 → warning only, quoting both values; config unchanged', () => {
+  const out = advise(qc({ nonUniformity: 0.42, nonUniformityF: 7.3 }), FLUO);
+  assert.ok(has(out.reasons, /Possible uneven illumination of the objects: the fitted object-contrast surface varies by 42% \(> 35%; fit F 7\.3 > 5\)/));
+  assert.ok(has(out.reasons, /intensities therefore depend on position/));
+  assert.deepEqual(out.config, advise(CLEAN, FLUO).config);
+  assert.equal(out.confidence, 'medium');
 });
 
-test('backgroundCV > 0.15 → top-hat, radius 25 without metadata, ≈ expected diameter with metadata', () => {
-  const a = advise(qc({ backgroundCV: 0.24 }), FLUO);
-  assert.deepEqual(a.config.background, { method: 'tophat', radius: 25 });
-  assert.ok(has(a.reasons, /Background coefficient of variation 0\.24 exceeds 0\.15/));
-  assert.ok(has(a.reasons, /adaptive Gaussian threshold .* is the alternative/));
-  const b = advise(qc({ backgroundCV: 0.24 }), { ...FLUO, expectedDiameterPx: 18 });
-  assert.deepEqual(b.config.background, { method: 'tophat', radius: 18 });
-  // boundary: exactly 0.15 does not trigger
-  assert.ok(!has(advise(qc({ backgroundCV: 0.15 }), FLUO).reasons, /Background coefficient/));
+test('C1 boundaries: NU exactly 0.35 or F exactly 5 → no warning', () => {
+  assert.ok(!has(advise(qc({ nonUniformity: THRESHOLDS.nonUniformity, nonUniformityF: 50 }), FLUO).reasons, /Possible uneven/));
+  assert.ok(!has(advise(qc({ nonUniformity: 0.9, nonUniformityF: THRESHOLDS.nonUniformityF }), FLUO).reasons, /Possible uneven/));
+  assert.ok(has(advise(qc({ nonUniformity: 0.3501, nonUniformityF: 5.01 }), FLUO).reasons, /Possible uneven/));
 });
 
-test('backgroundCV > 0.15 with dense foreground and low noise → adaptiveGaussian, no top-hat', () => {
-  const out = advise(qc({ backgroundCV: 0.3, foregroundFraction: 0.5 }), { ...FLUO, expectedDiameterPx: 30 });
+test('C1 defensive: null, missing, NaN or non-numeric M9 fields → no warning, no throw', () => {
+  const cases = [{ nonUniformity: null, nonUniformityF: 20 }, { nonUniformity: 0.6, nonUniformityF: null },
+    { nonUniformity: undefined, nonUniformityF: undefined }, { nonUniformity: NaN, nonUniformityF: 20 },
+    { nonUniformity: '0.6', nonUniformityF: '20' }, { nonUniformity: 0.6, nonUniformityF: Infinity }];
+  for (const c of cases) {
+    const out = advise(qc(c), FLUO);
+    assert.ok(!has(out.reasons, /Possible uneven/), JSON.stringify(c));
+    assert.deepEqual(out.config, advise(CLEAN, FLUO).config);
+  }
+  const { nonUniformity, nonUniformityF, ...noFields } = CLEAN;
+  assert.ok(!has(advise(noFields, FLUO).reasons, /Possible uneven/));
+});
+
+test('legacy backgroundCV is ignored (D17: offset-dependent, never fired on the tuning set)', () => {
+  const out = advise(qc({ backgroundCV: 0.9 }), FLUO);
+  assert.ok(!has(out.reasons, /Background coefficient|backgroundCV|Possible uneven/));
+  assert.deepEqual(out.config, advise(CLEAN, FLUO).config);
+});
+
+test('C2 [H]: C1 fired + foreground > 0.35 + not noisy → adaptive Gaussian, no top-hat (block from expected diameter)', () => {
+  const out = advise(qc({ nonUniformity: 0.5, nonUniformityF: 12, foregroundFraction: 0.5 }), { ...FLUO, expectedDiameterPx: 30 });
   assert.equal(out.config.background.method, 'none');
   assert.deepEqual(out.config.threshold, { method: 'adaptiveGaussian', blockSize: 61, C: DEFAULTS.adaptiveC });
-  assert.ok(has(out.reasons, /adaptive Gaussian threshold \(block 61 px, C -5\)/));
+  assert.ok(has(out.reasons, /foreground also covers 50% .* adaptive Gaussian threshold \(block 61 px, C -5\) without top-hat, as an untested hypothesis/));
+  assert.ok(has(out.reasons, /Possible uneven illumination/));
 });
 
-test('backgroundCV > 0.15, dense but noisy → stays top-hat (adaptive is poor under noise, docs/21 B)', () => {
-  const out = advise(qc({ backgroundCV: 0.3, foregroundFraction: 0.5, noiseSigma: 12 }), FLUO);
-  assert.equal(out.config.background.method, 'tophat');
-  assert.equal(out.config.threshold.method, 'otsu');
-  assert.ok(has(out.reasons, /not suggested because the image is also noisy/));
-  assert.ok(has(out.reasons, /may reflect noise rather than uneven illumination/));
-});
-
-test('sparse + uneven → top-hat and Otsu (B1 v1.1: no Triangle after background correction)', () => {
-  const out = advise(qc({ foregroundFraction: 0.02, backgroundCV: 0.2 }), FLUO);
-  assert.equal(out.config.threshold.method, 'otsu');
-  assert.equal(out.config.background.method, 'tophat');
-  assert.ok(has(out.reasons, /Foreground fraction 2% is below 5%, but a tophat background correction is applied → Otsu kept/));
+test('C2 not applied when noisy, when foreground ≤ 0.35 or unknown, or when C1 did not fire', () => {
+  const base = { nonUniformity: 0.5, nonUniformityF: 12 };
+  const noisy = advise(qc({ ...base, foregroundFraction: 0.5, noiseSigma: 12 }), FLUO);
+  assert.equal(noisy.config.background.method, 'tophat');
+  assert.equal(noisy.config.threshold.method, 'otsu');
+  for (const ff of [0.35, 0.1, null]) assert.equal(advise(qc({ ...base, foregroundFraction: ff }), FLUO).config.threshold.method, 'otsu');
+  assert.equal(advise(qc({ nonUniformity: 0.2, nonUniformityF: 12, foregroundFraction: 0.5 }), FLUO).config.threshold.method, 'otsu');
 });
 
 test('noiseSigma > 8 → Gaussian σ 1.5; small objects add a merge caution', () => {
@@ -209,10 +198,10 @@ test('calibration applied only with a source; channel taken from metadata', () =
 });
 
 test('every rule-triggered reason quotes a number', () => {
-  const out = advise(qc({ foregroundFraction: 0.01, backgroundCV: 0.3, noiseSigma: 15, laplacianVar: 100, pctSaturated: 3 }),
+  const out = advise(qc({ foregroundFraction: 0.5, nonUniformity: 0.5, nonUniformityF: 9, noiseSigma: 15, laplacianVar: 100, pctSaturated: 3 }),
     { ...FLUO, focusReference: { median: 700, mad: 50 } });
-  const ruleReasons = out.reasons.filter((r) => /→|Possible blur|Saturation|Focus not assessed/.test(r) && !/^Default pipeline/.test(r));
-  assert.ok(ruleReasons.length >= 5, ruleReasons.join('\n'));
+  const ruleReasons = out.reasons.filter((r) => /→|Possible blur|Possible uneven|Saturation|Focus not assessed/.test(r) && !/^Default pipeline/.test(r));
+  assert.ok(ruleReasons.length >= 4, ruleReasons.join('\n'));
   for (const r of ruleReasons) assert.match(r, /\d/);
 });
 
