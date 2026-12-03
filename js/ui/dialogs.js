@@ -68,3 +68,26 @@ export async function confirmDialog({ title, text, confirmLabel, cancelLabel = '
   });
   return (await api.result) === true;
 }
+
+/**
+ * Inline "Discard changes?" gate (§8.6) — not a second dialog. Use: const g = discardGate(() => dirty());
+ * pass g.onCancel as the Cancel button's onClick and call g.attach(api) after openDialog (covers Esc).
+ */
+export function discardGate(isDirty) {
+  let bar = null, apiRef = null;
+  const show = api => {
+    if (bar && bar.isConnected) { bar.querySelector('button').focus(); return; }
+    bar = h('div', { class: 'callout callout--warning', role: 'group', 'aria-label': 'Discard changes?' },
+      h('span', { class: 'callout__icon', 'aria-hidden': 'true' }),
+      h('div', { class: 'callout__body' }, h('div', { class: 'callout__title', text: 'Discard changes?' }),
+        h('div', { class: 'cluster' },
+          h('button', { type: 'button', class: 'btn btn--sm btn--primary', text: 'Keep Editing', on: { click: () => { bar.remove(); const f = api.el.querySelector('input,textarea,select'); if (f) f.focus(); } } }),
+          h('button', { type: 'button', class: 'btn btn--sm', text: 'Discard', on: { click: () => api.close(null) } }))));
+    api.el.querySelector('.dialog__body').append(bar);
+    bar.querySelector('button').focus();
+  };
+  return {
+    onCancel(ev, api) { if (isDirty()) { show(api); return false; } return undefined; },
+    attach(api) { apiRef = api; api.el.addEventListener('cancel', ev => { if (isDirty()) { ev.preventDefault(); show(api); } }); },
+  };
+}

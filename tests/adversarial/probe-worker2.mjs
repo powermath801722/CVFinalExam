@@ -49,9 +49,10 @@ try {
     const ptrs = [0, -1, 1, 2, 3, 4, 7, 15, 16, 2 ** 31, 2 ** 32 - 1, 2 ** 32, 2 ** 53, Infinity, -Infinity, NaN, 1.5, -0, H - 1, H - 15, H - 16, H - 17, H, H + 1, 12345678.9];
     for (let i = 0; i < 20000; i++) ptrs.push(Math.floor(rnd() * H));
     const fns = { local: (p) => decodeCvException(p), pipeline: (p) => MSRLPipeline.decodeCvException(cv, p), errMsg: (p) => errorMessage(p) };
+    const savedEFP = cv.exceptionFromPtr; cv.exceptionFromPtr = undefined; // exceptionFromPtr(garbage) crashes the renderer: see probe-worker3.mjs
     const t0 = performance.now();
     for (const [n, f] of Object.entries(fns)) for (const p of ptrs) { try { const r = f(p); if (r != null && n !== 'errMsg' && String(r).length > 4096) out.crashes++; if (n !== 'errMsg' && r) out.nonNull.push([n, p, String(r).slice(0, 60)]); if (n === 'errMsg' && typeof r !== 'string') out.crashes++; } catch (e) { out.crashes++; out.firstThrow = out.firstThrow || [n, p, String(e)]; } }
-    out.slowMs = Math.round(performance.now() - t0); out.nonNull = out.nonNull.slice(0, 5); out.n = ptrs.length; return out;
+    out.slowMs = Math.round(performance.now() - t0); cv.exceptionFromPtr = savedEFP; out.note = 'manual-decoder path only (exceptionFromPtr disabled)'; out.nonNull = out.nonNull.slice(0, 5); out.n = ptrs.length; return out;
   }));
   // 3b. Real C++ exception through the worker (invalid-size arithm) is decoded
   log('3b real cv exception message through client', null, await ev(async () => { const r = await T.settle(window.__c.analyze(T.makeImage(256), { clahe: { enabled: true, clipLimit: 2, tiles: 100000 } })); return r.ok ? 'ok' : { msg: (r.msg || '').slice(0, 200), stage: r.stage }; }));

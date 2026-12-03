@@ -64,3 +64,13 @@ rgba = matFromImageData(img) → channel(gray/R/G/B/max) → [invert] → [topha
      → [CLAHE] → threshold{global|otsu|triangle|adaptiveMean|adaptiveGauss} → [open, close, fillHoles, minArea]
      → instance{cc | dtWatershed(α, σ)} → labels(Int32) → measure(contours, moments, hull) → QC
 ```
+
+## Additional build facts (measured by Iris in Node 22 against the vendored 4.12.0 build)
+| Fact | Consequence |
+|---|---|
+| `cv.extractChannel` is **absent** | Single channels are extracted in JS from the RGBA buffer (`pipeline.js` `extractChannel`); luminance uses `cvtColor(RGBA2GRAY)` |
+| `cv.floodFill(img, new cv.Mat(), seed, val)` accepts an **empty mask** | Hole filling pads the mask by 1 px (`copyMakeBorder`) and flood-fills from (0,0) |
+| `cv.VERSION` is **undefined** | Read the version from `cv.getBuildInformation()` (`Version control: 4.12.0`) |
+| `cv.HEAPU8.length` does **not** reveal small leaks: an injected 1 MB/run leak over 20 runs at 1024² left it unchanged (spare heap capacity) | Leak tests also use Mat accounting: a Proxy over `cv` records every Mat/MatVector/CLAHE handed to the pipeline and asserts `isDeleted()` afterwards (`tests/vision.test.mjs`) |
+| **Heap growth detaches typed-array views.** After the Wasm heap grows, a view taken earlier (`mat.data`, `data32S`, `data32F`, `cv.HEAPU8`) has length 0: reads return `undefined` and writes are silently lost. Found by Forge: a fresh 128 MB worker returned count 0 on the first 2048² run | Re-read `mat.data*` **after the last allocation** that precedes each loop, or copy the data into JS arrays. Regression tests force heap growth mid-pipeline in a fresh process |
+| `cv.exceptionFromPtr(ptr)` is present and decodes `cv::Exception` (`{code, msg}`) in Node; Forge reported it unavailable in the worker | `pipeline.js` `decodeCvException` tries it first, then falls back to reading the libc++ `std::string msg` at offset 4 of the exception object (Forge). Either result is accepted only if it starts with `OpenCV(` |
