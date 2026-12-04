@@ -32,7 +32,7 @@ upgrade to v3 without data loss (tested with hand-built v1 and v2 fixtures that 
 ## Blocked upgrades
 When another tab holds an older version open, the new open fires **`blocked`**. Mitigation: every connection sets
 `db.onversionchange = () => { db.close(); notify('A newer version opened in another tab — reload'); }`; the opener
-shows "Close other tabs of the app" if `blocked` fires.
+shows the banner titled "Database update waiting" with the body "Another tab of this app is keeping an older version of the database open. Close other tabs of the app; this page continues as soon as they are closed." (`js/app.js`) when `blocked` fires.
 
 ## Quotas and persistence
 Chrome allows an origin up to ~60% of total disk (best-effort, evictable under pressure). `navigator.storage.estimate()`

@@ -138,7 +138,7 @@ Related: D1, D2, D15, D19. Known issues: none.
 - Pill “Processing — still working” with text “This step is taking longer than expected (no progress for 20 s). It will be stopped automatically after 90 s.” Buttons: Keep waiting, Cancel (`js/ui/status.js` STALL_MS = 20000).
 - After the watchdog: “The analysis stopped responding after 90 s and was stopped. Your stored data is unchanged.” Buttons: Retry at 1024 px, Retry, Copy error details.
 - After a crash: “The image engine stopped unexpectedly during <stage> (<message>). Your stored data is unchanged.” Buttons: Restart engine, Copy error details.
-- Pill “Recovering”: “Restarting the image engine after a problem. Your stored data is safe. Last parameters will be restored.” [U: parameter restoration not verified in code].
+- Pill “Recovering”: “Restarting the image engine after a problem. Your stored data is safe. The parameters on screen are unchanged: use Run again when the engine is ready.”
 - `Worker message could not be deserialised (messageerror)`; `Worker error: …`.
 - Cancel: pill “Cancelled”: “Analysis cancelled. Your images and saved analyses are unchanged; the unfinished result was discarded.”
 
@@ -213,9 +213,9 @@ Related: none direct. Known issues: none for decoding.
 ### 5. Images exceed available memory
 
 **Observable symptoms**
-- Import refusal (`js/ui/images.js`): “images above 64 megapixels are not supported in this version…” and “files larger than 128 MB are not supported in this version…”.
-- Pre-flight refusal from the worker (`workers/vision.worker.js` `preflight`, `js/worker-client.js`): “Image too large for in-browser analysis: W×H RGBA = N MiB (limit 768 MiB). Downscale the image before importing it.” and “Estimated Wasm memory for this analysis is N MB (…; limit 900 MB) — try a smaller maxSide or downscale the image.”
-- **Measured mismatch:** the second refusal is shown as “The image engine ran out of memory while preflight (W × H px). Your stored data is unchanged.” because `classify()` in `js/ui/status.js` matches the word “memory” ([measured, scratch script, see section 6]). No allocation happened.
+- Import refusal (`js/ui/images.js`): “images above 64 megapixels are not supported in this version…” (checked from the PNG/JPEG header before decoding; the decoded size is re-checked as a backstop) and “files larger than 128 MB are not supported in this version…”.
+- Pre-flight refusal from the worker (`workers/vision.worker.js` `preflight`, `js/worker-client.js`), shown by `js/ui/status.js` as the `too-large` template: “This image is too large to analyse safely (estimated X MB). Lower the Resolution (longest side) setting or downscale the image. Your stored data is unchanged.” Buttons: Retry at 1024 px, Open Troubleshooting, Copy error details.
+- Earlier builds showed a pre-flight refusal as “The image engine ran out of memory while preflight…”, because `classify()` matched the word “memory” first (measured 2026-12-04, scratch script). Fixed in fbb1b5d: the `too-large` reason is checked before the memory regex, so no allocation-error text is shown for a refusal.
 - Out of memory during Wasm: “The image engine ran out of memory while <stage> (W × H px). Your stored data is unchanged.” Buttons: Retry at 1024 px, Restart engine, Copy error details.
 - Banner “High memory use” (“High memory use. Restart the engine if analyses slow down.”) above 768 MiB heap.
 
@@ -359,9 +359,9 @@ Related: D3, D11, D12, D16, D17, D18. Known issues: K9, K10, K11, K13, K14.
 ### 9. Database upgrades become blocked
 
 **Observable symptoms**
-- Banner “Database update waiting”: “Another tab of this app is keeping an older version of the database open. Close the other tab(s); this page continues as soon as they are closed.” Action: Retry (`js/app.js`).
+- Banner “Database update waiting”: “Another tab of this app is keeping an older version of the database open. Close other tabs of the app; this page continues as soon as they are closed.” Action: Retry (`js/app.js`).
 - In the older tab: banner “Reload needed”: “The browser archive was updated or reset in another tab…” Action: Reload.
-- Note: [IndexedDB archive](16-indexeddb-research-archive.md) says the opener shows “Close other tabs of the app”; the code text differs ([section 7](#7-open-items-and-discrepancies)).
+- The title and body match [IndexedDB archive](16-indexeddb-research-archive.md) “Blocked upgrades” (body wording aligned in fbb1b5d).
 
 **Likely causes**
 - Another tab (or a stuck one) holds an older version (v1 or v2) open when the app requests v3.
@@ -520,7 +520,7 @@ Related: none direct. Known issues: none.
 **Responsible agent:** Ledger (`indexeddb-expert`) for package format and checks; Juno for messages; Probe reviews.
 
 **Immediate recovery**
-- Export fewer or smaller projects.
+- Split the project into smaller projects and export each.
 - If import rejects, do not edit the file to get past the check. Re-export from the source browser and run Verify archive there.
 - If the schema is newer, use the newer app version.
 
@@ -681,14 +681,12 @@ Related: D8. Known issues: none.
 ### 18. Unsupported image formats produce unexpected behavior
 
 **Observable symptoms**
-- TIFF (by magic bytes, even if named `.png`): “TIFF files are not supported in this version. Convert it to an 8-bit PNG and import it again.”
-- 16-bit PNG: “16-bit images are not supported in this version…”
-- Over 128 MB: “files larger than 128 MB are not supported…”; over 64 megapixels: “images above 64 megapixels are not supported…”.
-- GIF, WebP, BMP and other formats: “could not be read as an 8-bit PNG or JPEG image.” This is a different wording from the unsupported-format messages, for the same kind of problem.
+- TIFF (by magic bytes, even if named `.png`), 16-bit PNG, GIF, WebP and BMP (detected by magic bytes): “<what> not supported in this version. 8-bit PNG or JPEG only — convert it first, then import it again.” (`js/ui/images.js`; the same suffix for all of these).
+- Over 128 MB: “files larger than 128 MB are not supported…”; over 64 megapixels: “images above 64 megapixels are not supported…” (checked from the header before decoding).
 - Reference mask problems: “Reference masks must be PNG: convert the mask to a lossless PNG and import it again.” Appended to `UnsupportedPngError` and `InvalidPngError` messages.
 
 **Likely causes**
-- Formats outside scope (8-bit PNG or JPEG only; [limitations](limitations.md) L1).
+- Formats outside scope (8-bit PNG or JPEG only; [limitations](limitations.md) L1). Unknown or undecodable files produce “could not be read as an 8-bit PNG or JPEG image.”
 - Mislabelled or wrong bit depth.
 
 **Reproduce safely**
@@ -814,17 +812,17 @@ const b = await (await fetch('/vendor/opencv-4.12.0/opencv.js')).arrayBuffer();
 
 Found while writing this page; each needs an owner.
 
-1. **Status text for pre-flight refusals (Juno, Forge).** A footprint refusal is shown as an out-of-memory error for stage “preflight” because `classify()` in `js/ui/status.js` matches “memory” before checking the reason. Measured with a scratch script on 2026-12-04.
-2. **Recovering text (Juno).** “Last parameters will be restored” is not verified in the code paths read.
-3. **Blocked-upgrade wording (Juno, Ledger).** [IndexedDB archive](16-indexeddb-research-archive.md) says the opener shows “Close other tabs of the app”; the banner reads “Database update waiting”.
-4. **Decode-limit order (Juno).** The in-app Troubleshooting text says images over 64 megapixels are refused before decoding; `js/ui/images.js` decodes with `createImageBitmap` first, then refuses.
-5. **Unsupported wording differs (Juno).** GIF, WebP and BMP report the DecodeError text, not the unsupported-format text.
-6. **Export size wording (Juno).** The in-app page says “Export fewer or smaller projects”; the error says “Split the project into smaller projects and export each”.
+1. **Status text for pre-flight refusals (Juno, Forge).** Resolved in fbb1b5d: refusals use the `too-large` template.
+2. **Recovering text (Juno).** Resolved: the Recovering text now says the parameters on screen are unchanged (`js/ui/status.js`).
+3. **Blocked-upgrade wording (Juno, Ledger).** Resolved: body text aligned with [IndexedDB archive](16-indexeddb-research-archive.md).
+4. **Decode-limit order (Juno).** Resolved: the 64 Mpx check reads the header before decoding PNG/JPEG; the post-decode check remains as a backstop.
+5. **Unsupported wording (Juno).** Resolved: GIF, WebP and BMP get the unsupported message, with the shared suffix.
+6. **Export size wording (Juno).** Resolved: in-app advice matches the error text.
 7. **Netlify check count (Harbor).** [Netlify deployment](17-netlify-deployment.md) expects “18/18 scenarios”; `tests/e2e/e2e.mjs` has 22.
 8. **Naming (Juno).** “Reset processing worker” in the assignment is “Restart image engine” in the UI.
 9. **Image-import ownership (Atlas).** No responsibility-matrix row covers image import; this page assigns Juno.
 10. **Planned features (Juno).** Resolved: both recovery features are committed in b208b9e; the e2e scenario for the guide link now depends only on this file.
-11. **`.md` content type on Netlify (Harbor).** The local emulator serves `.md` as `text/markdown`; Netlify's type is [U]. The e2e check requires markdown or plain text.
+11. **`.md` content type (Harbor).** Resolved: `netlify.toml` sets `text/markdown; charset=utf-8` for `/*.md` (2970ac2). Live Netlify behaviour still to confirm after deploy.
 12. **Calibration plausibility (Euler, Juno).** No range check on `umPerPixel` ([category 16](#16-incorrect-image-calibration-produces-misleading-physical-measurements)).
 13. **Known-issue gaps (Atlas).** No decision or known issue covers decode failures, IndexedDB aborts, blocked upgrades, corrupt-project detection or unsupported formats. Proposed for K18 onward.
 
