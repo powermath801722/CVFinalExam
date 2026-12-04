@@ -1,4 +1,4 @@
-const R='/home/user/CVFinalExam/';const cv0=require(R+'knowledge/_shared/load-opencv.cjs');
+const R=require('node:path').resolve(__dirname,'../../..')+'/';const cv0=require(R+'knowledge/_shared/load-opencv.cjs');
 (async()=>{const cv=await cv0();const now=()=>performance.now();
 for(const [W,H] of [[512,512],[2048,1536],[4032,3024]]){
  const row={size:W+'x'+H};
