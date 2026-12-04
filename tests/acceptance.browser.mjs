@@ -810,10 +810,18 @@ check('A16', 'Research projects can be exported (Archive UI -> .msrl.json with o
   const P = await import(path.join(ROOT, 'js', 'provenance.js'));
   for (const a of pkg.analyses) { assert(sha256Buf(b64(a.labels)) === a.labelsSha256, `analysis ${a.id.slice(0, 8)} labels hash`); assert((await P.sha256Hex(P.canonicalJSON(a.config))) === a.configHash, `analysis ${a.id.slice(0, 8)} configHash recomputed in Node`); }
   for (const a of pkg.annotations) assert(sha256Buf(b64(a.labels)) === a.labelsSha256, `annotation ${a.id.slice(0, 8)} labels hash`);
-  for (const e of pkg.experiments) { assert(sha256Buf(b64(e.image)) === e.imageSha256 && sha256Buf(b64(e.edges)) === e.edgesSha256, `experiment ${e.id.slice(0, 8)} blobs`); assert(e.thresholds && Number.isFinite(e.thresholds.low) && Number.isFinite(e.thresholds.high) && e.createdAt, 'experiment fields'); }
+  let previews = 0;
+  for (const e of pkg.experiments) {
+    assert(sha256Buf(b64(e.edges)) === e.edgesSha256, `experiment ${e.id.slice(0, 8)} edges blob hash`);
+    if (e.imagePreviewSha256) {   // D26: imageBlob is a bounded PNG preview; imageSha256 links to the archived original, which is exported once under images
+      const png = b64(e.image), src = pkg.images.find(i => i.id === e.imageId);
+      assert(sha256Buf(png) === e.imagePreviewSha256 && src && src.sha256 === e.imageSha256 && Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) <= 512, `experiment ${e.id.slice(0, 8)}: preview hash, imageSha256 == archived original ${src && src.name}, longer side <= 512`); previews++;
+    } else assert(sha256Buf(b64(e.image)) === e.imageSha256, `experiment ${e.id.slice(0, 8)} legacy full-copy image hash`);
+ assert(e.thresholds && Number.isFinite(e.thresholds.low) && Number.isFinite(e.thresholds.high) && e.createdAt, 'experiment fields');
+  }
   assert(pkg.images.length >= 11 && pkg.analyses.length >= 6 && pkg.annotations.length >= 12 && pkg.validations.length >= 1 && pkg.experiments.length >= 1 && pkg.history.length >= 10, `contents: ${pkg.images.length} images, ${pkg.analyses.length} analyses, ${pkg.annotations.length} masks, ${pkg.validations.length} validations, ${pkg.experiments.length} experiments, ${pkg.history.length} history entries`);
   assert(pkg.images.every(i => i.metadata && 'group' in i.metadata), 'every image carries its metadata object');
-  return `${path.basename(file)} ${(fs.statSync(file).size / 1048576).toFixed(2)} MiB: ${pkg.images.length} originals (${(bytesChecked / 1024).toFixed(0)} KiB base64-decoded, every SHA-256 re-verified in Node, sample files == bundled files), ${pkg.analyses.length} analyses (labels + configHash re-verified), ${pkg.annotations.length} masks, ${pkg.validations.length} validations, ${pkg.experiments.length} experiments (both blobs re-verified), ${pkg.history.length} history entries; export dialog warns that metadata is included`;
+  return `${path.basename(file)} ${(fs.statSync(file).size / 1048576).toFixed(2)} MiB: ${pkg.images.length} originals (${(bytesChecked / 1024).toFixed(0)} KiB base64-decoded, every SHA-256 re-verified in Node, sample files == bundled files), ${pkg.analyses.length} analyses (labels + configHash re-verified), ${pkg.annotations.length} masks, ${pkg.validations.length} validations, ${pkg.experiments.length} experiments (edges + ${previews} bounded input previews re-verified; imageSha256 == the archived original, D26), ${pkg.history.length} history entries; export dialog warns that metadata is included`;
 }, { needs: ['A15'] });
 
 check('A4', 'Original images are preserved (stored SHA-256 == SHA-256 of the file on disk, unchanged after analysis, export and import; no API can overwrite an original)', async () => {

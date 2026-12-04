@@ -478,7 +478,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     const sum = ['read', 'cvtColor', 'blur', 'canny', 'show'].reduce((a, k) => a + (finite(t[k]) ? t[k] : 0), 0);
     const compute = finite(t.total) ? t.total - (finite(t.thumbnails) ? t.thumbnails : 0) : null;
     extraMs.textContent = `Compute (Total minus step thumbnails) ${msText(compute)} · step thumbnails ${finite(t.thumbnails) ? msText(t.thumbnails) : 'not measured'} (display only) · Total ${msText(t.total)}. Also inside Total: ${EXTRA_TIMINGS.filter(([k]) => k !== 'thumbnails' && finite(t[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(t[k])}`).join(' · ') || 'nothing else'}. The five steps add up to ${msText(sum)}.`;
-    cur = { edges: res.edges, width: w, height: hh, scale: res.scale, maxSide: MAX_SIDE, inputWidth: res.inputWidth, inputHeight: res.inputHeight, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
+    cur = { edges: res.edges, width: w, height: hh, scale: res.scale, maxSide: finite(used.maxSide) ? used.maxSide : MAX_SIDE, inputWidth: res.inputWidth, inputHeight: res.inputHeight, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
     closeIf(res.preview);   // the bitmap was drawn above and is not used again: Save encodes cur.edges (the 0/255 mask), never the preview
     // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blurKsize (only blur is
     // checked, not the low:high ratio); the 15 % "still falling" cut-off is per slider move, so it depends on the step size
@@ -519,7 +519,8 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
       const info = (ctx.vc && ctx.vc.info) || {};
       const rec = await db.saveExperiment({ projectId: image.projectId, imageId: image.id, imageBlob: previewBlob, edgesBlob, thresholds: cur.thresholds, edgeFraction: cur.edgeFraction, timings: cur.timings,
         pipelineVersion: info.pipelineVersion, opencv: info.opencv,
-        ...(finite(cur.scale) && cur.scale >= 1 ? { scale: cur.scale, maxSide: cur.maxSide } : {}), ...(Number.isInteger(cur.inputWidth) && Number.isInteger(cur.inputHeight) ? { inputWidth: cur.inputWidth, inputHeight: cur.inputHeight } : {}) });
+        ...(finite(cur.scale) && cur.scale >= 1 && Number.isInteger(cur.maxSide) && Number.isInteger(cur.inputWidth) && Number.isInteger(cur.inputHeight)   // db.js cross-checks scale against inputWidth/Height and maxSide: pass all four unchanged from the edges result, or none
+          ? { scale: cur.scale, maxSide: cur.maxSide, inputWidth: cur.inputWidth, inputHeight: cur.inputHeight } : {}) });
       const text = `Saved experiment ${short8(String(rec && rec.id !== undefined ? rec.id : rec))} (low ${cur.thresholds.low}, high ${cur.thresholds.high}, blur ${cur.thresholds.blurKsize}) to this browser. Export the project to keep a backup.`;
       saveWhy.textContent = text; st.announce(text); ctx.markHasData(); ctx.refreshStorage();
       await exps.reload();
