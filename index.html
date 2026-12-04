@@ -19,6 +19,7 @@
         <a class="nav__link" href="#/" data-nav="projects"><span class="nav__icon" aria-hidden="true">▤</span><span class="nav__text">Projects</span></a>
         <a class="nav__link" href="#/analyze" data-nav="analyze"><span class="nav__icon" aria-hidden="true">◎</span><span class="nav__text">Analyze</span></a>
         <a class="nav__link" href="#/compare" data-nav="compare"><span class="nav__icon" aria-hidden="true">⇄</span><span class="nav__text">Compare</span></a>
+        <a class="nav__link" href="#/edges" data-nav="edges"><span class="nav__icon" aria-hidden="true">⌗</span><span class="nav__text">Edge Lab</span></a>
         <a class="nav__link" href="#/morphometry" data-nav="morphometry"><span class="nav__icon" aria-hidden="true">△</span><span class="nav__text">Morphometry</span></a>
         <a class="nav__link" href="#/qc" data-nav="qc"><span class="nav__icon" aria-hidden="true">✓</span><span class="nav__text">Quality</span></a>
         <a class="nav__link" href="#/quant" data-nav="quant"><span class="nav__icon" aria-hidden="true">Σ</span><span class="nav__text">Quantify</span></a>
@@ -36,6 +37,7 @@
         <span class="toolbar__spacer"></span>
         <div class="toolbar__group">
           <a class="btn btn--sm btn--ghost" href="#/learn/about" id="science-notes">Science notes</a>
+          <div class="status-pill is-offline" id="conn-pill" role="status" data-testid="conn-pill" hidden><span class="status-pill__icon" aria-hidden="true"></span><span class="status-pill__label">Offline</span><span class="status-pill__detail">working from cached copy</span></div>
           <button type="button" class="status-pill is-loading" id="status-pill" aria-haspopup="true" aria-expanded="false" aria-controls="status-details"><span class="status-pill__icon" aria-hidden="true"></span><span class="status-pill__label">Loading</span></button>
         </div>
       </header>

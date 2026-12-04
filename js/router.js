@@ -5,6 +5,7 @@ export const ROUTES = [
   { name: 'project', pattern: /^\/project\/([^/]+)$/ },
   { name: 'analyze', pattern: /^\/analyze(?:\/([^/]*))?$/ },
   { name: 'compare', pattern: /^\/compare(?:\/([^/]*))?$/ },
+  { name: 'edges', pattern: /^\/edges(?:\/([^/]*))?$/ },
   { name: 'morphometry', pattern: /^\/morphometry(?:\/([^/]*))?$/ },
   { name: 'qc', pattern: /^\/qc(?:\/([^/]*))?$/ },
   { name: 'quant', pattern: /^\/quant(?:\/([^/]*))?$/ },

@@ -628,8 +628,8 @@ async function inPage() {
     const hist0 = await req2p(conn.transaction('history').objectStore('history').count());
     assert(!conn.transaction('history').objectStore('history').indexNames.contains('byProject'), 'v2 has no byProject yet');
     conn.close();
-    const c3 = await db.openDB(); // upgrades 2 → 3
-    eq(c3.version, 3, 'now v3');
+    const c3 = await db.openDB(); // upgrades 2 → 3 (→ 4)
+    eq(c3.version, db.DB_VERSION, 'upgraded to the current version (2 → 3 → 4 in one open)');
     const hs = c3.transaction('history').objectStore('history');
     assert(hs.indexNames.contains('byProject'), 'byProject index created');
     eq(await req2p(hs.count()), hist0, 'no history record lost');
@@ -645,6 +645,216 @@ async function inPage() {
     const back = await db.importProject(JSON.stringify(pkg));
     eq((await db.listImages(back)).length, 1, 'migrated project round-trips');
     return `history ${hist0} records kept; byProject: v2p=3, v2q=1`;
+  });
+
+
+  // ------------------------------------------------------------------------------------------------------------
+  // v4: experiments (Edge Lab, D23)
+  const expRec = async (imageId, seed, over = {}) => ({
+    imageId, imageBlob: await pngOf(16, 12, seed), edgesBlob: await pngOf(16, 12, seed + 50),
+    thresholds: { low: 50, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: false }, edgeFraction: 0.0625,
+    timings: { read: 1.5, cvtColor: 0.2, blur: 0.8, canny: 2.5, show: 0.4, total: 5.4 }, pipelineVersion: 'edge-1', opencv: '4.12.0', ...over,
+  });
+
+  await t('N9: v3 → v4 migration (hand-built v3 fixture) keeps every record and adds experiments with its 3 indexes', async () => {
+    await db.closeDB(); await rawDelete();
+    const blob = await pngOf(8, 8, 9), sha = await P.sha256Hex(blob);
+    const lab = await pngOf(8, 8, 10), labSha = await P.sha256Hex(lab);
+    const conn = await new Promise((res, rej) => {
+      const r = indexedDB.open(db.DB_NAME, 3);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        const p = d.createObjectStore('projects', { keyPath: 'id' }); p.createIndex('byCreated', 'created');
+        const i = d.createObjectStore('images', { keyPath: 'id' }); i.createIndex('byProject', 'projectId'); i.createIndex('byGroup', 'metadata.group'); i.createIndex('bySha', 'sha256');
+        const a = d.createObjectStore('analyses', { keyPath: 'id' }); a.createIndex('byImage', 'imageId'); a.createIndex('byConfigHash', 'configHash'); a.createIndex('byCreated', 'created'); a.createIndex('byProject', 'projectId');
+        d.createObjectStore('settings', { keyPath: 'key' });
+        const an = d.createObjectStore('annotations', { keyPath: 'id' }); an.createIndex('byImage', 'imageId'); an.createIndex('byProject', 'projectId');
+        const v = d.createObjectStore('validations', { keyPath: 'id' }); v.createIndex('byImage', 'imageId'); v.createIndex('byAnalysis', 'analysisId'); v.createIndex('byProject', 'projectId');
+        const h = d.createObjectStore('history', { keyPath: 'seq', autoIncrement: true }); h.createIndex('byTs', 'ts'); h.createIndex('byProject', 'projectId');
+      };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    eq(conn.version, 3, 'fixture is v3'); assert(!conn.objectStoreNames.contains('experiments'), 'v3 has no experiments store');
+    const x = conn.transaction([...conn.objectStoreNames], 'readwrite');
+    x.objectStore('projects').put({ id: 'v3p', name: 'V3 project', description: 'd', created: '2025-09-01T00:00:00.000Z', updated: '2025-09-01T00:00:00.000Z' });
+    x.objectStore('images').put({ id: 'v3i', projectId: 'v3p', name: 'v3.png', blob, type: 'image/png', size: blob.size, sha256: sha, width: 8, height: 8, metadata: { ...db.DEFAULT_METADATA, group: 'g3' }, created: '2025-09-01T00:00:01.000Z' });
+    x.objectStore('analyses').put({ id: 'v3a', imageId: 'v3i', projectId: 'v3p', config: { k: 3 }, configHash: await P.configHash({ k: 3 }), labelsSha256: null, outputHash: null, created: '2025-09-01T00:00:02.000Z' });
+    x.objectStore('annotations').put({ id: 'v3n', imageId: 'v3i', projectId: 'v3p', labelsBlob: lab, labelsSha256: labSha, width: 8, height: 8, source: 'manual', annotator: '', note: '', created: '2025-09-01T00:00:03.000Z' });
+    x.objectStore('validations').put({ id: 'v3v', imageId: 'v3i', projectId: 'v3p', analysisId: 'v3a', annotationId: 'v3n', metrics: { dice: 0.5 }, created: '2025-09-01T00:00:04.000Z' });
+    for (const action of ['create', 'add', 'analyse']) x.objectStore('history').add({ ts: '2025-09-01T00:00:00.000Z', action, entity: 'x', entityId: null, projectId: 'v3p', detail: null });
+    x.objectStore('settings').put({ key: 'theme', value: 'dark' });
+    await tx2p(x);
+    conn.close();
+    const c4 = await db.openDB(); // upgrades 3 → 4
+    eq(c4.version, 4, 'now v4'); eq(db.DB_VERSION, 4, 'DB_VERSION is 4');
+    const es = c4.transaction('experiments').objectStore('experiments');
+    eq(es.keyPath, 'id', 'keyPath id');
+    eq([...es.indexNames].sort().join(','), 'byCreatedAt,byImage,byProject', 'three indexes');
+    eq(es.index('byCreatedAt').keyPath, 'createdAt', 'byCreatedAt keyPath'); eq(es.index('byImage').keyPath, 'imageId', 'byImage keyPath'); eq(es.index('byProject').keyPath, 'projectId', 'byProject keyPath');
+    eq(await req2p(es.count()), 0, 'experiments empty after migration');
+    const im = await db.getImage('v3i');
+    eq(await P.sha256Hex(im.blob), sha, 'original intact'); eq(im.metadata.group, 'g3', 'metadata intact');
+    eq((await db.getAnalysis('v3a')).config.k, 3, 'analysis intact'); eq((await db.listAnnotations('v3i')).length, 1, 'annotation intact');
+    eq((await db.listValidations({ projectId: 'v3p' }))[0].metrics.dice, 0.5, 'validation intact');
+    eq(await count('history'), 3, 'history intact'); eq(await db.getSetting('theme'), 'dark', 'settings intact'); eq((await db.listProjects()).length, 1, 'projects intact');
+    assert(c4.transaction('history').objectStore('history').indexNames.contains('byProject'), 'history.byProject kept');
+    const ex = await db.saveExperiment(await expRec('v3i', 1));
+    eq(ex.projectId, 'v3p', 'experiment on a migrated image');
+    assert((await db.verifyArchive()).ok, 'archive verifies after migration');
+    return 'project, image, analysis, annotation, validation, 3 history rows, setting kept; experiments store + 3 indexes created';
+  });
+
+  let XP, XI1, XI2;
+  await t('N10: saveExperiment/listExperiments/getExperiment — fields, hashes, newest-first via byCreatedAt, filters, validation', async () => {
+    XP = await db.createProject({ name: 'Edge project' }); const XQ = await db.createProject({ name: 'Other edge project' });
+    XI1 = await db.addImage({ projectId: XP.id, blob: await pngOf(16, 12, 21), name: 'e1.png', width: 16, height: 12 });
+    XI2 = await db.addImage({ projectId: XP.id, blob: await pngOf(16, 12, 22), name: 'e2.png', width: 16, height: 12 });
+    const XI3 = await db.addImage({ projectId: XQ.id, blob: await pngOf(16, 12, 23), name: 'e3.png', width: 16, height: 12 });
+    const h0 = await count('history');
+    const r1 = await expRec(XI1.id, 1, { projectId: 'forged', imageSha256: 'f'.repeat(64), edgesSha256: 'e'.repeat(64), id: 'forged-id', createdAt: '1999-01-01T00:00:00.000Z' });
+    await throwsNamed(() => db.saveExperiment(r1), 'TypeError', 'caller projectId that does not match the image is rejected');
+    eq(await count('history'), h0, 'rejected save leaves no history');
+    delete r1.projectId;
+    const e1 = await db.saveExperiment(r1);
+    const e2 = await db.saveExperiment(await expRec(XI2.id, 2, { thresholds: { low: 20, high: 80, blurKsize: 3, blurSigma: 1.2, L2gradient: true }, edgeFraction: 0.12 }));
+    const e3 = await db.saveExperiment(await expRec(XI1.id, 3));
+    const e4 = await db.saveExperiment(await expRec(XI3.id, 4));
+    eq(e1.projectId, XP.id, 'projectId from the image'); assert(e1.id !== 'forged-id', 'id generated here');
+    eq(e1.imageSha256, await P.sha256Hex(r1.imageBlob), 'imageSha256 computed'); eq(e1.edgesSha256, await P.sha256Hex(r1.edgesBlob), 'edgesSha256 computed');
+    assert(e1.createdAt !== '1999-01-01T00:00:00.000Z' && !Number.isNaN(Date.parse(e1.createdAt)) && /Z$/.test(e1.createdAt), 'createdAt is a generated ISO string');
+    assert(e1.createdAt < e2.createdAt && e2.createdAt < e3.createdAt && e3.createdAt < e4.createdAt, 'createdAt strictly increasing even within one millisecond');
+    eq(await count('history'), h0 + 4, 'one history entry per experiment');
+    const hist = (await db.listHistory(1))[0]; eq(hist.action, 'experiment', 'history action'); eq(hist.entityId, e4.id, 'history entityId');
+    const byProject = await db.listExperiments({ projectId: XP.id });
+    eq(byProject.map(e => e.id).join(), [e3.id, e2.id, e1.id].join(), 'project list newest first');
+    eq((await db.listExperiments({ imageId: XI1.id })).map(e => e.id).join(), [e3.id, e1.id].join(), 'image list newest first');
+    eq((await db.listExperiments({ imageId: XI3.id })).length, 1, 'other image');
+    assert((await db.listExperiments()).length >= 4, 'no filter lists all');
+    await throwsNamed(() => db.listExperiments({ imageId: undefined }), 'TypeError', 'present-but-undefined filter');
+    const got = await db.getExperiment(e2.id);
+    eq(JSON.stringify(got.thresholds), JSON.stringify({ low: 20, high: 80, blurKsize: 3, blurSigma: 1.2, L2gradient: true }), 'thresholds round trip');
+    eq(got.edgeFraction, 0.12, 'edgeFraction'); eq(got.timings.canny, 2.5, 'timings'); eq(got.pipelineVersion, 'edge-1', 'pipelineVersion'); eq(got.opencv, '4.12.0', 'opencv');
+    eq(await P.sha256Hex(got.edgesBlob), got.edgesSha256, 'stored edges blob matches its hash'); eq(await P.sha256Hex(got.imageBlob), got.imageSha256, 'stored image blob matches its hash');
+    eq(await db.getExperiment('nope'), null, 'unknown id → null');
+    // validation
+    const bad = async (over, name, m) => { const before = await count('experiments'); await throwsNamed(async () => db.saveExperiment({ ...(await expRec(XI1.id, 7)), ...over }), name, m); eq(await count('experiments'), before, m + ': nothing stored'); };
+    await bad({ imageBlob: 'x' }, 'TypeError', 'imageBlob not a Blob'); await bad({ edgesBlob: new Blob([1, 2, 3, 4, 5, 6, 7, 8, 9]) }, 'TypeError', 'edgesBlob not a PNG');
+    await bad({ thresholds: { low: 50, high: 150, blurKsize: 5, blurSigma: 0 } }, 'TypeError', 'threshold key missing');
+    await bad({ thresholds: { low: 50, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: false, extra: 1 } }, 'TypeError', 'unknown threshold key');
+    await bad({ thresholds: { low: 200, high: 100, blurKsize: 5, blurSigma: 0, L2gradient: false } }, 'RangeError', 'high < low');
+    await bad({ thresholds: { low: 50, high: 150, blurKsize: 4, blurSigma: 0, L2gradient: false } }, 'RangeError', 'even blurKsize');
+    await bad({ thresholds: { low: 50, high: 501, blurKsize: 5, blurSigma: 0, L2gradient: false } }, 'RangeError', 'high > 500');
+    await bad({ thresholds: { low: NaN, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: false } }, 'RangeError', 'NaN low');
+    await bad({ thresholds: { low: 50, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: 'yes' } }, 'TypeError', 'L2gradient not boolean');
+    await bad({ edgeFraction: 1.5 }, 'RangeError', 'edgeFraction > 1'); await bad({ edgeFraction: 'a' }, 'RangeError', 'edgeFraction string');
+    await bad({ timings: { total: -1 } }, 'TypeError', 'negative timing'); await bad({ timings: [] }, 'TypeError', 'timings array');
+    await bad({ opencv: 4 }, 'TypeError', 'opencv not a string');
+    await throwsNamed(async () => db.saveExperiment({ ...(await expRec('missing-image', 7)) }), 'NotFoundError', 'unknown image');
+    await throwsNamed(async () => db.saveExperiment(null), 'TypeError', 'null record');
+    return 'order e3 > e2 > e1; hashes computed; 14 invalid inputs rejected with nothing stored';
+  });
+
+  await t('N11: transaction rollback — a failing experiments.add rolls back the history entry; deleteExperiment is atomic too', async () => {
+    const x0 = await count('experiments'), h0 = await count('history');
+    const orig = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (v) { if (this.name === 'experiments') throw new DOMException('simulated', 'QuotaExceededError'); return orig.call(this, v); };
+    let err = null;
+    try { await db.saveExperiment(await expRec(XI1.id, 31)); } catch (e) { err = e; } finally { IDBObjectStore.prototype.add = orig; }
+    assert(err && err.name === 'QuotaExceededError', 'QuotaExceededError surfaced, got ' + (err && err.name));
+    eq(await count('experiments'), x0, 'no experiment written'); eq(await count('history'), h0, 'history entry rolled back');
+    // deleteExperiment of an unknown id: NotFoundError, no history
+    await throwsNamed(() => db.deleteExperiment('missing'), 'NotFoundError', 'delete unknown');
+    eq(await count('history'), h0, 'no history for a failed delete');
+    const e = await db.saveExperiment(await expRec(XI1.id, 32));
+    eq(await count('experiments'), x0 + 1, 'saved after the failure');
+    const r = await db.deleteExperiment(e.id);
+    eq(r.deleted, 1, 'deleted'); eq(await db.getExperiment(e.id), null, 'gone'); eq((await db.listHistory(1))[0].action, 'delete', 'delete logged');
+    eq(await count('experiments'), x0, 'count restored');
+    return `simulated QuotaExceededError: experiments=${x0}, history=${h0} unchanged`;
+  });
+
+  let expPkgText, expBack;
+  await t('N12: export → import round trip with experiments (schemaVersion 4; accepts 1–4; per-kind id maps; verified)', async () => {
+    const before = await db.listExperiments({ projectId: XP.id });
+    assert(before.length >= 3, 'fixture has experiments');
+    const blob = await db.exportProject(XP.id);
+    expPkgText = await blob.text();
+    const pkg = JSON.parse(expPkgText);
+    eq(pkg.schemaVersion, 4, 'package schemaVersion 4'); eq(pkg.experiments.length, before.length, 'all experiments exported');
+    assert(pkg.experiments.every(e => typeof e.image.base64 === 'string' && typeof e.edges.base64 === 'string' && !('imageBlob' in e) && !('edgesBlob' in e)), 'blobs encoded, raw blob keys absent');
+    expBack = await db.importProject(expPkgText);
+    const after = await db.listExperiments({ projectId: expBack });
+    eq(after.length, before.length, 'imported count');
+    const imgs = await db.listImages(expBack); const imgIds = new Set(imgs.map(i => i.id));
+    for (const b of before) {
+      const a = after.find(x => x.importedFrom.id === b.id);
+      assert(a, 'imported experiment found by importedFrom'); assert(a.id !== b.id, 'new id');
+      eq(a.createdAt, b.createdAt, 'createdAt preserved'); eq(JSON.stringify(a.thresholds), JSON.stringify(b.thresholds), 'thresholds'); eq(a.edgeFraction, b.edgeFraction, 'edgeFraction');
+      eq(a.edgesSha256, b.edgesSha256, 'edgesSha256'); eq(await P.sha256Hex(a.edgesBlob), b.edgesSha256, 'edges bytes identical');
+      eq(await P.sha256Hex(a.imageBlob), b.imageSha256, 'image bytes identical'); assert(imgIds.has(a.imageId), 'imageId remapped to an imported image');
+      eq(a.projectId, expBack, 'projectId remapped'); eq(a.pipelineVersion, b.pipelineVersion, 'pipelineVersion');
+    }
+    eq(after.map(a => a.createdAt).join(), [...after.map(a => a.createdAt)].sort().reverse().join(), 'imported list newest first');
+    const hist = await db.listHistory(500);
+    const ids = new Set(after.map(a => a.id));
+    assert(hist.some(h => h.imported && h.entity === 'experiment' && ids.has(h.entityId)), 'imported experiment history entries point at the new ids');
+    assert((await db.verifyArchive()).ok, 'archive verifies');
+    // schemaVersion window 1..4; experiments only in 4
+    for (const v of [1, 2, 3]) { const p = JSON.parse(expPkgText); p.schemaVersion = v; delete p.experiments; await db.importProject(JSON.stringify(p)); }
+    const withExp3 = JSON.parse(expPkgText); withExp3.schemaVersion = 3;
+    await importErr(withExp3, /cannot contain experiments/, 'v3 package with experiments rejected');
+    const p5 = JSON.parse(expPkgText); p5.schemaVersion = 5; await importErr(p5, /schemaVersion/, 'schemaVersion 5 rejected');
+    const p0 = JSON.parse(expPkgText); p0.schemaVersion = 0; await importErr(p0, /schemaVersion/, 'schemaVersion 0 rejected');
+    return `${before.length} experiments exported and re-imported; v1, v2, v3 packages accepted`;
+  });
+
+  await t('N13: tamper rejection — edgesBlob/imageBlob bytes, hashes, references; stored corruption caught by verifyArchive and export', async () => {
+    const flip = b64 => { const s = atob(b64); return btoa(s.slice(0, s.length - 5) + String.fromCharCode(s.charCodeAt(s.length - 5) ^ 0xff) + s.slice(s.length - 4)); };
+    const projects0 = (await db.listProjects()).length, x0 = await count('experiments');
+    let pkg = JSON.parse(expPkgText); pkg.experiments[0].edges.base64 = flip(pkg.experiments[0].edges.base64);
+    await importErr(pkg, /edges sha256 mismatch for experiment/, 'edges bytes flipped');
+    pkg = JSON.parse(expPkgText); pkg.experiments[1].image.base64 = flip(pkg.experiments[1].image.base64);
+    await importErr(pkg, /image sha256 mismatch for experiment/, 'image bytes flipped');
+    pkg = JSON.parse(expPkgText); pkg.experiments[0].edgesSha256 = '0'.repeat(64); await importErr(pkg, /edges sha256 mismatch/, 'edgesSha256 replaced');
+    pkg = JSON.parse(expPkgText); delete pkg.experiments[0].edgesSha256; await importErr(pkg, /edgesSha256 is not a sha256/, 'edgesSha256 removed');
+    pkg = JSON.parse(expPkgText); pkg.experiments[0].edges = null; await importErr(pkg, /no base64/, 'edges removed');
+    pkg = JSON.parse(expPkgText); pkg.experiments[0].imageId = 'unknown'; await importErr(pkg, /references unknown id/, 'dangling imageId');
+    pkg = JSON.parse(expPkgText); pkg.experiments[0].thresholds.low = 9999; await importErr(pkg, /thresholds\.low/, 'out-of-range threshold');
+    pkg = JSON.parse(expPkgText); pkg.experiments[0].createdAt = 'not a date'; await importErr(pkg, /createdAt/, 'bad createdAt');
+    pkg = JSON.parse(expPkgText); pkg.experiments.push({ ...pkg.experiments[0] }); await importErr(pkg, /duplicate experiment id/, 'duplicate experiment id');
+    pkg = JSON.parse(expPkgText); pkg.experiments = {}; await importErr(pkg, /experiments must be an array/, 'experiments not an array');
+    pkg = JSON.parse(expPkgText); { const raw = atob(pkg.experiments[0].edges.base64); const notPng = 'XXXXXXXX' + raw.slice(8); pkg.experiments[0].edges.base64 = btoa(notPng); pkg.experiments[0].edgesSha256 = await P.sha256Hex(new Blob([Uint8Array.from(notPng, c => c.charCodeAt(0))])); }
+    await importErr(pkg, /edges blob is not a PNG/, 'consistent hash but not a PNG');
+    eq((await db.listProjects()).length, projects0, 'no project created by rejected imports'); eq(await count('experiments'), x0, 'no experiment created by rejected imports');
+    // stored corruption: overwrite an edges blob in place (bypassing db.js)
+    const victim = (await db.listExperiments({ projectId: XP.id }))[0];
+    const c = await db.openDB();
+    const swapped = await pngOf(16, 12, 99); // build the blob before the transaction opens (awaiting inside would auto-commit it)
+    const w = c.transaction('experiments', 'readwrite'); w.objectStore('experiments').put({ ...victim, edgesBlob: swapped }); await tx2p(w);
+    const v = await db.verifyArchive();
+    assert(!v.ok && v.problems.some(p => p.entity === 'experiment' && p.id === victim.id && p.code === 'edgesSha256'), 'verifyArchive reports the corrupted experiment');
+    const e = await throwsNamed(() => db.exportProject(XP.id), 'IntegrityError', 'export refuses a corrupted experiment'); assert(/experiment/.test(e.message), 'message names the experiment');
+    const w2 = c.transaction('experiments', 'readwrite'); w2.objectStore('experiments').put(victim); await tx2p(w2);
+    assert((await db.verifyArchive()).ok, 'restored → verifies again');
+    return 'edges/image tampering, hash removal, dangling refs, range, duplicates, non-PNG all rejected; nothing written; stored corruption detected';
+  });
+
+  await t('N14: cascade — deleteImage and deleteProject remove experiments (and only theirs)', async () => {
+    const P3 = await db.createProject({ name: 'Cascade' });
+    const i1 = await db.addImage({ projectId: P3.id, blob: await pngOf(16, 12, 41), name: 'c1.png', width: 16, height: 12 });
+    const i2 = await db.addImage({ projectId: P3.id, blob: await pngOf(16, 12, 42), name: 'c2.png', width: 16, height: 12 });
+    await db.saveExperiment(await expRec(i1.id, 41)); await db.saveExperiment(await expRec(i1.id, 43)); const keep = await db.saveExperiment(await expRec(i2.id, 42));
+    const others0 = (await db.listExperiments({ projectId: XP.id })).length;
+    const c1 = await db.deleteImage(i1.id);
+    eq(c1.experiments, 2, 'deleteImage reports 2 experiments');
+    eq((await db.listExperiments({ imageId: i1.id })).length, 0, 'image experiments gone'); eq((await db.listExperiments({ imageId: i2.id })).length, 1, 'sibling image experiments kept');
+    const c2 = await db.deleteProject(P3.id);
+    eq(c2.experiments, 1, 'deleteProject reports the remaining experiment'); eq(await db.getExperiment(keep.id), null, 'project experiment gone');
+    eq((await db.listExperiments({ projectId: P3.id })).length, 0, 'no experiments left for the project');
+    eq((await db.listExperiments({ projectId: XP.id })).length, others0, 'other projects untouched');
+    const hist = (await db.listHistory(2)).find(h => h.action === 'delete' && h.entity === 'project'); eq(hist.detail.experiments, 1, 'history detail counts experiments');
+    assert((await db.verifyArchive()).ok, 'archive clean');
+    return 'deleteImage: 2 experiments removed; deleteProject: 1 removed; others untouched';
   });
 
   await db.closeDB();

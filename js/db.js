@@ -4,7 +4,8 @@
 //              Chrome DevTools IndexedDB https://developer.chrome.com/docs/devtools/storage/indexeddb
 //
 // Rules implemented here:
-//  * Incremental migrations by oldVersion (v0→v3, v1→v3 and v2→v3 all work). v3 adds history.byProject.
+//  * Incremental migrations by oldVersion (v0→v4 … v3→v4 all work). v3 adds history.byProject; v4 adds the
+//    `experiments` store (Edge Lab, decision D23).
 //  * Blobs and hashes are prepared BEFORE a transaction opens; inside a transaction only IDB requests are awaited
 //    (awaiting other promises would let the transaction auto-commit).
 //  * Every write is logged to `history` in the SAME readwrite transaction (atomic).
@@ -14,7 +15,7 @@ import { canonicalJSON, sha256Hex } from './provenance.js';
 import { pngBlobToLabels } from './labels.js';
 
 export const DB_NAME = 'microscope-lab';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 export const APP_VERSION = '1.0.0';
 export const PACKAGE_FORMAT = 'msrl';
 
@@ -24,7 +25,7 @@ export const DEFAULT_METADATA = Object.freeze({
   fieldSelection: '', acquired: '', notes: '',
 });
 
-const STORES = ['projects', 'images', 'analyses', 'settings', 'annotations', 'validations', 'history'];
+const STORES = ['projects', 'images', 'analyses', 'settings', 'annotations', 'validations', 'history', 'experiments'];
 
 // ---------------------------------------------------------------------------------------------------------------
 // Connection management
@@ -96,6 +97,13 @@ function upgrade(db, tx, oldVersion) {
     // (null for global entries) and are indexed automatically by createIndex.
     const history = tx.objectStore('history');
     if (!history.indexNames.contains('byProject')) history.createIndex('byProject', 'projectId');
+  }
+  if (oldVersion < 4) {
+    // v4: Edge Lab experiments (docs/architecture.md §7.3, D23). A new store: no existing record is touched.
+    const experiments = db.createObjectStore('experiments', { keyPath: 'id' });
+    experiments.createIndex('byCreatedAt', 'createdAt');
+    experiments.createIndex('byImage', 'imageId');
+    experiments.createIndex('byProject', 'projectId');
   }
 }
 
@@ -307,15 +315,15 @@ export async function updateProject(id, patch = {}) {
   });
 }
 
-// Cascade: images, analyses, annotations, validations of the project — one transaction.
+// Cascade: images, analyses, annotations, validations, experiments of the project — one transaction.
 export async function deleteProject(id) {
   requireId(id, 'deleteProject');
-  return withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'history'], 'readwrite', async tx => {
+  return withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'experiments', 'history'], 'readwrite', async tx => {
     const cur = await req2p(tx.objectStore('projects').get(id));
     if (!cur) throw notFound('project', id);
     const imageIds = await req2p(tx.objectStore('images').index('byProject').getAllKeys(id));
-    const counts = { images: imageIds.length, analyses: 0, annotations: 0, validations: 0 };
-    for (const storeName of ['analyses', 'annotations', 'validations']) {
+    const counts = { images: imageIds.length, analyses: 0, annotations: 0, validations: 0, experiments: 0 };
+    for (const storeName of ['analyses', 'annotations', 'validations', 'experiments']) {
       const store = tx.objectStore(storeName);
       const keys = new Set(await req2p(store.index('byProject').getAllKeys(id)));
       for (const imgId of imageIds) for (const k of await req2p(store.index('byImage').getAllKeys(imgId))) keys.add(k);
@@ -378,14 +386,14 @@ export async function updateImageMetadata(id, metadataPatch = {}) {
   });
 }
 
-// Deletes the image and everything derived from it (analyses, annotations, validations) in one transaction.
+// Deletes the image and everything derived from it (analyses, annotations, validations, experiments) in one transaction.
 export async function deleteImage(id) {
   requireId(id, 'deleteImage');
-  return withTx(['images', 'analyses', 'annotations', 'validations', 'history'], 'readwrite', async tx => {
+  return withTx(['images', 'analyses', 'annotations', 'validations', 'experiments', 'history'], 'readwrite', async tx => {
     const cur = await req2p(tx.objectStore('images').get(id));
     if (!cur) throw notFound('image', id);
     const counts = {};
-    for (const storeName of ['analyses', 'annotations', 'validations']) {
+    for (const storeName of ['analyses', 'annotations', 'validations', 'experiments']) {
       const store = tx.objectStore(storeName);
       const keys = await req2p(store.index('byImage').getAllKeys(id));
       for (const k of keys) store.delete(k);
@@ -573,6 +581,137 @@ export async function listValidations(opts = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Experiments (Edge Lab; masterclass slide 8, docs/architecture.md §7.3, D23)
+// Record: { id, projectId, imageId, imageSha256, imageBlob, edgesSha256, edgesBlob (PNG), thresholds {low, high, blurKsize,
+//   blurSigma, L2gradient}, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv }.
+// projectId is ALWAYS taken from the image; imageSha256 / edgesSha256 are ALWAYS computed here from the blobs (a caller
+// value is ignored). imageBlob is the reference copy of the input that was processed (it may be a down-scaled copy of the
+// original, so imageSha256 is the hash of THIS blob, not of the archived original). Experiment + history are one transaction.
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+async function isPngBlob(blob) {
+  if (!isBlob(blob) || blob.size < PNG_SIGNATURE.length) return false;
+  const head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+  return PNG_SIGNATURE.every((b, i) => head[i] === b);
+}
+const THRESHOLD_KEYS = ['low', 'high', 'blurKsize', 'blurSigma', 'L2gradient'];
+const finiteIn = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+// Validates the scalar fields of an experiment (thresholds, edgeFraction, timings, pipelineVersion, opencv). Ranges follow
+// MSRLPipeline.edgeDetect (architecture §7.1): low/high 0–500 with high ≥ low, blurKsize odd 1–31, blurSigma 0–10.
+// Returns normalised copies; throws TypeError/RangeError.
+function checkExperimentFields(r, what) {
+  const th = r.thresholds;
+  if (!isPlainObject(th)) throw new TypeError(`${what}: thresholds must be a plain object`);
+  for (const k of Object.keys(th)) if (!THRESHOLD_KEYS.includes(k)) throw new TypeError(`${what}: unknown threshold "${k.slice(0, 40)}"`);
+  for (const k of THRESHOLD_KEYS) if (!(k in th)) throw new TypeError(`${what}: thresholds.${k} missing`);
+  if (!finiteIn(th.low, 0, 500)) throw new RangeError(`${what}: thresholds.low must be a number in 0..500`);
+  if (!finiteIn(th.high, 0, 500)) throw new RangeError(`${what}: thresholds.high must be a number in 0..500`);
+  if (th.high < th.low) throw new RangeError(`${what}: thresholds.high must be >= thresholds.low`);
+  if (!Number.isInteger(th.blurKsize) || th.blurKsize < 1 || th.blurKsize > 31 || th.blurKsize % 2 === 0) throw new RangeError(`${what}: thresholds.blurKsize must be an odd integer in 1..31`);
+  if (!finiteIn(th.blurSigma, 0, 10)) throw new RangeError(`${what}: thresholds.blurSigma must be a number in 0..10`);
+  if (typeof th.L2gradient !== 'boolean') throw new TypeError(`${what}: thresholds.L2gradient must be a boolean`);
+  if (!finiteIn(r.edgeFraction, 0, 1)) throw new RangeError(`${what}: edgeFraction must be a number in 0..1`);
+  const timings = r.timings ?? {};
+  if (!isPlainObject(timings)) throw new TypeError(`${what}: timings must be a plain object`);
+  const tk = Object.keys(timings);
+  if (tk.length > 32) throw new RangeError(`${what}: timings has more than 32 entries`);
+  for (const k of tk) if (!finiteIn(timings[k], 0, Number.MAX_SAFE_INTEGER)) throw new TypeError(`${what}: timings.${k.slice(0, 40)} must be a finite number >= 0`);
+  for (const k of ['pipelineVersion', 'opencv']) {
+    const v = r[k];
+    if (v != null && (typeof v !== 'string' || v.length > LIMITS.maxNameChars)) throw new TypeError(`${what}: ${k} must be a string of at most ${LIMITS.maxNameChars} characters`);
+  }
+  return {
+    thresholds: Object.fromEntries(THRESHOLD_KEYS.map(k => [k, th[k]])), edgeFraction: r.edgeFraction, timings: { ...timings },
+    pipelineVersion: r.pipelineVersion ?? null, opencv: r.opencv ?? null,
+  };
+}
+
+// Integrity problems of one stored/packaged experiment: [{ code, message, expected?, actual? }]. Used by export,
+// verifyArchive and import.
+async function experimentProblems(e) {
+  const problems = [];
+  for (const [blobKey, shaKey, label] of [['imageBlob', 'imageSha256', 'image'], ['edgesBlob', 'edgesSha256', 'edges']]) {
+    if (!HEX64.test(e[shaKey] || '')) { problems.push({ code: shaKey, message: `${shaKey} is not a sha256 hex string` }); continue; }
+    if (!isBlob(e[blobKey])) { problems.push({ code: blobKey, message: `${label} blob missing` }); continue; }
+    let actual;
+    try { actual = await sha256Hex(e[blobKey]); } catch (err) { problems.push({ code: blobKey, message: `${label} blob unreadable (${err.message})` }); continue; }
+    if (actual !== e[shaKey]) problems.push({ code: shaKey, message: `${label} sha256 mismatch`, expected: e[shaKey], actual });
+  }
+  if (isBlob(e.edgesBlob) && !(await isPngBlob(e.edgesBlob))) problems.push({ code: 'edgesBlob', message: 'edges blob is not a PNG' });
+  return problems;
+}
+
+// Last createdAt handed out by this module instance: createdAt is strictly increasing within a page so byCreatedAt order
+// is deterministic even for two saves in the same millisecond.
+let lastExperimentTs = 0;
+function experimentTimestamp() {
+  let t = Date.now();
+  if (t <= lastExperimentTs) t = lastExperimentTs + 1;
+  lastExperimentTs = t;
+  return new Date(t).toISOString();
+}
+
+export async function saveExperiment(rec = {}) {
+  if (!isPlainObject(rec)) throw new TypeError('saveExperiment: record must be a plain object');
+  requireId(rec.imageId, 'saveExperiment imageId');
+  if (rec.projectId != null) requireId(rec.projectId, 'saveExperiment projectId');
+  if (!isBlob(rec.imageBlob)) throw new TypeError('saveExperiment: imageBlob must be a Blob');
+  if (!isBlob(rec.edgesBlob)) throw new TypeError('saveExperiment: edgesBlob must be a Blob');
+  if (!(await isPngBlob(rec.edgesBlob))) throw new TypeError('saveExperiment: edgesBlob must be a PNG');
+  const fields = checkExperimentFields(rec, 'saveExperiment');
+  const imageSha256 = await sha256Hex(rec.imageBlob); // before the transaction
+  const edgesSha256 = await sha256Hex(rec.edgesBlob);
+  const out = {
+    id: newId(), projectId: null, imageId: rec.imageId, imageSha256, imageBlob: rec.imageBlob, edgesSha256, edgesBlob: rec.edgesBlob,
+    ...fields, createdAt: experimentTimestamp(),
+  };
+  await withTx(['images', 'experiments', 'history'], 'readwrite', async tx => {
+    const img = await req2p(tx.objectStore('images').get(rec.imageId));
+    if (!img) throw notFound('image', rec.imageId);
+    if (rec.projectId != null && rec.projectId !== img.projectId) throw new TypeError(`saveExperiment: image ${rec.imageId} does not belong to project ${rec.projectId}`);
+    out.projectId = img.projectId;
+    // history first, then the experiment: if the experiment add fails, the history entry is rolled back too.
+    tx.objectStore('history').add(historyEntry('experiment', 'experiment', out.id, img.projectId,
+      { imageId: rec.imageId, thresholds: out.thresholds, edgeFraction: out.edgeFraction, imageSha256, edgesSha256 }));
+    tx.objectStore('experiments').add(out);
+  });
+  return out;
+}
+
+// Newest first, read through the byCreatedAt index. Filters (all optional; a key that is present must be a non-empty
+// string): { projectId } and/or { imageId }.
+export async function listExperiments(opts = {}) {
+  const imageId = checkFilter(opts, 'imageId', 'listExperiments'), projectId = checkFilter(opts, 'projectId', 'listExperiments');
+  return withTx(['experiments'], 'readonly', tx => new Promise((res, rej) => {
+    const out = [];
+    const r = tx.objectStore('experiments').index('byCreatedAt').openCursor(null, 'prev');
+    r.onsuccess = () => {
+      const c = r.result;
+      if (!c) { res(out); return; }
+      const v = c.value;
+      if ((!imageId || v.imageId === imageId) && (!projectId || v.projectId === projectId)) out.push(v);
+      c.continue();
+    };
+    r.onerror = () => rej(r.error);
+  }));
+}
+
+export async function getExperiment(id) {
+  requireId(id, 'getExperiment');
+  return (await withTx(['experiments'], 'readonly', tx => req2p(tx.objectStore('experiments').get(id)))) ?? null;
+}
+
+export async function deleteExperiment(id) {
+  requireId(id, 'deleteExperiment');
+  return withTx(['experiments', 'history'], 'readwrite', async tx => {
+    const cur = await req2p(tx.objectStore('experiments').get(id));
+    if (!cur) throw notFound('experiment', id);
+    tx.objectStore('experiments').delete(id);
+    tx.objectStore('history').add(historyEntry('delete', 'experiment', id, cur.projectId, { imageId: cur.imageId, createdAt: cur.createdAt }));
+    return { deleted: 1 };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // History (append-only audit trail)
 export async function logHistory(action, entity, entityId = null, detail = null) {
   if (typeof action !== 'string' || !action) throw new TypeError('logHistory: action must be a non-empty string');
@@ -651,6 +790,7 @@ function estimatePackage(data) {
   for (const a of data.analyses) addRec(a, 'labelsBlob');
   for (const a of data.annotations) addRec(a, 'labelsBlob');
   for (const v of data.validations) chars += JSON.stringify(v).length + 2;
+  for (const e of data.experiments) { addRec(e, 'imageBlob'); if (isBlob(e.edgesBlob)) addBlob(e.edgesBlob); }
   for (const h of data.history) chars += JSON.stringify(h).length + 2;
   return { chars, blobBytes };
 }
@@ -668,7 +808,7 @@ function tooLarge(kind, chars, blobBytes, extra) {
 // package would exceed LIMITS.maxPackageBytes.
 export async function exportProject(projectId) {
   requireId(projectId, 'exportProject');
-  const data = await withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'history'], 'readonly', async tx => {
+  const data = await withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'experiments', 'history'], 'readonly', async tx => {
     const project = await req2p(tx.objectStore('projects').get(projectId));
     if (!project) throw notFound('project', projectId);
     return {
@@ -677,6 +817,7 @@ export async function exportProject(projectId) {
       analyses: await req2p(tx.objectStore('analyses').index('byProject').getAll(projectId)),
       annotations: await req2p(tx.objectStore('annotations').index('byProject').getAll(projectId)),
       validations: await req2p(tx.objectStore('validations').index('byProject').getAll(projectId)),
+      experiments: await req2p(tx.objectStore('experiments').index('byProject').getAll(projectId)),
       history: await req2p(tx.objectStore('history').index('byProject').getAll(projectId)),
     };
   });
@@ -702,12 +843,20 @@ export async function exportProject(projectId) {
     }
     return out;
   };
+  const experiments = [];
+  for (const e of data.experiments.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))) {
+    const problems = await experimentProblems(e);
+    if (problems.length) throw integrity('experiment', e.id, problems[0].message);
+    const { imageBlob, edgesBlob, ...rest } = e;
+    experiments.push({ ...rest, image: await encodeBlob(imageBlob), edges: await encodeBlob(edgesBlob) });
+  }
   const pkg = {
     format: PACKAGE_FORMAT, schemaVersion: DB_VERSION, appVersion: APP_VERSION, exported: now(),
     project: data.project, images,
     analyses: await encodeLabelled(data.analyses, 'analysis'),
     annotations: await encodeLabelled(data.annotations, 'annotation'),
     validations: data.validations.sort(byCreated),
+    experiments,
     history: data.history,
   };
   let json;
@@ -715,7 +864,7 @@ export async function exportProject(projectId) {
     if (e instanceof RangeError) throw tooLarge('export', est.chars, est.blobBytes, { images: images.length });
     throw e;
   }
-  await logHistory('export', 'project', projectId, { projectId, images: images.length, analyses: pkg.analyses.length });
+  await logHistory('export', 'project', projectId, { projectId, images: images.length, analyses: pkg.analyses.length, experiments: experiments.length });
   return new Blob([json], { type: 'application/json' });
 }
 
@@ -772,10 +921,12 @@ export async function importProject(blobOrText) {
   if (pkg.images.length > LIMITS.maxRecords) throw importError(`images has ${pkg.images.length} entries (limit ${LIMITS.maxRecords})`);
   const analysesIn = arr('analyses', LIMITS.maxRecords), annotationsIn = arr('annotations', LIMITS.maxRecords);
   const validationsIn = arr('validations', LIMITS.maxRecords), historyIn = arr('history', LIMITS.maxHistory);
+  const experimentsIn = arr('experiments', LIMITS.maxRecords);
+  if (pkg.schemaVersion < 4 && experimentsIn.length) throw importError(`schemaVersion ${pkg.schemaVersion} packages cannot contain experiments (introduced in 4)`);
 
   const pid = newId();
   const ts = now();
-  const imageMap = new Map(), analysisMap = new Map(), annotationMap = new Map(), validationMap = new Map(); // per kind: old → new id
+  const imageMap = new Map(), analysisMap = new Map(), annotationMap = new Map(), validationMap = new Map(), experimentMap = new Map(); // per kind: old → new id
   const projectMap = new Map(proj.id ? [[proj.id, pid]] : []);
   const recordId = (r, kind, map) => {
     if (!isPlainObject(r)) throw importError(`${kind} entry must be an object`);
@@ -856,10 +1007,31 @@ export async function importProject(blobOrText) {
     return { ...v, id, projectId: pid, imageId, analysisId, annotationId, metrics: v.metrics ?? {}, importedFrom: { id: oldId } };
   });
 
+  const experiments = [];
+  for (const r of experimentsIn) {
+    const oldId = recordId(r, 'experiment', experimentMap);
+    const what = `experiment ${oldId}`;
+    const { image, edges, ...rest } = r;
+    checkShape(rest, what);
+    const imageId = ref(imageMap, r.imageId, `${what} imageId`, true);
+    const fields = guard(what, () => checkExperimentFields(r, 'experiment'));
+    if (typeof r.createdAt !== 'string' || r.createdAt.length > 64 || Number.isNaN(Date.parse(r.createdAt))) throw importError(`${what}: createdAt must be an ISO date string`);
+    for (const [o, k] of [[image, 'image'], [edges, 'edges']]) {
+      if (isPlainObject(o) && o.type != null && typeof o.type !== 'string') throw importError(`${what}: ${k}.type must be a string`);
+    }
+    const imageBlob = decodeBlob(image, `${what} image`, safeImageType(image && image.type));
+    const edgesBlob = decodeBlob(edges, `${what} edges`, 'image/png');
+    const cand = { imageSha256: r.imageSha256, imageBlob, edgesSha256: r.edgesSha256, edgesBlob };
+    const problems = await experimentProblems(cand);
+    if (problems.length) throw importError(`${problems[0].message} for ${what}`);
+    const id = newId(); experimentMap.set(oldId, id);
+    experiments.push({ ...cand, ...fields, id, projectId: pid, imageId, createdAt: r.createdAt, importedFrom: { id: oldId } });
+  }
+
   const project = { ...proj, id: pid, imported: ts,
     importedFrom: { id: proj.id ?? null, exported: pkg.exported ?? null, appVersion: pkg.appVersion ?? null, schemaVersion: pkg.schemaVersion } };
   // Imported audit entries keep their original timestamps, are flagged, and point at the new ids (mapped per entity kind).
-  const kindMaps = new Map([['project', projectMap], ['image', imageMap], ['analysis', analysisMap], ['annotation', annotationMap], ['validation', validationMap]]);
+  const kindMaps = new Map([['project', projectMap], ['image', imageMap], ['analysis', analysisMap], ['annotation', annotationMap], ['validation', validationMap], ['experiment', experimentMap]]);
   const history = historyIn.map(h => {
     if (!isPlainObject(h)) throw importError('history entry must be an object');
     if (typeof h.action !== 'string' || !h.action || typeof h.entity !== 'string') throw importError('history entry needs string action and entity');
@@ -869,29 +1041,32 @@ export async function importProject(blobOrText) {
     return { ...rest, projectId: pid, entityId: mapped ?? h.entityId ?? null, imported: true };
   });
 
-  await withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'history'], 'readwrite', async tx => {
+  await withTx(['projects', 'images', 'analyses', 'annotations', 'validations', 'experiments', 'history'], 'readwrite', async tx => {
     tx.objectStore('projects').add(project);
     for (const r of images) tx.objectStore('images').add(r);
     for (const r of analyses) tx.objectStore('analyses').add(r);
     for (const r of annotations) tx.objectStore('annotations').add(r);
     for (const r of validations) tx.objectStore('validations').add(r);
+    for (const r of experiments) tx.objectStore('experiments').add(r);
     const hs = tx.objectStore('history');
     for (const h of history) hs.add(h);
     hs.add(historyEntry('import', 'project', pid, pid, { originalId: proj.id ?? null, images: images.length,
-      analyses: analyses.length, annotations: annotations.length, validations: validations.length, verified: true, strippedKeys }));
+      analyses: analyses.length, annotations: annotations.length, validations: validations.length, experiments: experiments.length, verified: true, strippedKeys }));
   });
   return pid;
 }
 
-// Re-hashes every stored original and labels blob, re-derives every configHash and re-checks every outputHash.
+// Re-hashes every stored original, labels, experiment-image and experiment-edges blob, re-derives every configHash and
+// re-checks every outputHash.
 export async function verifyArchive() {
-  const data = await withTx(['images', 'analyses', 'annotations'], 'readonly', async tx => ({
+  const data = await withTx(['images', 'analyses', 'annotations', 'experiments'], 'readonly', async tx => ({
     images: await req2p(tx.objectStore('images').getAll()),
     analyses: await req2p(tx.objectStore('analyses').getAll()),
     annotations: await req2p(tx.objectStore('annotations').getAll()),
+    experiments: await req2p(tx.objectStore('experiments').getAll()),
   }));
   const problems = [];
-  const details = { images: 0, analyses: 0, annotations: 0 };
+  const details = { images: 0, analyses: 0, annotations: 0, experiments: 0 };
   const check = async (entity, id, blob, expected) => {
     details[entity === 'image' ? 'images' : entity === 'analysis' ? 'analyses' : 'annotations']++;
     if (!isBlob(blob)) { problems.push({ entity, id, expected, actual: null, message: 'blob missing' }); return; }
@@ -905,7 +1080,11 @@ export async function verifyArchive() {
     for (const p of await analysisProblems(a)) problems.push({ entity: 'analysis', id: a.id, code: p.code, expected: p.expected ?? null, actual: p.actual ?? null, message: p.message });
   }
   for (const a of data.annotations) if (a.labelsBlob) await check('annotation', a.id, a.labelsBlob, a.labelsSha256);
-  const checked = details.images + details.analyses + details.annotations;
+  for (const e of data.experiments) {
+    details.experiments++;
+    for (const p of await experimentProblems(e)) problems.push({ entity: 'experiment', id: e.id, code: p.code, expected: p.expected ?? null, actual: p.actual ?? null, message: p.message });
+  }
+  const checked = details.images + details.analyses + details.annotations + details.experiments;
   const result = { ok: problems.length === 0, checked, details, problems };
   await logHistory('verify', 'archive', null, { ok: result.ok, checked, problems: problems.length });
   return result;
