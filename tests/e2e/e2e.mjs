@@ -491,6 +491,36 @@ await scenario('recovery: troubleshooting guide is linked from Troubleshooting, 
   }
 });
 
+await scenario('Scribe fixes: GIF/WebP/BMP unsupported message, 64 Mpx refusal before decoding, pre-flight "too large" message, recovering text, blocked-upgrade wording', async () => {
+  const r = await page.evaluate(async () => {
+    const I = await import('/js/ui/images.js'); const { StatusController } = await import('/js/ui/status.js');
+    const out = {};
+    const tryFile = async bytes => { try { await I.prepareImageFile(new File([new Uint8Array(bytes)], 'x.bin')); return 'accepted'; } catch (e) { return `${e.name}|${e.what || ''}`; } };
+    out.gif = await tryFile([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
+    out.webp = await tryFile([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    out.bmp = await tryFile([0x42, 0x4d, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(png.buffer).setUint32(16, 20000); new DataView(png.buffer).setUint32(20, 20000); png[24] = 8; png[25] = 0;
+    out.bigPng = await tryFile(png);   // header says 400 Mpx, body is garbage: only a pre-decode refusal yields UnsupportedImageError
+    out.hdr = JSON.stringify(I.headerSize(png, 'png'));
+    const mk = () => { const d = document.createElement('div'); document.body.append(d); return d; };
+    const els = { pill: document.createElement('button'), popover: mk(), live: mk(), alert: mk(), notices: mk(), toasts: mk() }; document.body.append(els.pill);
+    const sc = new StatusController(els, {});
+    const err = Object.assign(new Error('Estimated Wasm memory for this analysis is 912 MB (4096×4096, analysed at 4096×4096; limit 900 MB) — try a smaller maxSide or downscale the image.'), { reason: 'too-large', code: 'too-large', stage: 'preflight' });
+    sc.failFrom(err, {});
+    out.tooLarge = els.notices.querySelector('[data-banner="engine-error"]').innerText + '|' + !!els.notices.querySelector('a[href$="troubleshooting.md"]');
+    sc.onClientState('recovering', { reason: 'crash' }); sc.clearError(); sc.onClientState('recovering', { reason: 'crash' });
+    out.recovering = sc.derive().text;
+    for (const e of Object.values(els)) e.remove();
+    return out;
+  });
+  assert(r.gif === 'UnsupportedImageError|GIF files are' && r.webp === 'UnsupportedImageError|WebP files are' && r.bmp === 'UnsupportedImageError|BMP files are', `GIF/WebP/BMP -> unsupported: ${r.gif}, ${r.webp}, ${r.bmp}`);
+  assert(r.bigPng === 'UnsupportedImageError|images above 64 megapixels are', `64 Mpx refused from the header before decoding (${r.bigPng}; header ${r.hdr})`);
+  assert(/too large to analyse safely \(estimated 912 MB\)\. Lower the Resolution/.test(r.tooLarge) && !/ran out of memory/.test(r.tooLarge) && r.tooLarge.endsWith('|true'), `pre-flight message: ${r.tooLarge}`);
+  assert(!/Last parameters will be restored/.test(r.recovering) && /Run again/.test(r.recovering), `recovering text: ${r.recovering}`);
+  await route('#/troubleshooting');
+  assert((await page.locator('#view').textContent()).includes('Split the project into smaller projects and export each'), 'in-app export-size advice matches the error text');
+});
+
 await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {
   const img = await imageByName('baseline_s1.png');
   await page.setViewportSize({ width: 320, height: 700 });

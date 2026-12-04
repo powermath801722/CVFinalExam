@@ -213,7 +213,7 @@ function dbBanner(id, spec) { status.setBanner(id, spec); }
 async function openDatabase() {
   try {
     await db.openDB({
-      onBlocked: () => dbBanner('db-blocked', { tone: 'warning', title: 'Database update waiting', text: 'Another tab of this app is keeping an older version of the database open. Close the other tab(s); this page continues as soon as they are closed.', actions: [{ label: 'Retry', onClick: () => router.resolve() }] }),
+      onBlocked: () => dbBanner('db-blocked', { tone: 'warning', title: 'Database update waiting', text: 'Another tab of this app is keeping an older version of the database open. Close other tabs of the app; this page continues as soon as they are closed.', actions: [{ label: 'Retry', onClick: () => router.resolve() }] }),
       onVersionChange: () => dbBanner('db-version', { tone: 'warning', title: 'Reload needed', text: 'The browser archive was updated or reset in another tab, so this tab closed its connection. Reload to continue. Unsaved results on screen are not stored.', actions: [{ label: 'Reload', onClick: () => location.reload() }] }),
     });
     dbBanner('db-blocked', null);

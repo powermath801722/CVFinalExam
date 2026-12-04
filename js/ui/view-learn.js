@@ -42,7 +42,7 @@ const TROUBLE = [
     'If the database is “blocked”, close other tabs of this app and reload.',
     'Request persistent storage from Archive to reduce the chance of automatic clearing (the browser may decline).']],
   ['Export says the project is too large', [
-    'Export packages are limited to about 400 MiB. Export fewer or smaller projects, or delete images you no longer need. When the limit is hit the export stops before anything is written.']],
+    'Export packages are limited to about 400 MB (the browser cannot build a larger JSON string). Split the project into smaller projects and export each. When the limit is hit the export stops before anything is written.']],
   ['Import failed or reports an integrity problem', [
     'Every original and mask is checked against its SHA-256 on import and a failed check stops the import with a named error. Re-export from the source browser, or use Verify archive there to locate the damaged item.',
     'Reference masks must be PNG (24-bit label PNG, grey-value PNG, or a binary mask).']],

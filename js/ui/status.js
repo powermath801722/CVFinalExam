@@ -136,9 +136,10 @@ export class StatusController {
     const T = {
       'init-failed': [`The image engine could not start: ${msg}. Browsing and the archive still work.`, ['restart', 'copy', 'troubleshoot']],
       timeout: [`The analysis stopped responding after ${v.timeoutS ?? 60} s and was stopped. Your stored data is unchanged.`, ['retry1024', 'retry', 'copy']],
+      'too-large': [`This image is too large to analyse safely${v.estimateMB ? ` (estimated ${v.estimateMB} MB)` : ''}. Lower the Resolution (longest side) setting or downscale the image. Your stored data is unchanged.`, ['retry1024', 'troubleshoot', 'copy']],
       oom: [`The image engine ran out of memory while ${v.stage ? stageLabel(v.stage).toLowerCase() : 'working'}${v.width ? ` (${v.width} × ${v.height} px)` : ''}. Your stored data is unchanged.`, ['retry1024', 'restart', 'copy']],
       decode: [`“${cleanText(v.name, 60)}” could not be read as an image. The file may be damaged or not a real PNG/JPEG. Check that it opens in another program, or export it again as an 8-bit PNG, then import it again.`, ['troubleshoot', 'dismiss']],
-      unsupported: [`“${cleanText(v.name, 60)}” was not imported: ${v.what || 'this format is'} not supported in this version. Convert it to an 8-bit PNG and import it again.`, ['learn-limits']],
+      unsupported: [`“${cleanText(v.name, 60)}” was not imported: ${v.what || 'this format is'} not supported in this version. 8-bit PNG or JPEG only — convert it first, then import it again.`, ['learn-limits']],
       quota: ['Could not save: browser storage is full. Export projects and delete old analyses, then save again. The result is still on screen.', ['export', 'storage']],
       db: [`Could not ${v.verb || 'save'} in the browser archive: ${msg}. Nothing was changed.`, ['retry', 'troubleshoot']],
       'import-integrity': [`Import stopped: ${raw}`, ['dismiss']],
@@ -157,6 +158,7 @@ export class StatusController {
     const message = (err && err.message) || String(err);
     const name = err && err.name;
     if (reason === 'timeout') return ['timeout', { ...extra, timeoutS: extra.timeoutS }];
+    if (reason === 'too-large' || (err && err.code === 'too-large')) { const m = /(?:is|=)\s*(\d+)\s*MB/.exec(message); return ['too-large', { ...extra, message, estimateMB: m ? Number(m[1]) : null }]; }
     if (/memory|alloc|bad_alloc|out of wasm/i.test(message)) return ['oom', { ...extra, message, stage: (err && err.stage) || extra.stage }];
     if (reason === 'init-timeout' || reason === 'init-failed' || reason === 'spawn') return ['init-failed', { message }];
     if (reason === 'crash' || reason === 'worker' || reason === 'protocol' || reason === 'post') return ['worker', { ...extra, message, stage: err && err.stage }];
@@ -198,7 +200,7 @@ export class StatusController {
       return { key: 'error', cls: 'is-error', label: 'Error', detail: '', text: this.error.message, alert: true, actions: this.error.actions, progress: null };
     }
     if (e === 'recovering' && !this.cancelHold) {
-      return { key: 'recovering', cls: 'is-recovering', label: 'Recovering', detail: '', text: 'Restarting the image engine after a problem. Your stored data is safe. Last parameters will be restored.', actions: ['retry-last', 'review'], progress: null };
+      return { key: 'recovering', cls: 'is-recovering', label: 'Recovering', detail: '', text: 'Restarting the image engine after a problem. Your stored data is safe. The parameters on screen are unchanged: use Run again when the engine is ready.', actions: ['retry-last', 'review'], progress: null };
     }
     if (this.job) {
       const j = this.job, n = j.stageList.length;
@@ -340,7 +342,7 @@ export class StatusController {
 
   /** Engine errors also get a persistent banner (not only the pill popover); it carries the same next actions. */
   _syncErrorBanner() {
-    const e = this.error, engine = e && ['init-failed', 'worker', 'oom', 'timeout'].includes(e.code);
+    const e = this.error, engine = e && ['init-failed', 'worker', 'oom', 'timeout', 'too-large'].includes(e.code);
     const had = this.banners.has('engine-error');
     if (!engine) { if (had) this.setBanner('engine-error', null); return; }
     const actions = e.actions.map(id => this._actionButton(id)).filter(Boolean).map(btn => ({ label: btn.textContent, onClick: () => btn.click() }));
