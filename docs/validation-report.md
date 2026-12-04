@@ -55,8 +55,7 @@ x64, OpenCV.js 4.12.0 from `vendor/opencv-4.12.0/`): `node benchmarks/run-valida
 again *while* this check was running: `6913df6f…be6c` (thumbnails) → `57411070…09fe` → `3fb552db…ab06` (edits by other
 experts: OpenCV function list, Edge Lab comments; committed in `7475999` and `7db1ae9`). Runs at `6913df6f` (test split) and `3fb552db` (test split), and the
 tuning split at `57411070`, gave the same metrics in every row. The committed file was written from `pipeline.js` as committed in `7db1ae9`:
-**`pipelineSha256` = `3fb552dbce7c3871e3d7a980fe0bf59623db3e2843efa5737ffe6a013ce1ab06`**; file SHA-256
-`b1eb68229be944cc456462d3ab72ced8e68fc3951d09ee4efe6a6be980b90926`. Any later edit to `pipeline.js` makes that hash stale
+(superseded) `3fb552db…ab06`. **Refreshed by Atlas (handoff row 140) after Iris's best-effort thumbnails (Forge review E2/E4): `pipelineSha256` = `21a3b75336509ba28226d015e97a2692d2b142167e5edf4be0a90c246e2b65b9`; file SHA-256 `2c42c82f5ce7c1c16abd5e471e01557559fe34b239ab42062f371f6abe67e21b`; resultsSha256 `1523e11d…`. Every metric identical; only `pipelineSha256` changed.** Any later edit to `pipeline.js` makes that hash stale
 again. Fix: re-run the command above with `--out benchmarks/results/validation-1.2.0.json` and check that only
 `pipelineSha256` changed. `tests/validation-run.test.mjs` prints a NOTE when the hashes differ.
 
