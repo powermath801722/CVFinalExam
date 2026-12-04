@@ -46,7 +46,7 @@ perimeter, convex hull, ellipse fitting. Perimeter on a pixel grid is biased (07
 
 ## 8. Edge-based (Canny)
 Gradient magnitude + non-maximum suppression + hysteresis. Good boundaries, but edges rarely close into
-regions in microscopy; used here only as a **quality / focus** signal, not as a segmenter **[R]**.
+regions in microscopy, so it is not used by any segmentation pipeline or QC metric here (focus uses Laplacian variance and Tenengrad). Canny appears only in the **Edge Lab** (D22) as a teaching tool — "edges are clues, not understanding"; measured behaviour in [edge-lab-science.md](edge-lab-science.md) **[R]**.
 
 ## 9. Distance transform + watershed (marker-controlled)
 Distance transform `D(x) = min_{y∈bg} ‖x − y‖` (`cv.distanceTransform(bin, dist, cv.DIST_L2, 5)`). Its
