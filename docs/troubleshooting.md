@@ -50,6 +50,8 @@
 - **Links.** `docs/troubleshooting.md` is linked from the Troubleshooting page, Archive → Recovery, the engine-error banner and the interrupted banner.
 - **Naming.** The assignment says “Reset processing worker”; the UI label is **Restart image engine** (Archive) and **Restart engine** (pill). This page uses the UI labels.
 
+Probe test for the recovery interface: `node tests/troubleshooting.browser.mjs --only R` (real: Clear temporary processing resources, cancel from Archive > Recovery, the interrupted-analysis flow, and the Reset dialog with typed RESET).
+
 ## 4. Failure categories
 
 Each category lists: observable symptoms, likely causes, safe reproduction, DevTools inspection, responsible agent, immediate recovery, permanent prevention, verification. Agent names follow the [responsibility matrix](responsibility-matrix.md).
@@ -88,6 +90,7 @@ Each category lists: observable symptoms, likely causes, safe reproduction, DevT
 - `tools/check-assets.mjs` compares the served file with `vendor/opencv-4.12.0/SHA256`.
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 1`. Simulated: opencv.js blocked with HTTP 404 (request interception). Command also runs a truncated-file case under category 2.
 - `node tests/worker.browser.mjs` → expect `PASS init → ready with OpenCV 4.12.0` and `30/30 checks passed` ([measured 2026-12-04, Chromium 158.0.8127.36]).
 - `node tools/check-assets.mjs` → expect `sha256 … equals vendor/opencv-4.12.0/SHA256` and `0 FAIL` ([measured, 67 PASS]).
 
@@ -127,6 +130,7 @@ Related: D1, D2, D19. Known issues: none open for this category.
 - `tools/check-headers.mjs` asserts the worker CSP by exact match ([D19](decision-log.md) text).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 2`. Real files: truncated opencv.js (200 KB of the real file), worker served without wasm-unsafe-eval, a byte-flipped embedded Wasm payload.
 - `node tools/check-headers.mjs` → expect `== 57 PASS, 0 WARN, 0 FAIL ==` ([measured 2026-12-04]).
 - `node tests/worker.browser.mjs` → expect `30/30 checks passed`.
 
@@ -137,6 +141,7 @@ Related: D1, D2, D15, D19. Known issues: none.
 **Observable symptoms**
 - Pill “Processing — still working” with text “This step is taking longer than expected (no progress for 20 s). It will be stopped automatically after 90 s.” Buttons: Keep waiting, Cancel (`js/ui/status.js` STALL_MS = 20000).
 - After the watchdog: “The analysis stopped responding after 90 s and was stopped. Your stored data is unchanged.” Buttons: Retry at 1024 px, Retry, Copy error details.
+- Retry pressed during an engine restart: “Waiting for the image engine… the analysis will run again as soon as it is ready.” After 60 s without a ready engine: “The image engine did not become ready. Use Restart engine.” (`js/ui/status.js`, commit f9caf7a).
 - After a crash: “The image engine stopped unexpectedly during <stage> (<message>). Your stored data is unchanged.” Buttons: Restart engine, Copy error details.
 - Pill “Recovering”: “Restarting the image engine after a problem. Your stored data is safe. The parameters on screen are unchanged: use Run again when the engine is ready.”
 - `Worker message could not be deserialised (messageerror)`; `Worker error: …`.
@@ -170,6 +175,7 @@ Related: D1, D2, D15, D19. Known issues: none.
 - Known residuals: [K16](known-issues.md) (pathological 1-pixel-object content can exceed the estimate); [K8](known-issues.md) (4096² full resolution fills the heap, so the heap warning and restart are the recovery).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 3`. Simulated: a synthetic ErrorEvent on the live Worker (crash); an unresponsive worker (analyze messages swallowed, watchdog shortened to 0.3 s).
 - `node tests/worker.browser.mjs` → `30/30 checks passed` ([measured]).
 - `node tests/e2e/e2e.mjs` scenario “run the default analysis” → PASS ([measured 2026-12-04]).
 
@@ -178,7 +184,7 @@ Related: D2, D15. Known issues: K8, K16.
 ### 4. Image decoding fails
 
 **Observable symptoms**
-- Import queue row (`js/ui/view-project.js` → `importFiles`, `js/ui/images.js`): “could not be read as an 8-bit PNG or JPEG image.” Summary: “Imported N of M images.”
+- Import queue row (`js/ui/view-project.js` → `importFiles`, `js/ui/images.js`): “could not be read as an 8-bit PNG or JPEG image.” Summary: “Imported N of M images.” A corrupt header is reported with this text and never with the 64 Mpx text: the PNG IHDR length, type and CRC and the JPEG SOF are validated before the size check (commit f9caf7a).
 - Thrown as `DecodeError` when the magic bytes are not PNG or JPEG (GIF, WebP and BMP fall here, see category 18) or when `createImageBitmap` rejects (`decode failed`).
 - The pipeline status template for `decode` (“could not be read as an image. The file may be damaged or not a real PNG/JPEG…”) appears only where a `DecodeError` is passed to the status pill; the project import path excludes it.
 
@@ -205,6 +211,7 @@ Related: D2, D15. Known issues: K8, K16.
 - Limits and scope: [limitations](limitations.md) L1 (8-bit analysis only).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 4`. Real files: truncated PNG, garbage PNG/JPEG stream, text named .png.
 - Import a valid 8-bit PNG: row reads “Imported”.
 - Import the bad file: row reads the `DecodeError` text above.
 
@@ -248,6 +255,7 @@ Related: none direct. Known issues: none for decoding.
 - Open residuals: [K16](known-issues.md), [K17](known-issues.md).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 5`. Real: header-only refusal of a > 64 Mpx PNG; pre-flight refusal at Resolution 4096 (no Wasm call).
 - `node tests/worker.browser.mjs` → `30/30 checks passed`, including the K8 boundary lines (peaks at or under 858 MiB, heap 1024 MiB) [measured].
 - `node benchmarks/mem-peak.mjs default 1024 1024 1024` → single JSON line with `peakBrkMiB` well under `heapMiB`.
 
@@ -284,6 +292,7 @@ Related: D15. Known issues: K8 (fixed, residual 4096² full resolution), K16, K1
 - Watchdog scales with pixel count ([D15](decision-log.md) e).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 6`. Real: cancel during a SYNTHETIC 4096² job. The 3rd check shortens the watchdog to 0.3 s (simulated).
 - `node tests/worker.browser.mjs` → PASS “watchdog (30 ms) → timeout rejection…” and “main-thread max rAF gap…”.
 
 Related: D13, D15. Known issues: none open for speed.
@@ -315,6 +324,7 @@ Related: D13, D15. Known issues: none open for speed.
 - Accounting test in the worker suite.
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 7`. Real: Mat accounting in the app worker, plus a deliberately leaked Mat that must be detected.
 - `node tests/worker.browser.mjs` → `live === 0` check PASS.
 - `node --test tests/vision.test.mjs` → 0 failing.
 
@@ -352,6 +362,7 @@ Related: none direct. Known issues: none.
 - Matching rule IoU > 0.5 ([D3](decision-log.md)); watershed rescue ([D11](decision-log.md)); Meyer flood ([D12](decision-log.md)); sparse-image rule ([D16](decision-log.md)); non-uniformity warning ([D17](decision-log.md)).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 8`. Real: black image (count 0) and a mis-set polarity hint.
 - e2e “B1 polarity” PASS and “run the default analysis” PASS ([measured]).
 
 Related: D3, D11, D12, D16, D17, D18. Known issues: K9, K10, K11, K13, K14.
@@ -384,6 +395,7 @@ Related: D3, D11, D12, D16, D17, D18. Known issues: K9, K10, K11, K13, K14.
 - Incremental migrations v0→v3, v1→v3, v2→v3; `onversionchange` closes the connection ([IndexedDB archive](16-indexeddb-research-archive.md) “Blocked upgrades”).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 9`. Real: a second tab holds the v2 database open (blocked upgrade), and a second tab deletes the database (version change).
 - `node tests/db.browser.mjs` → `28 passed, 0 failed` [measured].
 
 Related: none direct. Known issues: K4 (only Chromium tested).
@@ -392,6 +404,7 @@ Related: none direct. Known issues: K4 (only Chromium tested).
 
 **Observable symptoms**
 - “Could not save in the browser archive: <message>. Nothing was changed.” Buttons: Retry, Open Troubleshooting (for error names NotFoundError, TypeError, RangeError, InvalidStateError, AbortError, DataError).
+- Interrupted write (AbortError, InvalidStateError): “Saving was interrupted; nothing was changed. Try again.” The first word follows the action (Deleting / Reading / Importing). Buttons: Retry, Open Troubleshooting (commit f9caf7a).
 - Quota: “Could not save: browser storage is full. Export projects and delete old analyses, then save again. The result is still on screen.”
 - `<kind> not found: <id>`; `Transaction aborted` (AbortError with no underlying error).
 
@@ -419,6 +432,7 @@ Related: none direct. Known issues: K4 (only Chromium tested).
 - Type checks on save and import (N2b, N6, N7 in `tests/db.browser.mjs`).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 10`. Simulated: QuotaExceededError and a forced abort injected on IDBObjectStore.add/put.
 - `node tests/db.browser.mjs` → `28 passed, 0 failed` [measured].
 
 Related: none direct. Known issues: K4.
@@ -454,6 +468,7 @@ Related: none direct. Known issues: K4.
 - Export regularly; export size limit in [K6](known-issues.md).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 11`. Simulated: QuotaExceededError injected on IDBObjectStore.add/put; storage estimate stubbed at 92%.
 - Console: `await navigator.storage.estimate()` shows usage below 80% of quota after cleanup.
 - `probe-ui.mjs` U7a PASS (not re-run here).
 
@@ -490,6 +505,7 @@ Related: none direct. Known issues: K6.
 - SHA-256 on originals; `configHash` derived on save; `outputHash` checked; history written atomically ([IndexedDB archive](16-indexeddb-research-archive.md) “Integrity”).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 12`. Real: a tampered export package, a truncated package, and a stored original replaced behind the app.
 - Archive → Verify archive → expect “All N checked items match…”.
 - `node tests/db.browser.mjs` → `28 passed, 0 failed`.
 
@@ -499,7 +515,7 @@ Related: none direct. Known issues: none.
 
 **Observable symptoms**
 - Export too large: “export: package would be about N MB, above the 400.0 MB limit (…). Split the project into smaller projects and export each.”
-- Import too large: “import: package is about N MB, above the 400.0 MB limit this browser can parse. Re-export the project in smaller parts.”
+- Import too large: “Import stopped: package is about X MB, above the Y MB limit this browser can parse. Re-export the project in smaller parts.” (commit f9caf7a).
 - Import stopped (banner/row): “Import stopped: import: …”, for example `sha256 mismatch for original of image <id> (<name>)`, `not valid JSON`, `not an msrl package (format)`, `unsupported schemaVersion N (this app reads 1..3)`, `duplicate image id …`.
 - Success: “Imported “<name>”: N images, N analyses. All hashes verified.”
 
@@ -529,6 +545,7 @@ Related: none direct. Known issues: none.
 - Streaming export is future work ([K6](known-issues.md)).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 13`. Real: not-msrl file, invalid JSON, future schemaVersion, over-limit package.
 - `node tests/db.browser.mjs` → `28 passed, 0 failed`.
 
 Related: none direct. Known issues: K6.
@@ -564,6 +581,7 @@ Related: none direct. Known issues: K6.
 - No service worker.
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 14`. Real: headers from netlify.toml via the local emulator, plus the versioned vendor path.
 - `node tools/check-headers.mjs` → `== 57 PASS, 0 WARN, 0 FAIL ==` [measured].
 - `node tools/check-assets.mjs` → `67 PASS, 0 FAIL` [measured].
 
@@ -599,6 +617,7 @@ Related: D19. Known issues: none.
 - CLAUDE.md standing instruction: do not deploy until everything is complete, and ask the owner before the Netlify import.
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 15`. SKIP for a real Netlify failure (needs an account and a deploy). Covered by the broken-config checker test: check-headers and check-assets must exit non-zero on a broken netlify.toml and on a wrong publish directory.
 - `node tools/check-headers.mjs` → `0 FAIL`; `node tools/check-assets.mjs` → `0 FAIL` [measured locally].
 - `BASE=<origin> node tests/e2e/e2e.mjs` → all scenarios PASS. [17] says 18/18; the suite now has 22 scenarios (see section 7).
 
@@ -637,6 +656,7 @@ Related: D1, D2, D19. Known issues: K5 (external links not checked live).
 - [R] Add a plausibility range check for `umPerPixel` (proposal, not implemented).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 16`. Real: invalid pixel sizes (<= 0, NaN, text) rejected; a calibration scales areas by s².
 - `node --test tests/morphometry.test.mjs` → 0 failing.
 - Synthetic check: area ratio equals the square of the pixel-size ratio.
 
@@ -673,6 +693,7 @@ Related: D9, D10 (µm fields). Known issues: none.
 - Design checklist on the Quantify page (identical settings, independent replicates, balanced batches, blinding).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 17`. Real: one biological replicate per group refuses inference; two per group runs with a power warning.
 - e2e scenario above → PASS.
 - `node --test tests/stats.test.mjs` → 0 failing.
 
@@ -707,6 +728,7 @@ Related: D8. Known issues: none.
 - [R] Make the GIF/WebP/BMP wording match the unsupported-format wording (proposal to Juno).
 
 **Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 18`. Real: TIFF, 16-bit PNG, BMP, GIF and WebP refused with the 8-bit PNG or JPEG only message.
 - Import a real 8-bit PNG: row “Imported”.
 - `node tests/db.browser.mjs` → `28 passed, 0 failed`.
 
