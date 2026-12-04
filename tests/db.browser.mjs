@@ -857,6 +857,35 @@ async function inPage() {
     return 'deleteImage: 2 experiments removed; deleteProject: 1 removed; others untouched';
   });
 
+  await t('N15: optional run-geometry fields (scale, maxSide, inputWidth, inputHeight) validated, stored, exported, imported; older records still import', async () => {
+    const e = await db.saveExperiment(await expRec(XI1.id, 61, { scale: 2.5, maxSide: 1024, inputWidth: 2560, inputHeight: 1920 }));
+    eq(e.scale, 2.5, 'scale'); eq(e.maxSide, 1024, 'maxSide'); eq(e.inputWidth, 2560, 'inputWidth'); eq(e.inputHeight, 1920, 'inputHeight');
+    const plain = await db.saveExperiment(await expRec(XI1.id, 62));
+    eq(plain.scale, null, 'absent scale stored as null'); eq(plain.maxSide, null, 'absent maxSide null'); eq(plain.inputWidth, null, 'absent inputWidth null');
+    const x0 = await count('experiments');
+    const bad = async (over, name, m) => { await throwsNamed(async () => db.saveExperiment({ ...(await expRec(XI1.id, 63)), ...over }), name, m); eq(await count('experiments'), x0, m + ': nothing stored'); };
+    await bad({ scale: 0.5 }, 'RangeError', 'scale < 1'); await bad({ scale: NaN }, 'RangeError', 'scale NaN'); await bad({ scale: Infinity }, 'RangeError', 'scale Infinity'); await bad({ scale: '2' }, 'RangeError', 'scale string');
+    await bad({ maxSide: 63 }, 'RangeError', 'maxSide 63'); await bad({ maxSide: 4097 }, 'RangeError', 'maxSide 4097'); await bad({ maxSide: 512.5 }, 'RangeError', 'maxSide fractional');
+    await bad({ inputWidth: 0 }, 'RangeError', 'inputWidth 0'); await bad({ inputHeight: -3 }, 'RangeError', 'inputHeight negative'); await bad({ inputHeight: 1.5 }, 'RangeError', 'inputHeight fractional');
+    await db.saveExperiment(await expRec(XI1.id, 64, { maxSide: 64, scale: 1 })); // boundaries accepted
+    // export → import keeps them; a package record without them (older experiment) imports with nulls
+    const pkg = JSON.parse(await (await db.exportProject(XP.id)).text());
+    const exp = pkg.experiments.find(x => x.id === e.id);
+    eq(exp.scale, 2.5, 'exported scale'); eq(exp.maxSide, 1024, 'exported maxSide'); eq(exp.inputWidth, 2560, 'exported inputWidth');
+    for (const x of pkg.experiments) { if (x.id === plain.id) for (const k of ['scale', 'maxSide', 'inputWidth', 'inputHeight']) delete x[k]; }
+    const back = await db.importProject(JSON.stringify(pkg));
+    const imp = await db.listExperiments({ projectId: back });
+    const ie = imp.find(x => x.importedFrom.id === e.id), ip = imp.find(x => x.importedFrom.id === plain.id);
+    eq(ie.scale, 2.5, 'imported scale'); eq(ie.maxSide, 1024, 'imported maxSide'); eq(ie.inputWidth, 2560, 'imported inputWidth'); eq(ie.inputHeight, 1920, 'imported inputHeight');
+    eq(ip.scale, null, 'older record: scale null'); eq(ip.maxSide, null, 'older record: maxSide null');
+    // tampered values in a package are rejected
+    const t1 = JSON.parse(JSON.stringify(pkg)); t1.experiments.find(x => x.id === e.id).scale = 0.1; await importErr(t1, /scale/, 'package scale < 1');
+    const t2 = JSON.parse(JSON.stringify(pkg)); t2.experiments.find(x => x.id === e.id).maxSide = 99999; await importErr(t2, /maxSide/, 'package maxSide too large');
+    const t3 = JSON.parse(JSON.stringify(pkg)); t3.experiments.find(x => x.id === e.id).inputWidth = -1; await importErr(t3, /inputWidth/, 'package inputWidth negative');
+    assert((await db.verifyArchive()).ok, 'archive verifies');
+    return 'optional fields stored/exported/imported; 10 invalid values + 3 tampered package values rejected; older record imports with nulls';
+  });
+
   await db.closeDB();
   await rawDelete();
   return results;

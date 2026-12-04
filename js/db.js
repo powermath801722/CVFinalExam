@@ -583,7 +583,8 @@ export async function listValidations(opts = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 // Experiments (Edge Lab; masterclass slide 8, docs/architecture.md §7.3, D23)
 // Record: { id, projectId, imageId, imageSha256, imageBlob, edgesSha256, edgesBlob (PNG), thresholds {low, high, blurKsize,
-//   blurSigma, L2gradient}, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv }.
+//   blurSigma, L2gradient}, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv, and optional (null when
+//   absent) scale ≥ 1, maxSide 64–4096, inputWidth, inputHeight }.
 // projectId is ALWAYS taken from the image; imageSha256 / edgesSha256 are ALWAYS computed here from the blobs (a caller
 // value is ignored). imageBlob is the reference copy of the input that was processed (it may be a down-scaled copy of the
 // original, so imageSha256 is the hash of THIS blob, not of the archived original). Experiment + history are one transaction.
@@ -619,9 +620,17 @@ function checkExperimentFields(r, what) {
     const v = r[k];
     if (v != null && (typeof v !== 'string' || v.length > LIMITS.maxNameChars)) throw new TypeError(`${what}: ${k} must be a string of at most ${LIMITS.maxNameChars} characters`);
   }
+  // Optional run-geometry fields (absent/null in experiments saved before they existed): scale ≥ 1, maxSide 64–4096,
+  // inputWidth/inputHeight positive integers. Stored as null when absent.
+  if (r.scale != null && !(typeof r.scale === 'number' && Number.isFinite(r.scale) && r.scale >= 1)) throw new RangeError(`${what}: scale must be a finite number >= 1`);
+  if (r.maxSide != null && !(Number.isInteger(r.maxSide) && r.maxSide >= 64 && r.maxSide <= 4096)) throw new RangeError(`${what}: maxSide must be an integer in 64..4096`);
+  for (const k of ['inputWidth', 'inputHeight']) {
+    if (r[k] != null && !(Number.isSafeInteger(r[k]) && r[k] > 0)) throw new RangeError(`${what}: ${k} must be a positive integer`);
+  }
   return {
     thresholds: Object.fromEntries(THRESHOLD_KEYS.map(k => [k, th[k]])), edgeFraction: r.edgeFraction, timings: { ...timings },
     pipelineVersion: r.pipelineVersion ?? null, opencv: r.opencv ?? null,
+    scale: r.scale ?? null, maxSide: r.maxSide ?? null, inputWidth: r.inputWidth ?? null, inputHeight: r.inputHeight ?? null,
   };
 }
 
