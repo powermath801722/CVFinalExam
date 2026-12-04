@@ -24,7 +24,7 @@ const CFG = {
   maxChannel: { channel: 'max', background: { method: 'gaussianDivide', radius: 250 }, denoise: { method: 'bilateral', sigma: 5, ksize: 21 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, instance: { method: 'watershed' } },
   memWorstT: { invert: true, background: { method: 'tophat', radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, morphology: { openRadius: 1, closeRadius: 1, fillHoles: true, minArea: 20 }, instance: { method: 'watershed' } },
   memWorstG: { invert: true, background: { method: 'gaussianDivide', radius: 25 }, denoise: { method: 'median', ksize: 5 }, clahe: { enabled: true, clipLimit: 2, tiles: 8 }, threshold: { method: 'adaptiveGaussian', blockSize: 255, C: -5 }, morphology: { openRadius: 1, closeRadius: 1, fillHoles: true, minArea: 20 }, instance: { method: 'watershed' } },
-  dotsWs: { denoise: { method: 'none' }, threshold: { method: 'global', value: 128 }, morphology: { openRadius: 0, closeRadius: 0, fillHoles: false, minArea: 0 }, background: { method: 'none' }, instance: { method: 'watershed' } },
+  dotsWs: { denoise: { method: 'none' }, threshold: { method: 'global', value: 128 }, morphology: { openRadius: 0, closeRadius: 0, fillHoles: false, minArea: 0 }, instance: { method: 'watershed' } },
   gdivCc: { background: { method: 'gaussianDivide', radius: 250 }, instance: { method: 'cc' } },
 };
 let cv = require(ROOT + '/vendor/opencv-4.12.0/opencv.js');
