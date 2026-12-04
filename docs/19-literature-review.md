@@ -5,6 +5,8 @@ All 52 entries below were **verified** against Crossref DOI metadata or publishe
 [19b-citation-verification-log.md](19b-citation-verification-log.md) for status, corrections and notes). No DOI was
 written from memory without resolving it. Items with details not seen in a source are flagged in the log.
 
+Breakdown of the 52 entries: ids 1 to 51, where id 21 is split into 21a and 21b (the split was made when the library was created, commit 95d5a3f; no entry has been removed). 49 entries carry a DOI. Entries [5] (a book chapter with an ACM identifier), [41] (a USENIX open-access paper) and [47] (a textbook, ISBN) do not.
+
 ## Synthesis
 
 1. **No universal segmenter (Meijering 2012; Caicedo 2019).** Classical thresholding + watershed (Otsu 1979; Vincent & Soille 1991; Malpica 1997) remain competitive on well-separated fluorescent nuclei but degrade with clustering, uneven illumination and modality change. Deep models (U-Net, StarDist, Cellpose) generalise better across modalities (DSB 2018), at the cost of models, runtimes and validation burden.
@@ -46,7 +48,7 @@ written from memory without resolving it. Items with details not seen in a sourc
   *Relevance:* CLAHE algorithm (clip limit, tiles, bilinear interpolation) used in preprocessing.
 - **[6]** Pizer SM, Amburn EP, Austin JD, et al. Adaptive histogram equalization and its variations. Comput Vis Graph Image Process. 1987;39(3):355–368. DOI: 10.1016/S0734-189X(87)80186-X — <https://doi.org/10.1016/S0734-189X(87)80186-X>  
   *Relevance:* Adaptive histogram equalisation family; why clipping is needed.
-- **[7]** Sternberg SR. Biomedical image processing. Computer (IEEE). 1983;16(1):22–34. DOI: 10.1109/MC.1983.1654163 — <https://doi.org/10.1109/MC.1983.1654163>  
+- **[7]** Sternberg SR [initials not confirmed in a source; see docs/19b entry 7]. Biomedical image processing. Computer (IEEE). 1983;16(1):22–34. DOI: 10.1109/MC.1983.1654163 — <https://doi.org/10.1109/MC.1983.1654163>  
   *Relevance:* Rolling-ball background subtraction; we approximate with grey opening/top-hat.
 - **[8]** Tomasi C, Manduchi R. Bilateral filtering for gray and color images. In: Sixth International Conference on Computer Vision (ICCV). 1998:839–846. DOI: 10.1109/ICCV.1998.710815 — <https://doi.org/10.1109/ICCV.1998.710815>  
   *Relevance:* Edge-preserving bilateral filter.

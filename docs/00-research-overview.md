@@ -6,7 +6,7 @@ research workbench (OpenCV.js on WebAssembly in a Web Worker, IndexedDB archive,
 
 ## Method of this research
 * Official documentation (OpenCV, MDN, webassembly.org, Chrome DevTools, Netlify, Claude Code) for engineering facts.
-* 51 peer-reviewed / authoritative publications, every one checked against Crossref DOI metadata or publisher pages
+* 52 peer-reviewed / authoritative publications (52 entries; 49 carry a DOI, entries 5, 41 and 47 do not), every one checked against Crossref DOI metadata or publisher pages
   ([19](19-literature-review.md), [19b](19b-citation-verification-log.md)).
 * **Direct measurement** of the vendored OpenCV.js build where docs were unreachable or ambiguous (13, Step 1 doc).
 * Evidence labels: **[E]** established/peer-reviewed, **[D]** official docs, **[R]** our engineering recommendation, **[H]** hypothesis.
@@ -41,7 +41,7 @@ research workbench (OpenCV.js on WebAssembly in a Web Worker, IndexedDB archive,
 ```
 index.html (SPA, hash routing) ── js/app.js (views) ── js/ui/* (charts, overlays, dialogs)
      │                                 │
-     │                                 ├── js/db.js (IndexedDB v3: projects, images, analyses, annotations, validations, history, settings)
+     │                                 ├── js/db.js (IndexedDB v4: projects, images, analyses, annotations, validations, history, settings, experiments)
      │                                 ├── js/stats.js, js/validation.js (pure, unit-tested)
      │                                 └── js/worker-client.js (promise RPC, watchdog, restart, cancel)
      └── workers/vision.worker.js ── vendor/opencv-4.12.0/opencv.js (Wasm)

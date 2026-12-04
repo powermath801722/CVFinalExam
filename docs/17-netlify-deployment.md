@@ -26,7 +26,7 @@ documentation before relying on them.
 | MIME | explicit `Content-Type` for `/*.wasm` (defensive), `/*.mjs`, `/*.json` (also `.msrl.json`), `/*.png` | Explicit beats inferred. Netlify's inference is [U]; the post-deploy check verifies it |
 | Compression | Netlify's CDN negotiates gzip/brotli; `Content-Encoding` cannot be set by a custom header [D] | Local emulator does not compress, so compression is verified **only** on the live site (WARN otherwise) |
 | COOP/COEP | **not set** | Only needed for SharedArrayBuffer/threads; the build is single-threaded |
-| Service worker | **none, by design** | No offline reload (see "Offline behaviour"); a service worker is a separate decision |
+| Service worker | **Offline-first service worker, D24** (supersedes the Step 10 "none") | Precaches the app shell, the worker and OpenCV.js; cache first; updates wait for the user to reload (see "Service worker and offline checks"). The "Offline behaviour" section below is the pre-D24 record |
 | Paths | relative; worker created with `new Worker('workers/vision.worker.js')`; the app uses hash routes (`#/analyze`) | Works on any sub-path and on localhost; no server-side routes are needed, so no SPA fallback |
 | Previews / rollback | Netlify deploy previews per pull request and one-click "publish a previous deploy" | See sections "Rollback" and "Deploy previews" |
 

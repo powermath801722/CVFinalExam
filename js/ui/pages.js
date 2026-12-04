@@ -158,7 +158,7 @@ export const PAGES = {
       S.repo,
       { label: 'Original project guide', url: GUIDE_URL },
       S.doc('00-research-overview.md', 'research overview'),
-      S.doc('19-literature-review.md', 'literature review (51 publications)'),
+      S.doc('19-literature-review.md', 'literature review (52 publications)'),
       S.doc('18-research-ethics-and-limitations.md', 'ethics and limitations'),
     ],
   },
@@ -1470,7 +1470,7 @@ export function renderResources(container) {
   const count = RESOURCES.reduce((n, c) => n + c.items.length, 0);
   hg.appendChild(el(d, 'p', 'page-summary page-header__subtitle',
     `Every link this project relies on (${count} links): official documentation, datasets, the repository, the original ` +
-    'guide, and the 51 publications of the literature review. Links open in a new tab; this app sends no data to them.'));
+    'guide, and the 52 publications of the literature review. Links open in a new tab; this app sends no data to them.'));
   RESOURCES.forEach((cat, i) => {
     const id = `resources-${i}-${slugify(cat.category)}`;
     const s = el(d, 'section', 'section');

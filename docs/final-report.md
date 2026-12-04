@@ -75,7 +75,7 @@ The application was produced by a team of 16 AI subagents coordinated by one orc
 
 ## 4. Literature review
 
-**Corpus.** [docs/19-literature-review.md](19-literature-review.md) lists 52 publications. All 52 are numbered in the bibliography (section 18), and their DOIs are copied exactly from that file. [docs/19b](19b-citation-verification-log.md) records the verification status of each entry: 46 VERIFIED, 1 VERIFIED (partial) (entry 5, a book chapter with no DOI), and 5 CORRECTED (entries 7, 18, 43, 45 and 46). Two entries have no DOI: entry 41 (a USENIX open-access paper) and entry 47 (a textbook, identified by ISBN).
+**Corpus.** [docs/19-literature-review.md](19-literature-review.md) lists 52 publications. All 52 are numbered in the bibliography (section 18), and their DOIs are copied exactly from that file. [docs/19b](19b-citation-verification-log.md) records the verification status of each entry: 46 VERIFIED, 1 VERIFIED (partial) (entry 5, a book chapter with no DOI), and 5 CORRECTED (entries 7, 18, 43, 45 and 46). Three entries have no DOI: entry 5 (a book chapter with an ACM identifier), entry 41 (a USENIX open-access paper) and entry 47 (a textbook, identified by ISBN). The other 49 entries carry a DOI. The header of docs/19 now states this breakdown. The audit's figure of 50 entries with 50 DOIs is not correct: no entry was removed, and id 21 was split into 21a and 21b when the library was created (commit 95d5a3f).
 
 **Synthesis, as used in this project.** The following six points are the synthesis in docs/19, each with its source.
 
@@ -244,7 +244,7 @@ The formal definitions are in [docs/22-mathematical-reference.md](22-mathematica
 | D24 | Offline-first service worker with cache first and user-chosen update |
 | D25 | Two governing requirement sources (prompt and slides) |
 
-**Versions in use.** Pipeline 1.2.0 (`js/vision/pipeline.js`, `VERSION` at line 24). Application release 1.1.0 (`sw.js`, `RELEASE`). IndexedDB schema 4. OpenCV.js 4.12.0 (`vendor/opencv-4.12.0/`). The README still states older versions (section 19.4).
+**Versions in use.** Pipeline 1.2.0 (`js/vision/pipeline.js`, `VERSION` at line 24). Application release 1.1.0 (`sw.js`, `RELEASE`). IndexedDB schema 4. OpenCV.js 4.12.0 (`vendor/opencv-4.12.0/`). The README was updated to these versions in the doc-fix pass (section 19.4).
 
 ---
 
@@ -400,7 +400,7 @@ Per-job transfer costs are small for the full analysis and larger for the Edge L
 
 ## 15. Limitations
 
-The full, sourced list is [limitations.md](limitations.md), with items L1 to L26. The app shows the same points in its Learn > Limitations page. The items are:
+The full, sourced list is [limitations.md](limitations.md), with items L1 to L33. Items L27 to L33 cover the Edge Lab, the experiments store and offline use, and were added in the doc-fix pass. The app shows the same points in its Learn > Limitations page. The items are:
 
 * **Image data.** L1 analysis is 8-bit only. L2 polarity must be set correctly. L3 quality heuristics are weak on a single image.
 * **Measurements.** L4 pixel units unless calibrated. L5 morphology is not biology. L6 shape measurements have grid biases. L7 minimum-area filtering deletes fragments.
@@ -459,7 +459,7 @@ Each item below is a proposal. None is implemented. The labels say how strong th
 
 The list below is generated from [docs/19-literature-review.md](19-literature-review.md), with each DOI copied exactly from that file. Numbers in square brackets in the text refer to these entries. The three official-documentation entries are copied from [docs/19b](19b-citation-verification-log.md). Bracketed numbers in the text match docs/19.
 
-**Verification status.** [docs/19b](19b-citation-verification-log.md): 46 entries VERIFIED, 1 VERIFIED (partial) (entry 5), 5 CORRECTED (entries 7, 18, 43, 45, 46). Entry 7 keeps the author initials "SR" in docs/19, but docs/19b notes that the initials were not confirmed in a source, so they are [U]. Entry 18 was published online in 2020 and appears in volume 18(1) in 2021; cite 2021 with the volume and issue.
+**Verification status.** [docs/19b](19b-citation-verification-log.md): 46 entries VERIFIED, 1 VERIFIED (partial) (entry 5), 5 CORRECTED (entries 7, 18, 43, 45, 46). The docs/19 entry for entry 7 now marks the initials "SR" as not confirmed in a source, matching docs/19b, so they are [U]. Entry 18 was published online in 2020 and appears in volume 18(1) in 2021; cite 2021 with the volume and issue.
 
 **Links.** External links were not checked. The sandbox could not reach `doi.org` during this review (HTTP status 000 for three sample DOIs), so DOI resolution is not confirmed by Scribe. docs/19b records earlier checks through Crossref [K5 in [known-issues.md](known-issues.md) remains open].
 
@@ -481,7 +481,7 @@ The list below is generated from [docs/19-literature-review.md](19-literature-re
 - [12] Meijering E. Cell segmentation: 50 years down the road [Life Sciences]. IEEE Signal Process Mag. 2012;29(5):140–145. DOI: 10.1109/MSP.2012.2204190 — <https://doi.org/10.1109/MSP.2012.2204190>
 - [5] Zuiderveld K. Contrast limited adaptive histogram equalization. In: Graphics Gems IV. Academic Press; 1994.  — <https://dl.acm.org/doi/10.5555/180895.180940>
 - [6] Pizer SM, Amburn EP, Austin JD, et al. Adaptive histogram equalization and its variations. Comput Vis Graph Image Process. 1987;39(3):355–368. DOI: 10.1016/S0734-189X(87)80186-X — <https://doi.org/10.1016/S0734-189X(87)80186-X>
-- [7] Sternberg SR. Biomedical image processing. Computer (IEEE). 1983;16(1):22–34. DOI: 10.1109/MC.1983.1654163 — <https://doi.org/10.1109/MC.1983.1654163>
+- [7] Sternberg SR [initials not confirmed in a source; see docs/19b entry 7]. Biomedical image processing. Computer (IEEE). 1983;16(1):22–34. DOI: 10.1109/MC.1983.1654163 — <https://doi.org/10.1109/MC.1983.1654163>
 - [8] Tomasi C, Manduchi R. Bilateral filtering for gray and color images. In: Sixth International Conference on Computer Vision (ICCV). 1998:839–846. DOI: 10.1109/ICCV.1998.710815 — <https://doi.org/10.1109/ICCV.1998.710815>
 - [34] Peng T, Thorn K, Schroeder T, et al. A BaSiC tool for background and shading correction of optical microscopy images. Nat Commun. 2017;8:14836. DOI: 10.1038/ncomms14836 — <https://doi.org/10.1038/ncomms14836>
 - [35] Smith K, Li Y, Piccinini F, et al. CIDRE: an illumination-correction method for optical microscopy. Nat Methods. 2015;12(5):404–406. DOI: 10.1038/nmeth.3323 — <https://doi.org/10.1038/nmeth.3323>
@@ -560,18 +560,11 @@ The list below is generated from [docs/19-literature-review.md](19-literature-re
 * **Shared working tree.** During Step 11, Probe ran `git stash` and `git stash pop` in a shared tree. The pop succeeded, and no loss was seen in later diffs, but the operation could have interfered with other agents' uncommitted edits for a few seconds ([test results](test-results.md), section 8).
 * **Concurrent edits during review.** The pre-flight review by Iris ran while other agents edited `docs/22` and moved the vendored path (D19). The review states the line numbers it used ([Iris review](reviews/iris-preflight-formulas.md), header).
 * **Flaky test under load.** One unit group ran for 322 s and failed while other agents ran browser suites at the same time. Clean reruns passed in about 23 s (138 of 138). This is K18, and it is still open.
-* **Missing row.** Row 116 is absent from the handoff log. Rows 115 and 117 are adjacent. The cause is not recorded [U].
+* **Missing row.** Row 116 was absent from the handoff log. The coordinator has recorded it retroactively: it is the step-thumbnail contract, delivered in rows 118 and 119.
 * **Stale statements found while writing this report.** None of these were edited here. They are for Atlas or the owners:
-  * [README.md](../README.md) says IndexedDB schema 3 (it is 4), pipeline 1.1.0 (it is 1.2.0), decisions D1 to D18 (they run to D25), known issues K1 to K15 (they run to K18), and does not mention the Edge Lab, the experiments store or the service worker in its module table.
-  * [docs/00-research-overview.md](00-research-overview.md) says "51 peer-reviewed publications" (docs/19 has 52) and IndexedDB v3.
-  * [docs/17-netlify-deployment.md](17-netlify-deployment.md), section "Decisions", still says "Service worker: none, by design", which D24 superseded.
-  * [docs/validation-report.md](validation-report.md) is titled for pipeline 1.1.0 and does not yet mention the identical 1.2.0 results (section 10.4).
-  * [docs/performance-report.md](performance-report.md), section 10, cites MDN `Performance.timeOrigin` as [D]. That entry is not in docs/19 or docs/19b, so the citation is unsourced [U]. Its section 1 also names kernel `v1157`, while [docs/test-results.md](test-results.md) names `v1252` for a machine of the same family; this may be two machines, or a label error [U].
-  * [docs/22-mathematical-reference.md](22-mathematical-reference.md), Edge detection, cites the OpenCV 4.13.0 reference. The vendored build is 4.12.0 (section 8).
-  * [docs/19-literature-review.md](19-literature-review.md) entry [7] still shows "Sternberg SR", which docs/19b marks as unconfirmed (section 18).
-  * [docs/test-results.md](test-results.md) is a Step 11 snapshot at HEAD `146ec5d`. It predates the rework, which added the Edge Lab, the offline suite and the eight-group run. Its counts are not current.
-  * `sw.js` says `RELEASE = '1.1.0'`, while the pipeline is 1.2.0. The two labels are different things, and the difference is not explained in one place [U].
-  * `docs/known-issues.md` K5 remains open, so external links have not been checked.
+  * Fixed in the doc-fix pass: README (IndexedDB v4, pipeline 1.2.0, D1 to D25, K1 to K18, the Edge Lab, offline and compute-panel modules, the new test commands, and a release-label section); docs/00 (52 publications, IndexedDB v4); docs/17 decisions table (the service-worker row now records D24); docs/19 entry 7 (initials marked unconfirmed, as in docs/19b); docs/22 (a version note on the OpenCV 4.13.0 pages and the 4.12.0 measurement in `tests/edges.test.mjs`); the performance report's timeOrigin citation (now marked [U]); docs/troubleshooting.md v3 references (it is in the precache, so `check-sw --fix` must be re-run).
+  * Still open, outside this report's remit: `js/ui/pages.js` says "51 publications" in two places (lines 152 and 161), while `tests/pages.test.mjs` asserts 52. The app code was not edited. `docs/validation-report.md` (Verity) still has the 1.1.0 title and does not mention the identical 1.2.0 results. `docs/test-results.md` (Probe) is a Step 11 snapshot. `sw.js` has `RELEASE` 1.1.0 while the pipeline is 1.2.0; the labels are now explained in README and section 20.
+  * Known issues added for the unsourced statements: K19 (the assumption text of Welch, Mann–Whitney and Holm, and the triangle threshold, are not in docs/19) and K20 (the faint Canny thumbnail reported by the coordinator, not reproduced).
 * **Earlier audit.** Kestrel's audit at Step 11 ([audit report](audit-report.md)) recorded that matrix reviews were missing for 13 of 16 deliverables, that a final report was missing (H3, which this document addresses), and that 95 numbers were spot-checked with 2 mismatches. It found zero fabricated DOIs (HO 77). The current audit is <<audit summary>>.
 
 ---
@@ -579,6 +572,8 @@ The list below is generated from [docs/19-literature-review.md](19-literature-re
 ## 20. Deployment instructions
 
 **20.1 Status.** **Not yet deployed.** Live Netlify URL: **pending owner's import**. GitHub repository: https://github.com/powermath801722/CVFinalExam (default branch `main`). The work is on the session branch `claude/gracious-ritchie-gqj8mp`. Per CLAUDE.md, the final submission must be merged to `main` and every commit pushed to both the session branch and `main`. Scribe did not verify that the merge and push have been done [U].
+
+**Version labels.** App release 1.1.0 is `RELEASE` in `sw.js`, `APP_VERSION` in `js/db.js` (written into export packages), and the footer in `index.html`. Pipeline 1.2.0 is `VERSION` in `js/vision/pipeline.js`. IndexedDB schema 4 is `DB_VERSION` in `js/db.js`. The three are separate. The release number is 1.1.0 because the app has not been released publicly, and `sw.js` says to bump it for every public release.
 
 **20.2 Standing instruction.** CLAUDE.md says not to deploy to Netlify until everything is complete. The owner must be asked first whether anything needs to be addressed, and then offered an instruction-by-instruction compliance checklist before the repository is imported into Netlify. The checklist is in section 20.7.
 

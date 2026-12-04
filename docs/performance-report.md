@@ -336,7 +336,7 @@ Added for D21 (rework). Pipeline 1.2.0 adds only `edgeDetect`; `analyze`/`qualit
 | `transferMs` | `toWorkerMs + toMainMs` | `result.transferMs` (analyze, edges), `client.lastJob` (all jobs) |
 | `postCallMs`, `decodeMs`, `prepareMs` | main-thread time inside `postMessage`; worker ImageBitmap → canvas/pixels; client snapshot (`createImageBitmap` copy) | `result.transfer` |
 
-Cross-thread values compare `performance.timeOrigin + performance.now()` on both threads [D: MDN `Performance.timeOrigin`];
+Cross-thread values compare `performance.timeOrigin + performance.now()` on both threads (the `Performance.timeOrigin` property; no source for its semantics is recorded in docs/19 or docs/19b, so this is [U]);
 inter-thread clock skew is not independently verified [U], but every measured value was ≥ 0 and `transferMs ≤ roundTripMs`
 (`tests/worker.browser.mjs` S2).
 

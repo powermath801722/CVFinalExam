@@ -194,6 +194,45 @@ All data stays in the browser. An export package (`.msrl.json`) contains the ori
 
 ---
 
+## I. Rework features: Edge Lab, experiments and offline
+
+### L27. Edges are not cell boundaries
+Canny marks where brightness changes fastest in the image. On the synthetic set, isolated nuclei gave closed outlines, but the touching nuclei gave only 16 closed regions for 40 nuclei, and only 65 % of the shared borders had an edge within 2 pixels. Edges also come from halos, shading, dust and compression.
+- **Evidence:** [measured, synthetic], [edge science](edge-lab-science.md) section 2.2; [R] section 2.1; Canny 1986 [51] in [docs/19](19-literature-review.md).
+- **What to do:** count the closed outlines yourself, and work through the "question these edges" list in [edge science](edge-lab-science.md) section 2.4.
+
+### L28. Edge Lab defaults are tuned on synthetic images only
+The defaults (blur kernel 5, thresholds 50 and 150) and the noisy preset (kernel 7) come from a sweep of 450 Canny runs on synthetic images. The photo defaults are a recommendation, not a measurement, because no photographs are bundled.
+- **Evidence:** [measured, synthetic], [edge science](edge-lab-science.md) sections 1.3 and 1.5; sweep recorded in the handoff log, row 110.
+- **What to do:** test the defaults on your own images with the slide-10 experiment design in [edge science](edge-lab-science.md) section 3.
+
+### L29. The Canny step thumbnail can look faint [U]
+A project reviewer reported that the Canny thumbnail looks faint after downscaling. The thumbnails are reduced with INTER_AREA (`js/vision/pipeline.js` line 226; [docs/22](22-mathematical-reference.md) item 7), which averages thin one-pixel lines over each block, so a line can look lighter. This is a plausible cause [H]. The observation has not been reproduced or measured in this repository, and it is tracked as K20 in [known issues](known-issues.md).
+- **Evidence:** `js/vision/pipeline.js` line 226; handoff rows 119 and 121 (thumbnails added and visually checked at 1440 and 390 px; the faintness is not recorded there).
+- **What to do:** compare the thumbnail with the full-size edge preview, and report a screenshot if the thumbnail misleads you.
+
+### L30. Experiments are browser-local, and they add to the export size
+A saved experiment holds an image reference or copy, an edge PNG, the thresholds and the timings. They live in the IndexedDB `experiments` store (schema version 4), so clearing the site data removes them. Export packages include them, so a package with many experiments reaches the 400 MiB export limit sooner.
+- **Evidence:** decision D23 in the [decision log](decision-log.md); [docs/16](16-indexeddb-research-archive.md), section "Experiments (v4, Edge Lab)"; K6 in [known issues](known-issues.md); L18 and L19 above. The size effect follows from the fields listed in D23 and is not measured [R].
+- **What to do:** export after each session, and check the export size before you share a package.
+
+### L31. Offline use needs one online visit first
+The service worker caches the app after a successful online visit. A reload or a new tab with no network before that visit shows the browser's own error page.
+- **Evidence:** D24 in the [decision log](decision-log.md); [docs/17](17-netlify-deployment.md), section "Service worker and offline checks"; [troubleshooting](troubleshooting.md) category 19 ("No first visit was made online, so nothing is cached yet").
+- **What to do:** open the app online once, and wait until the page reports that the app is cached before you go offline.
+
+### L32. Only precached files work offline; other requests get a 503
+While offline, a file that is not in the precache list returns HTTP 503. The list is generated from the app's files, so a new file is missing until the list is regenerated.
+- **Evidence:** `sw.js` (the 503 response, about line 169; 73 precached entries); [docs/17](17-netlify-deployment.md), section "Service worker and offline checks" ("a file outside the precache gets a 503 response").
+- **What to do:** after editing a precached file, run `node tools/check-sw.mjs --fix` before release.
+
+### L33. Offline behaviour is tested on a local server only
+The offline checks ran in Chromium against `tools/serve.mjs` (`tests/offline.browser.mjs`; handoff row 113). They did not run on the Netlify site, which has not been deployed. Firefox and Safari were not tested (K4). [troubleshooting](troubleshooting.md) category 19 lists a private window, and a browser without service-worker support, as likely reasons offline mode is unavailable.
+- **Evidence:** handoff row 113; [docs/17](17-netlify-deployment.md) section "Service worker and offline checks"; [troubleshooting](troubleshooting.md) category 19; K4 and L21 above.
+- **What to do:** check offline use on the deployed site in Chromium before relying on it, and use a normal (not private) window.
+
+---
+
 ## H. Known open items (summary)
 
 | ID | Open item | Where |

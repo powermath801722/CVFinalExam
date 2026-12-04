@@ -12,6 +12,8 @@
 * Bilateral: `I'(p) = (1/W) Σ_q G_σs(‖p−q‖) G_σr(|I_p − I_q|) I_q`.
 
 ## Edge detection: Gaussian blur + Canny (Edge Lab, `edgeDetect`, D22)
+
+**Version note (doc-fix pass).** [D] The OpenCV reference pages in the Sources line below (4.13.0 tree, opened 2026-12-04) describe the Canny and GaussianBlur behaviour used here, including the hysteresis between the low and high thresholds (docs/19b entry D12 records the 4.x alias). [measured, synthetic] The vendored 4.12.0 build was measured directly: `tests/edges.test.mjs` asserts `opencv` = 4.12.0 and `pipelineVersion` = 1.2.0 (line 186), and its tests check edge counts, threshold monotonicity and blur behaviour on synthetic images (lines 86 to 167). The numbers in this section come from that build.
 Sources: [D] OpenCV 4.13.0 reference, `cv::Canny` (https://docs.opencv.org/4.13.0/dd/d1a/group__imgproc__feature.html) and
 `cv::GaussianBlur` / `cv::getGaussianKernel` / `cv::Sobel` (https://docs.opencv.org/4.13.0/d4/d86/group__imgproc__filter.html),
 both opened 2026-12-04; [E] Gonzalez & Woods [47] (textbook treatment of gradient operators and the Canny detector).
@@ -20,11 +22,27 @@ downscale to maxSide] → G_σ * Y → Canny(low, high, aperture 3, L1|L2)`. All
 4.12.0 unless marked otherwise (`node --test tests/edges.test.mjs`, docs/13 "Edge Lab").
 
 1. **Gaussian smoothing.** `S = G_σ * Y`, with the separable kernel `G_i = α·exp(−(i − (k−1)/2)² / 2σ²)`, `i = 0…k−1`, α
-   normalising `Σ G_i = 1` [D]. The Edge Lab passes an explicit odd `k = blurKsize` (1–31). With `blurSigma = 0`, OpenCV derives
-   `σ = 0.3·((k − 1)/2 − 1) + 0.8` [D], so k = 3 → σ = 0.8, k = 5 → σ = 1.1, k = 7 → σ = 1.4. A 1×1 kernel is the identity
-   (measured bit-exact for σ = 0, 3, 10), so `blurKsize 1` means "no blur". Smoothing lowers noise variance before
-   differentiation (measured: noisy discs, noise SD ≈ 20, 5554 edge pixels at k = 1 → 592 at k = 5) but also lowers and widens
-   the gradient of real steps and can merge nearby edges.
+   normalising `Σ G_i = 1` [D]. The Edge Lab passes an explicit odd `k = blurKsize` (1–31). For `blurSigma = 0` the docs say
+   OpenCV derives `σ = 0.3·((k − 1)/2 − 1) + 0.8` [D] (k = 3 → 0.8, k = 5 → 1.1, k = 7 → 1.4, k = 9 → 1.7). **This build does
+   not use that formula for small kernels.** Measured [measured, OpenCV.js 4.12.0, Node v22.23.5; impulse response of
+   `GaussianBlur(Size(k,1), 0, 0)` on a 32F row, and 8U comparison on a 256² pseudo-random image; script
+   `node --test tests/opencv-api.test.mjs`, test "GaussianBlur σ = 0 uses fixed kernel tables"]:
+
+   | k | σ = 0 kernel actually used (32F) | formula kernel (σ from k) | 8-bit result, σ = 0 vs explicit formula σ |
+   |---|---|---|---|
+   | 3 | `[1, 2, 1]/4` = 0.25 0.5 0.25 | 0.239 0.522 0.239 (σ 0.8) | max \|Δ\| 6 grey levels, 83.7 % of pixels differ |
+   | 5 | `[1, 4, 6, 4, 1]/16` | 0.0708 0.2445 0.3695 … (σ 1.1) | max \|Δ\| 4, 60.0 % differ |
+   | 7 | `[2, 7, 14, 18, 14, 7, 2]/64` | 0.0290 0.1038 0.2232 0.2880 … (σ 1.4) | max \|Δ\| 3, 49.4 % differ |
+   | 9 | `[4, 13, 30, 51, 60, 51, 30, 13, 4]/256` (32F) | max \|Δw\| 0.002 (σ 1.7) | **identical** (0 pixels differ) |
+   | 11 | formula (max \|Δw\| 5·10⁻⁹, σ 2.0) | — | — |
+
+   So for the Edge Lab default (k = 5, σ = 0) the blur is the **binomial** `[1,4,6,4,1]/16` filter (σ_eff = 1.0, the binomial
+   variance n/4 with n = 4) rather than a σ = 1.1 Gaussian. The difference is small (≤ 4 grey levels on pure noise) but real, and
+   it is why `blurSigma = 0` and an explicit σ do not give identical results for k ≤ 7. [U] Why k = 9 is a table in 32F but matches
+   the formula in 8U was not investigated. A 1×1 kernel is the identity (measured bit-exact for σ = 0, 3, 10), so `blurKsize 1`
+   means "no blur". Smoothing lowers noise variance before differentiation (measured: noisy discs, noise SD ≈ 20, 5554 edge
+   pixels at k = 1 → 592 at k = 5) but also lowers and widens the gradient of real steps and can merge nearby edges.
+   `docs/edge-lab-science.md` §1.4 discloses the same deviation.
 2. **Gradient (Sobel, 3×3).** `Gx = K_x * S`, `Gy = K_y * S` with `K_x = [[−1,0,1],[−2,0,2],[−1,0,1]]`, `K_y = K_xᵀ` [D]; the
    Sobel kernel is itself a smoothing (1-2-1) × difference filter [D]. Scale [derived]: an ideal step of height h gives
    `|Gx| = (1+2+1)·h = 4h` at the pixels beside it, i.e. up to 1020 for a 0→255 step. That is why the thresholds range 0–500 and

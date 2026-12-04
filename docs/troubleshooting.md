@@ -835,7 +835,7 @@ Panel names are [U] until checked in a browser; the steps are read-only unless s
 4. Read-only checks you can paste:
    - `await navigator.storage.estimate()` — usage and quota.
    - `await navigator.storage.persisted()` — persistence granted or not.
-   - `await indexedDB.databases()` — name and version (expect `microscope-lab`, version 3).
+   - `await indexedDB.databases()` — name and version (expect `microscope-lab`, version 4).
    - `(await import('/js/db.js')).listProjects()` — lists projects (same module instance as the app).
 
 The OpenCV.js module is not exposed on the page; `cv` exists only in the worker.
@@ -847,7 +847,7 @@ The OpenCV.js module is not exposed on the page; `cv` exists only in the worker.
 
 ### 5.3 IndexedDB inspection
 
-- Application → IndexedDB → `microscope-lab`. Version 3.
+- Application → IndexedDB → `microscope-lab`. Version 4.
 - Object stores and indexes (from `js/db.js`):
   - `projects` (index `byCreated`)
   - `images` (`byProject`, `byGroup`, `bySha`)

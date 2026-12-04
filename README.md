@@ -20,7 +20,7 @@ against exact synthetic masks). No feature is validated on real annotated micros
 
 ## Features by module
 
-The app has eight working modules, plus the Learn pages and the Resources page. Routes are listed in
+The app has the working modules below, plus the Learn pages and the Resources page. Routes are listed in
 [docs/architecture.md](docs/architecture.md) section 6.
 
 | Module | What it does | Status | Scope and honest limits |
@@ -33,6 +33,9 @@ The app has eight working modules, plus the Learn pages and the Resources page. 
 | **Quantify** (`js/ui/view-quant.js`, `js/stats.js`) | Replicate-aware summaries, histogram, SuperPlot, group comparison with Welch and Mann-Whitney tests, effect sizes, Holm correction and a confounding checklist. | Implemented; Tested (`tests/stats.test.mjs`) | Statistics use biological replicates, not cells. At least 2 biological replicates per group are needed for inference (D8). Results are exploratory. Segmentation uncertainty is not included. |
 | **Validate** (`js/ui/view-validate.js`, `js/validation.js`) | Compares an analysis with a reference mask: Dice, IoU, object F1 at IoU > 0.5, DSB score, boundary F1, merges and splits. | Implemented; Tested (`tests/validation.test.mjs`); Validated (synthetic) | Reference masks are imported as PNG. There is no in-app drawing canvas (K12). One image is not a validation set. |
 | **Archive** (`js/ui/view-archive.js`, `js/db.js`, `js/provenance.js`) | Lists the history, reproduces past analyses, exports and imports project packages (`.msrl.json`), verifies hashes, shows storage use and offers recovery actions. | Implemented; Tested (`tests/provenance.test.mjs`, `tests/db.browser.mjs`) | IndexedDB is evictable by the browser; export to keep data (see limitations). Chromium only in tests (K4). Export packages are size-limited (K6). |
+| **Edge Lab** (`js/ui/view-edges.js`, `edgeDetect` in `js/vision/pipeline.js`) | The five-step Canny path (imread, cvtColor, GaussianBlur, Canny, imshow) with live thresholds, per-step thumbnails, saved experiments and a side-by-side compare. | Implemented; Tested (`tests/edges.test.mjs`, `tests/edges.browser.mjs`) | Edges are clues, not cell boundaries. Canny is not used by any segmentation or quality metric. Defaults are measured on synthetic images only (L27, L28). |
+| **Compute panel** (`js/ui/compute-panel.js`, "How this page computes" in the Edge Lab) | Shows which parts run in JavaScript, WebAssembly and IndexedDB, and the startup, copy and per-step times measured on this device. | Implemented; the Edge Lab scenarios are in `tests/e2e/e2e.mjs` | The numbers describe this device only. Missing values read "n/a". |
+| **Offline and updates** (`js/ui/offline.js`, `sw.js`, `js/sw-register.js`) | Caches the app, the worker and OpenCV.js for offline use; shows an offline pill and an "Update available" banner; Archive reports offline readiness. | Implemented; Tested (`tests/offline.browser.mjs`) | Needs one online visit first; only precached files work offline (L31, L32). Tested on a local server in Chromium only (L33). |
 
 Learn pages (`#/learn/...`) explain the method, its limits and the evidence. The Resources page (`#/resources`) lists
 links to the references and standards the project uses.
@@ -42,14 +45,22 @@ links to the references and standards the project uses.
 - **OpenCV.js 4.12.0** is vendored at `vendor/opencv-4.12.0/opencv.js` (single-threaded, WebAssembly embedded). It runs in **one
   Web Worker** (`workers/vision.worker.js`). Requests are serial, with a watchdog, cancel by terminate and respawn, and
   pre-flight size checks. See [docs/architecture.md](docs/architecture.md) sections 1–3 and decisions D1, D2, D15.
-- The image-processing pipeline is pure JavaScript and OpenCV calls in `js/vision/pipeline.js` (version 1.1.0). The
+- The image-processing pipeline is pure JavaScript and OpenCV calls in `js/vision/pipeline.js` (pipeline version 1.2.0; see [Version labels](#version-labels)). The
   same file is used by the worker and by the Node tests and benchmarks.
-- **IndexedDB** database `microscope-lab`, schema version **3** (`js/db.js`). Originals are stored immutably with SHA-256.
+- **IndexedDB** database `microscope-lab`, schema version **4** (`js/db.js`; v4 adds the `experiments` store used by the Edge Lab). Originals are stored immutably with SHA-256.
   Label masks use a 24-bit PNG encoding (`js/labels.js`).
 - **Static Netlify site.** No build step, no server, no backend, no analytics, no third-party requests, no API keys.
   The page's Content Security Policy is strict (`script-src 'self'`). The worker's response allows `'unsafe-eval'`
   because the OpenCV.js Embind glue needs it (D2). The worker never evaluates user input.
 - Every `cv.Mat` is deleted in a `finally` block. Statistics are replicate-aware.
+
+## Version labels
+
+Three version numbers appear in the project. They are separate.
+
+- **App release 1.1.0**: `RELEASE` in `sw.js`, `APP_VERSION` in `js/db.js` (written into export packages as `appVersion`), and the footer in `index.html`. The release number is still 1.1.0 because the app has not been released publicly; `sw.js` says to bump it for every public release.
+- **Pipeline 1.2.0**: `VERSION` in `js/vision/pipeline.js`. It labels the analysis algorithm and is stored with each result. Version 1.2.0 added the Edge Lab `edgeDetect`; the segmentation and quality outputs are unchanged from 1.1.0.
+- **IndexedDB schema 4**: `DB_VERSION` in `js/db.js`. It is the database layout, separate from both of the above.
 
 ## Quick start (run locally)
 
@@ -85,7 +96,11 @@ the other commands are documented here, not re-run, so their results are not cla
 | `node tests/run.mjs` | Unit tests (`node --test tests/*.test.mjs`), IndexedDB and PNG labels in Chromium, worker and OpenCV.js in Chromium. Prints a PASS/FAIL summary. | Node 22; the `playwright` npm package with Chromium. The repo has no `package.json`, so install it yourself [U exact steps]. |
 | `node tests/run.mjs --e2e` | The above plus the end-to-end suite `tests/e2e/e2e.mjs` (Playwright, served by `tools/serve.mjs`). | As above. |
 | `node --test tests/pages.test.mjs` | In-app pages: every Learn page and the Resources links render. | Node 22 only. |
-| `node benchmarks/run-validation.mjs` | Reproduces the synthetic validation (test split, seeds 11–13, 39 images). About 90 s. Writes `benchmarks/results/validation-1.1.0.json`. | Needs the data first: `python3 tests/fixtures/generate.py --validation` (python3, numpy, opencv-python; versions in the manifest). |
+| `node tests/edges.browser.mjs` | Edge Lab in Chromium: the five-step path on an OffscreenCanvas, Mat accounting and the fallbacks. | Playwright and Chromium, as for the other browser tests. |
+| `node tests/offline.browser.mjs` | Offline first visit, offline reload, the update banner, and that no request reaches the server while offline. | Playwright and Chromium. |
+| `node tests/troubleshooting.browser.mjs` | Browser checks for the failure categories and recovery actions in `docs/troubleshooting.md` (`--only N` runs one category). | Playwright and Chromium. |
+| `node tools/check-sw.mjs` | The service-worker precache digest matches the precached files, and `/sw.js` is `must-revalidate`. Run it after any edit to a precached file; `--fix` rewrites the digest. | Node 22. |
+| `node benchmarks/run-validation.mjs` | Reproduces the synthetic validation (test split, seeds 11–13, 39 images). About 90 s. Writes the file named by `--out`. The committed results are `benchmarks/results/validation-1.1.0.json` and `validation-1.2.0.json`, which differ only in version fields. | Needs the data first: `python3 tests/fixtures/generate.py --validation` (python3, numpy, opencv-python; versions in the manifest). |
 | `node benchmarks/bench.mjs` | Node timing and memory benchmark of the pipeline. Writes `benchmarks/results/node-bench.json`. | Node 22. |
 | `node tools/contrast-check.mjs` | WCAG 2.2 contrast gate for the colour tokens in `css/app.css`. Exit code 1 on failure. | Node 22. |
 | `node tools/check-headers.mjs` | Checks that the headers produced by `netlify.toml` are as designed. | Node 22. |
@@ -96,7 +111,7 @@ worker 30/30, E2E 18/18; [docs/audit-report.md](docs/audit-report.md) §2). This
 
 ## Validation: headline numbers
 
-All numbers below are **[measured, synthetic]**. They come from the frozen test split of pipeline 1.1.0 on the synthetic
+All numbers below are **[measured, synthetic]**. They come from the frozen test split of pipeline 1.1.0 (pipeline 1.2.0 gives identical results) on the synthetic
 images, not from real microscopy. Full method, tables and limitations are in
 [docs/validation-report.md](docs/validation-report.md).
 
@@ -120,6 +135,9 @@ Learn > Limitations (`#/learn/limitations`). In short:
 - Shape measurements have grid biases, worst for small objects.
 - Statistics exclude segmentation uncertainty and are exploratory; they need biological replicates.
 - Browser storage (IndexedDB) can be cleared. Export your projects.
+- Edges are clues, not cell boundaries. The Edge Lab defaults are tuned on synthetic images only (L27, L28).
+- Saved Edge Lab experiments live only in this browser and add to export size (L30).
+- Offline use needs one online visit first; only precached files work offline, and the checks ran on a local server only (L31 to L33).
 
 ## Privacy
 
@@ -131,6 +149,7 @@ masks, parameters, hashes and metadata (including any notes you entered). Check 
 
 ```
 index.html                 single-page app shell
+sw.js                      service worker: precache and cache-first offline use (`tools/check-sw.mjs`)
 css/app.css                design tokens (light/dark), components
 js/app.js, js/router.js    bootstrap, hash router, status pill
 js/ui/*.js                 views (view-*.js), charts, dialogs, pages.js (Learn and Resources content)
@@ -149,8 +168,8 @@ knowledge/                 per-agent knowledge folders and shared sources (knowl
 netlify.toml               publish = ".", no build, HTTP headers
 ```
 
-Project records: [docs/architecture.md](docs/architecture.md) · [docs/decision-log.md](docs/decision-log.md) (D1–D18) ·
-[docs/known-issues.md](docs/known-issues.md) (K1–K15) · [docs/validation-report.md](docs/validation-report.md) ·
+Project records: [docs/architecture.md](docs/architecture.md) · [docs/decision-log.md](docs/decision-log.md) (D1–D25) ·
+[docs/known-issues.md](docs/known-issues.md) (K1–K18) · [docs/validation-report.md](docs/validation-report.md) ·
 [docs/handoff-log.md](docs/handoff-log.md).
 
 ## How this project was built: the agent team
