@@ -109,3 +109,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 101 | 12 | Scribe → Atlas | troubleshooting.md, ux-flows.md, docs/16 quote Juno's new strings | Doc sync | Accepted; links 265/0 broken |
 | 102 | 12 | Probe → Atlas | tests/troubleshooting.browser.mjs (30 scenarios: cats 1–18 + recovery; 29 pass, 1 skip = real Netlify deploy failure), run.mjs 5th group | Failure-category tests | Accepted; 2 standalone runs + run.mjs --e2e 5/5 (Probe). Product findings → Juno: Retry during recovery is a no-op; corrupt PNG gets the 64-Mpx message; import-too-large/abort wording |
 | 103 | 12 | Juno → Atlas | status.js (_whenReady retry, db-interrupted template, import-too-large prefix), images.js (validated PNG IHDR+CRC / JPEG SOF), tests updated | Probe findings 1–4 | Accepted; troubleshooting 29/0/1 skip, E2E 23/23, run.mjs --e2e 5/5 (Juno) |
+| 104 | 12 | Scribe → Atlas | troubleshooting.md per-category test commands + simulation levels; final string sync | Step 12 docs | Accepted |
+| 105 | 12 | Atlas | docs/step-12-troubleshooting-summary.md; K18 | Step 12 closed | run.mjs --e2e 5/5 (after one load-induced unit failure, K18) |
