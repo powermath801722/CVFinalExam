@@ -44,8 +44,9 @@ const PAGE_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-s
 const WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; base-uri 'none'";
 // Vendored OpenCV.js (D19): the version is in the path; the pin is the SHA256 file next to the file.
 const VENDOR_DIR = 'vendor/opencv-4.12.0';
-const REVALIDATE = /^public, max-age=0, must-revalidate$/;
-const IMMUTABLE = /^public, max-age=31536000, immutable$/;
+// Directives compared as a set: Netlify serves "public,max-age=0,must-revalidate" (no spaces) — same meaning (live check, row 145).
+const REVALIDATE = /^public,\s*max-age=0,\s*must-revalidate$/i;
+const IMMUTABLE = /^public,\s*max-age=31536000,\s*immutable$/i;
 
 let fails = 0, warns = 0, passes = 0;
 const pass = m => { passes++; console.log(`PASS  ${m}`); };

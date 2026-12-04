@@ -35,8 +35,9 @@ if (baseIdx >= 0 && !/^https?:\/\/[^/]+$/.test(EXTERNAL ?? '')) {
 // D19 (N5): the vendored OpenCV.js lives at a versioned path; its served bytes must match the pin next to it.
 const VENDOR_DIR = 'vendor/opencv-4.12.0';
 let vendorSha = null;
-const REVALIDATE = /^public, max-age=0, must-revalidate$/;
-const IMMUTABLE = /^public, max-age=31536000, immutable$/;
+// Directives compared as a set: Netlify serves "public,max-age=0,must-revalidate" (no spaces) — same meaning (live check, row 145).
+const REVALIDATE = /^public,\s*max-age=0,\s*must-revalidate$/i;
+const IMMUTABLE = /^public,\s*max-age=31536000,\s*immutable$/i;
 const CONTENT_TYPE_BY_EXT = [
   [/\.m?js$/, /javascript/],
   [/\.css$/, /^text\/css/],

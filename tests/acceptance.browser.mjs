@@ -73,7 +73,10 @@ const INIT = () => {
     };
   };
 async function newContext(tag, opts = {}) {
-  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, ...opts });
+  // Live runs behind an HTTPS proxy: route the context (and its APIRequestContext) through it (row 145).
+  const px = process.env.HTTPS_PROXY || process.env.https_proxy;
+  const viaProxy = px && !/^https?:\/\/(127\.0\.0\.1|localhost)/.test(BASE) ? { proxy: { server: px }, ignoreHTTPSErrors: true } : {};
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, ...viaProxy, ...opts });
   contexts.push(context);
   await context.addInitScript(INIT);
   context.on('request', r => { let b = 0; try { const pd = r.postDataBuffer(); b = pd ? pd.length : 0; } catch { /* none */ } net.push({ tag, url: r.url(), method: r.method(), bodyBytes: b }); });
@@ -1598,7 +1601,7 @@ check('S5', 'Slide 5: end-to-end speed measured and shown - startup, copy/transf
 
 check('S6', 'Slide 6: OpenCV.js toolbox - readiness is waited for, cv.Mat -> canvas shows the exact edge map, verified function list, "edges are clues" taught', async () => {
   // readiness: delay opencv.js by 3 s in a new context; the UI must wait, say so, then complete without user action
-  const ctxR = await newContext('readiness'); await ctxR.route('**/opencv.js', async r => { await new Promise(x => setTimeout(x, 3000)); await r.continue(); });
+  const ctxR = await newContext('readiness', { serviceWorkers: 'block' }); /* route() cannot see service-worker-served requests (row 145) */ await ctxR.route('**/opencv.js', async r => { await new Promise(x => setTimeout(x, 15000)); await r.continue(); }); /* 15 s: adding samples over a real network can take > 3 s */
   const pR = await ctxR.newPage(), R = appOn(pR);
   await R.goto('#/edges');
   await pR.getByRole('button', { name: 'Open sample project' }).click();
@@ -1609,7 +1612,7 @@ check('S6', 'Slide 6: OpenCV.js toolbox - readiness is waited for, cv.Mat -> can
   assert(!['init', 'loading'].includes(await pR.evaluate(() => document.getElementById('status-pill').dataset.state)), 'engine ready after the wait');
   await ctxR.close();
   // Analyze page: Run is gated with a stated reason while the engine starts, then becomes available by itself
-  const ctxG = await newContext('readiness2'); await ctxG.route('**/opencv.js', async r => { await new Promise(x => setTimeout(x, 2500)); await r.continue(); });
+  const ctxG = await newContext('readiness2', { serviceWorkers: 'block' }); await ctxG.route('**/opencv.js', async r => { await new Promise(x => setTimeout(x, 15000)); await r.continue(); });
   const pG = await ctxG.newPage(), G = appOn(pG);
   await G.goto('#/edges'); await pG.getByRole('button', { name: 'Open sample project' }).click(); await pG.waitForSelector('#edge-high');
   const gid = decodeURIComponent(pG.url().split('#/edges/')[1]);

@@ -30,7 +30,10 @@ console.log(`${EXTERNAL ? 'external site (BASE)' : 'server'}: ${BASE}`);
 
 // ----------------------------------------------------------------------------------------------- harness
 const browser = await chromium.launch();
-const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+// Live runs behind an HTTPS proxy: route the context's APIRequestContext through it too (handoff row 145).
+const PX = process.env.HTTPS_PROXY || process.env.https_proxy;
+const viaProxy = process.env.BASE && PX ? { proxy: { server: PX }, ignoreHTTPSErrors: true } : {};
+const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, ...viaProxy });
 await context.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`)); });
 const page = await context.newPage();
 const problems = [];
