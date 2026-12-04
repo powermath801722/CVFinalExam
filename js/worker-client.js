@@ -26,7 +26,7 @@ const ERR = (message, reason, extra) => Object.assign(new Error(message), { reas
 // ~N/4 isolated 1-px objects cost +36 B per component (stats + centroids), c ≈ 49 B/px, 870.8 MiB at 4096² vs 856 MiB
 // estimated (K16, Iris N1). No pre-flight term can see the object count; safety there rests on the hard headroom to the build's
 // fixed 1024 MiB WebAssembly.Memory maximum (≥ 153 MiB in every measured case; no trimming, the break never shrinks).
-// The same hard headroom covers the zero-margin original-size term (12971²@1024: peak 853.2 vs estimate 858.3 MiB).
+// The same hard headroom covers the zero-margin original-size term (12971²@1024 worst config: Chromium peak 855.0 vs estimate 858.3 MiB).
 export const LIMITS = Object.freeze({
   maxRgbaBytes: 768 * 1024 * 1024,      // width·height·4
   maxFootprintBytes: 900 * 1000 * 1000, // baseBytes + 5·W·H + (48 [+22 gaussianDivide])·w·h  (w×h = analysis size after maxSide)

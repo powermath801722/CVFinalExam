@@ -32,8 +32,10 @@ Runs in the client at enqueue (Blob: after decode, before posting) and again in 
   `'gaussianDivide'` (W×H original; w×h analysis size after `maxSide`, clamped to 64…4096 as in the pipeline). The `5·W·H` term
   covers the RGBA + grey copies the pipeline holds at original size until the job ends.
 * Coefficients (D15 amendment 2, K8) come from the measured sbrk high-water mark of pipeline 1.1.0, fresh module per case, in Node
-  and Chromium [measured, synthetic]: ≤ 43.4 B/analysis px (top-hat r ≤ 250, bilateral 21, median, CLAHE, adaptive, watershed),
-  ≤ 63.4 with gaussianDivide, 5.00 B/original px, 6.8 MiB static. Every accepted job peaks ≤ 858 MiB; this build's
+  and Chromium [measured, synthetic]: 42–46 B/analysis px (top-hat r ≤ 250, bilateral 21, median, CLAHE, adaptive, invert, close, watershed),
+  ≈ 63–65 with gaussianDivide, 5.00 B/original px (exact, no margin), 6.8 MiB static. Typical and worst-config accepted jobs
+  peak ≤ 858 MiB; pathological content with millions of 1-px objects exceeds the estimate (K16: 870.8 MiB at 4096²) and relies on
+  the ≥ 153 MiB hard headroom; this build's
   `WebAssembly.Memory` maximum is fixed at 1024 MiB. Largest accepted squares and the evidence: `docs/performance-report.md` §5.
 * Rejection: `Error` with `name 'ImageTooLargeError'`, `reason 'too-large'`, `code 'too-large'`, `stage 'preflight'` and a readable
   message. The worker is not restarted; the next job runs normally. `preflight(w, h, maxSide, config?)` and

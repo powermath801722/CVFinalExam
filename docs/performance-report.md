@@ -152,12 +152,16 @@ pre-flight** (5·W·H + 22·w·h = 453 MB < 900 MB) and failed: this is K8.
 Where it goes (default, 4096²; growth per stage in B/analysis px): channel (RGBA Mat + grey) 5.0 · top-hat 2.0 · denoise 1.0 ·
 threshold 1.0 · morphology (32S labels + stats) 8.0 · watershed (32F distance, smoothed copy, markers) 13.0 · measure 0 ·
 QC (M9 top-hat, float buffers) 17.0 = 47.0. gaussianDivide's five 32F temporaries add 21 − 2 = 19–20 B/px over the top-hat. All
-Mats live in the analysis scope until `finally`, so the stage growths add up.
+Mats live in the analysis scope until `finally`, so the stage growths add up. Reading `growthByStageMiB` in
+`benchmarks/mem-peak.mjs` output: the break is sampled when each stage *starts* (`onProgress`), so key *s* holds the growth of the
+stage **before** *s* (`background` = channel, `denoise` = background, …, `preview` = QC); the stage names above are already
+de-shifted. The optional invert Mat (+1 B/px) is created before `mark('background')` and is therefore booked under **channel**.
+QC is 17 B/px at 4096² and 16 B/px at 1024² (allocator reuse of a freed block; Iris N4).
 
 Content dependence (2048², same configs): uniform noise or dense texture change the peak by ≤ +1.8 MiB (≤ 0.45 B/px), e.g.
 default 194.82 (synthetic) / 195.83 (noise, 20598 objects) / 194.97 (dense); 4096² default with noise 762.97 MiB (82757 objects)
-vs 759.01. Fast memory-equivalent configs used in the browser test (`memWorstT`/`memWorstG`: median 5 instead of bilateral, r 25)
-give the same peaks as the heavy ones (793.3 vs 793.3 MiB at 4154²; 766.2 vs 766.16 at 3447²).
+vs 759.01. Fast memory-equivalent configs (`memWorstT`/`memWorstG`: median 5 instead of bilateral, r 25; before Iris N5 added
+invert + closeRadius 1, which cost +3 B/px) give the same peaks as the heavy ones (793.3 vs 793.3 MiB at 4154²; 766.2 vs 766.16 at 3447²).
 
 ### 5.2 Original-size term (originals larger than maxSide; MiB)
 
@@ -172,16 +176,35 @@ give the same peaks as the heavy ones (793.3 vs 793.3 MiB at 4154²; 766.2 vs 76
 | 11800² → 2048² | 844.30 | — |
 | 11000² → 2048² | — | 837.17 |
 
-Fit: peak = 6.77 MiB + **5.00·W·H** + c·w·h with c ≤ **43.4** (default family; 1 B/px of it is the INTER_AREA output) and
-c ≤ **63.4** (gaussianDivide). Persistent-worker fragmentation: an 11-job mixed sequence on one module (13036² @1024, 4096² @4096,
+Fit: peak = 6.77 MiB + **5.00·W·H** + c·w·h (1 B/px of c is the INTER_AREA output when downsampled). Observed c, all below
+the coefficient 48: **44.0–46.0** at the accepted boundaries without gaussianDivide (44.0 at 4154²@4096, 44.3 at 11749²@2048,
+44.2 at 12971²@1024, 43.0 for 4096² heavy; **46.0** with the worst config invert + closeRadius 1, 825.1 MiB at 4154²), and
+≈ 63–65 with gaussianDivide (65.0 with invert + close, 800.0 MiB at 3447²; coefficient 70) [measured, synthetic; Iris review
+`docs/reviews/iris-preflight-formulas.md` §1.3]. The analysis-term margin is therefore ≈ 4 % (48 vs 46), not 10 %.
+Pathological content (K16, below) reaches c ≈ 49. Persistent-worker fragmentation: an 11-job mixed sequence on one module (13036² @1024, 4096² @4096,
 3464² gaussianDivide, 11800² @2048, 4352² heavy top-hat, 11000² gaussianDivide @2048, …) never raised the break above the
 largest single-job peak (860.7 MiB after job 2, unchanged through job 11).
 
 ### 5.3 New pre-flight (js/worker-client.js `LIMITS`, `estimateFootprint`; mirrored in workers/vision.worker.js)
 
 `estimate = 8 MiB + 5·W·H + 48·w·h (+ 22·w·h if background.method = 'gaussianDivide')`; refuse when > 900 MB; RGBA rule
-`W·H·4 > 768 MiB` unchanged. Each coefficient is ≈ 10 % above the measured maximum, so an accepted job peaks ≤ 900 MB = 858 MiB,
-≥ 166 MiB below the fixed 1024 MiB maximum [R: margin covers untested content and allocator variation, not a rebuilt OpenCV].
+`W·H·4 > 768 MiB` unchanged. What the estimate covers:
+
+* **Typical and worst-config content** — every measured accepted case, including the memory-worst config (invert + closeRadius +
+  CLAHE + adaptive 255 + watershed, ± gaussianDivide), peaks ≤ the estimate ≤ 900 MB = 858 MiB.
+* **Margins differ by term.** The analysis term has ≈ 4 % (48 vs 46) and gaussianDivide ≈ 7 % (70 vs 65). The original-size term
+  5·W·H has **no margin**: it is an exact allocation count (RGBA 4 + grey 1). Where it dominates (large originals, small maxSide)
+  the gap between estimate and peak shrinks to 5.1 MiB (12971²@1024: 853.2 vs 858.3 MiB). Safety there rests on the **hard
+  headroom** to the fixed 1024 MiB maximum, not on the estimate (Iris N3).
+* **Known pathological content (K16) exceeds the estimate.** Connected-component stats + centroids cost 36 B per component; an
+  image of isolated 1-px objects on every 2nd row and column (≈ N/4 components, openRadius 0, minArea 0, watershed) reaches
+  c ≈ 49 B/px: 222.77 MiB at 2048² (estimate 220.0) and 870.8 MiB at 4096² with 4,194,304 objects (estimate 856.0 MiB;
+  Iris N1) [measured, synthetic; reproduce with `IMG=dots node benchmarks/mem-peak.mjs dotsWs 4096 4096 4096`]. The object count
+  is unknown before the job runs, so no pre-flight term can see it. Raising the coefficient to 50 would refuse 4096² at full
+  resolution (whose ordinary peak is 759–825 MiB), so it was not done. K16 is protected only by the hard headroom:
+  1024 − 870.8 = **153 MiB**. An object-count cap belongs in the pipeline (Iris N6/N7, future work).
+* **Hard headroom.** ≥ 153 MiB below the ceiling in every case measured, pathological included [R: covers allocator variation,
+  not a rebuilt OpenCV or new full-frame Mats in the pipeline].
 
 Largest accepted inputs (square originals; `node tests/worker.browser.mjs` check "K8 pre-flight boundaries"):
 
@@ -196,19 +219,25 @@ measured 511 MiB default / 671 MiB gaussianDivide). Newly refused compared with 
 1149 MB; measured peak **1015.6 MiB**, 8.4 MiB below the ceiling — it completed before the change, §5.4) and gaussianDivide
 above 3447² at maxSide 4096.
 
-Every boundary case was run to completion [measured, synthetic], peak ≤ estimate:
+Every boundary case was run to completion [measured, synthetic], peak ≤ estimate. Node columns: memory-worst config without
+invert/close (synthetic / noise image). Chromium column: `node tests/worker.browser.mjs` after Iris N5, i.e. **with invert +
+closeRadius 1** on the test's checkerboard image (2026-12-04 run); Iris's Node figures with invert + close are 825.1 MiB (4154²)
+and 800.0 MiB (3447²).
 
-| Case (memory-worst config) | Node peak | Chromium peak (`worker.browser`) | Estimate |
-|---|---|---|---|
-| 4154² top-hat @4096 | 793.3 (synthetic) / 795.25 (noise) | 793.4 MiB, 17.4 s | 858.3 MiB |
-| 3447² gaussianDivide @4096 | 766.2 / 767.54 | 766.2 MiB, 10.5 s | 857.9 MiB |
-| 11749² top-hat @2048 | 842.14 / 841.82 | 843.3 MiB, 5.2 s | 858.2 MiB |
-| 10936² gaussianDivide @2048 | 830.18 / 829.92 | 831.1 MiB, 5.2 s | 858.3 MiB |
-| 12971² top-hat @1024 | 853.2 / 853.17 | 852.0 MiB, 1.8 s | 858.3 MiB |
-| 12792² gaussianDivide @1024 | 850.28 / 850.15 | — | 858.3 MiB |
+| Case | Node peak (no invert/close) | Chromium peak, invert + close | Estimate | Estimate − Chromium peak |
+|---|---|---|---|---|
+| 4154² top-hat @4096 | 793.3 / 795.25 | 841.4 MiB, 16.2 s | 858.3 MiB | 16.9 MiB |
+| 3447² gaussianDivide @4096 | 766.2 / 767.54 | 800.2 MiB, 9.4 s | 857.9 MiB | 57.7 MiB |
+| 11749² top-hat @2048 | 842.14 / 841.82 | 855.3 MiB, 5.0 s | 858.2 MiB | **2.9 MiB** |
+| 10936² gaussianDivide @2048 | 830.18 / 829.92 | 843.1 MiB, 5.0 s | 858.3 MiB | 15.2 MiB |
+| 12971² top-hat @1024 | 853.2 / 853.17 | 855.0 MiB, 1.9 s | 858.3 MiB | 3.3 MiB |
+| 12792² gaussianDivide @1024 | 850.28 / 850.15 | — | 858.3 MiB | — |
 
 Chromium and Node agree to 0.1 MiB on identical pixels (§3.2 peaks 194.8 / 759.0 / 775.0 / 766.2 vs §5.1). Worst accepted peak
-measured: **853.2 MiB**.
+measured with ordinary content: **855.3 MiB** (Chromium, 11749²@2048, worst config), 2.9 MiB under its estimate. At the large-
+original boundaries the estimate is nearly exact (the 5·W·H term has no margin, N3); the 168 MiB hard headroom to 1024 MiB is
+what protects them. Pathological content (K16): **870.77 MiB** at 4096², above its 856.0 MiB estimate and 153 MiB below the
+ceiling (reproduced 2026-12-04, Node, 73.3 s, 4,194,304 objects).
 
 Not budgeted [U]: JavaScript-side memory outside the Wasm heap (the caller's RGBA, the worker's OffscreenCanvas + ImageData copy,
 result `labels`/`processed` arrays). The 11749²–12971² cases (552–673 MB RGBA) completed in headless Chromium 158 on a 15.7 GB
