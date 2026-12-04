@@ -91,7 +91,7 @@ the other commands are documented here, not re-run, so their results are not cla
 | `node tools/check-headers.mjs` | Checks that the headers produced by `netlify.toml` are as designed. | Node 22. |
 | `python3 knowledge/docs-writer/examples/02_check_links.py` | Relative links and anchors in `docs/*.md`. External links are not checked. | python3 standard library. |
 
-Recorded results: `node tests/run.mjs --e2e` passed in the Step 11 audit on 2026-12-03 (unit 133/133, IndexedDB 28/28,
+Recorded results: `node tests/run.mjs --e2e` passed in the Step 11 test run on 2026-12-04 (docs/test-results.md) (unit 138/138, IndexedDB 28/28,
 worker 30/30, E2E 18/18; [docs/audit-report.md](docs/audit-report.md) §2). This README did not re-run it.
 
 ## Validation: headline numbers

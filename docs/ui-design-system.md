@@ -103,7 +103,7 @@ error toasts) · `.popover.glass`.
 image layers and chart SVG opt out), `print`.
 
 ## Verification (2026-12-03, node v22.23.5)
-* `node tools/contrast-check.mjs` → **183/183 checks pass**, exit 0 (both themes; text ≥ 4.5:1, UI ≥ 3:1, glass and HUD over pure
+* `node tools/contrast-check.mjs` → **191/191 checks pass**, exit 0 (both themes; text ≥ 4.5:1, UI ≥ 3:1, glass and HUD over pure
   black and white, overlay stroke vs halo, dark blocks identical). First run failed one pair: light `--border-strong` #7c7c80 on light
   glass over black 2.86:1 → token changed to #6e6e73 (3.49:1).
 * Chromium (Playwright 1.63) smoke test of a scratch page under `style-src 'self'`: tokens switch with `colorScheme` and
