@@ -40,7 +40,7 @@ export async function mount(ctx, route, root) {
   const out = h('div', { class: 'stack' });
   const saveBtn = actionButton('Save this validation', () => save(), 'btn');
   saveBtn.hidden = true;
-  const fileInput = h('input', { type: 'file', accept: 'image/png,.png', class: 'visually-hidden', id: 'val-file', tabindex: -1 });
+  const fileInput = h('input', { type: 'file', accept: 'image/png,.png', class: 'visually-hidden', id: 'val-file', tabindex: -1, 'aria-label': 'Import a PNG mask' });
   const importBtn = actionButton('Import a PNG mask…', () => fileInput.click());
   const gate = gatedButton('Run default analysis now', { cls: 'btn', reason: () => st.blockReason(), run: () => runNow() });
   disposers.push(ctx.onStatus(() => gate.refresh()));

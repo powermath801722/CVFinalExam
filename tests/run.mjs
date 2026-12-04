@@ -3,7 +3,7 @@
 //   2. browser:     node tests/db.browser.mjs, node tests/worker.browser.mjs, node tests/edges.browser.mjs   (Playwright Chromium)
 // The end-to-end suite and the troubleshooting suite (STEP 12: one scenario per failure category + recovery UI) are separate
 // because they are slower; pass --e2e to include them (node tests/e2e/e2e.mjs, node tests/troubleshooting.browser.mjs), plus the
-// D24 offline checks: node tools/check-sw.mjs (PRECACHE/ASSET_DIGEST gate; fix with --fix) and node tests/offline.browser.mjs.
+// STEP 13 acceptance suite (tests/acceptance.browser.mjs, BASE=<origin> for the post-deploy run), plus the D24 offline checks: node tools/check-sw.mjs (PRECACHE/ASSET_DIGEST gate; fix with --fix) and node tests/offline.browser.mjs.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ const steps = [
   ...(withE2E ? [{ name: 'end-to-end (tests/e2e/e2e.mjs)', args: ['tests/e2e/e2e.mjs'] },
     { name: 'troubleshooting: 18 failure categories + recovery UI in Chromium (tests/troubleshooting.browser.mjs)', args: ['tests/troubleshooting.browser.mjs'] },
     { name: 'service worker PRECACHE + ASSET_DIGEST in sync with the app (tools/check-sw.mjs)', args: ['tools/check-sw.mjs'] },
+    { name: 'STEP 13 acceptance: one check per bullet of assignment sections A, C, D and per masterclass slide S1-S10, real UI in Chromium (tests/acceptance.browser.mjs; writes docs/acceptance-results.md)', args: ['tests/acceptance.browser.mjs'] },
     { name: 'offline: service worker cache-first, offline reload/new tab/worker/analysis/edges/IndexedDB, update flow, Chromium (tests/offline.browser.mjs)', args: ['tests/offline.browser.mjs'] }] : []),
 ];
 

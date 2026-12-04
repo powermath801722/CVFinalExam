@@ -78,7 +78,7 @@ export async function mount(ctx, route, root) {
     const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'tabular', text: v })];
     sumHost.replaceChildren(h('h2', { class: 'card__title', text: `${label} (${unit}) — descriptive summary of ${fmt.int(vals.length)} objects` }),
       h('dl', { class: 'qc-list' }, ...row('Mean', fmt.f(d.mean, 3)), ...row('SD', fmt.f(d.sd, 3)), ...row('Median', fmt.f(d.median, 3)), ...row('IQR', `${fmt.f(d.q1, 3)} to ${fmt.f(d.q3, 3)}`), ...row('Min – max', `${fmt.f(d.min, 3)} to ${fmt.f(d.max, 3)}`)),
-      featSel.value === 'circularity' ? h('p', { class: 'text-small', text: 'Circularity can exceed 1 for small objects and on pixel grids. That is a digitisation artefact, not “rounder than a circle”. See Learn › Morphometry.' }) : null,
+      ...(featSel.value === 'circularity' ? [h('p', { class: 'text-small', text: 'Circularity can exceed 1 for small objects and on pixel grids. That is a digitisation artefact, not “rounder than a circle”. See Learn › Morphometry.' })] : []),
       h('p', { class: 'text-caption text-secondary', text: 'These are statistics over objects within one image, shown to describe the image. They are not replicate-level statistics and must not be used for group inference (see Quantify).' }));
     chartHost.replaceChildren(histogram(vals, { feature: label, unit, title: `Distribution of ${label.toLowerCase()} — ${fmt.int(vals.length)} objects in one image`, subtitle: `Source: ${source.label}. Units: ${unitNote(image)}.` }));
   }
