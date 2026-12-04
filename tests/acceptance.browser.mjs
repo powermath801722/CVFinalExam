@@ -423,15 +423,152 @@ check('A7', 'Cellular morphometry works (areas recounted independently from the 
   assert(chk.n === nb && chk.labelObjects === chk.n && chk.mismatch === 0 && chk.iso === 0, `object table vs recount: ${JSON.stringify(chk)}`);
   // (3) Morphometry page: table rows == count, histogram, CSV export
   await A.route(`#/morphometry/${bimg}`); await A.waitReady();
-  await pageA.locator('table').first().waitFor();
-  const rows = await pageA.locator('table[aria-label="Morphometry objects table"] tbody tr, table:has(caption) tbody tr').count();
-  assert(rows >= nb, `Morphometry shows ${rows} rows for ${nb} objects`);
+  const objTable = pageA.locator('table:has(caption:has-text("Units:"))');
+  await objTable.waitFor();
+  const rows = await objTable.locator('tbody tr').count();
+  assert(rows === nb, `Morphometry shows ${rows} rows for ${nb} objects`);
   const csvFile = await A.download(() => pageA.getByRole('button', { name: 'Export CSV' }).click());
   const csv = fs.readFileSync(csvFile, 'utf8').trim().split('\n');
   assert(csv.length - 1 === nb, `CSV has ${csv.length - 1} data rows for ${nb} objects`);
   assert(/area/i.test(csv[0]) && /perimeter/i.test(csv[0]) && /circularity/i.test(csv[0]), `CSV header: ${csv[0]}`);
   return `disc r=20 (SYNTHETIC): area ${o.area} vs ${trueArea.toFixed(1)}, d_eq ${o.eqDiameter.toFixed(2)} vs 40, circularity ${o.circularity.toFixed(3)}, centroid (${o.cx.toFixed(1)}, ${o.cy.toFixed(1)}); baseline_s1: ${nb} objects, all areas == pixel recount of stored labels, perimeter >= isoperimetric bound; fields ${chk.fields.join(',')}; CSV ${csv.length - 1} rows`;
 }, { needs: ['X0'] });
+
+
+check('A8', 'Image-quality analysis works (known inputs: noise sigma ordering, blur lowers sharpness, clipping reported; UI table)', async () => {
+  await A.route(`#/qc/${state.pid}`); await A.waitReady();
+  await pageA.getByRole('button', { name: 'Measure quality of all images' }).click();
+  await pageA.locator('#view').getByText(/^Measured \d+ images\.$/).waitFor({ timeout: 120000 });
+  const table = pageA.locator('table:has(caption:has-text("Quality metrics"))');
+  const head = await table.locator('thead th').allInnerTexts();
+  const rows = await table.locator('tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(c => c.innerText.replace(/◆|Synthetic/g, '').trim())));
+  const col = re => head.findIndex(h => re.test(h));
+  const cLap = col(/Laplacian/), cNoise = col(/Noise/), cSat = col(/Saturated/), cZero = col(/At zero/), cRank = col(/Focus rank/);
+  assert([cLap, cNoise, cSat, cZero, cRank].every(c => c >= 0), `QC columns present: ${head.join(' | ')}`);
+  const by = Object.fromEntries(rows.map(r => [r[0], { lap: Number(r[cLap].replace(/,/g, '')), noise: Number(r[cNoise]), sat: Number(r[cSat]), zero: Number(r[cZero]), rank: Number(r[cRank]) }]));
+  for (const n of ['baseline_s1.png', 'noisy_s1.png', 'very-noisy_s1.png', 'blurred_s1.png']) assert(by[n] && Number.isFinite(by[n].noise) && Number.isFinite(by[n].lap), `QC row for ${n}: ${JSON.stringify(by[n])}`);
+  // independent ground truth: the generator's recorded background noise (MANIFEST bg_sd, SYNTHETIC); the app's estimate must order the images the same way
+  const man = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(ROOT, 'samples', 'MANIFEST.json'), 'utf8')).images.map(i => [i.file, i]));
+  const order = ['baseline_s1.png', 'noisy_s1.png', 'very-noisy_s1.png'];
+  assert(man[order[0]].bg_sd < man[order[1]].bg_sd && man[order[1]].bg_sd < man[order[2]].bg_sd, `generator noise order in MANIFEST: ${order.map(n => man[n].bg_sd)}`);
+  assert(by[order[0]].noise < by[order[1]].noise && by[order[1]].noise < by[order[2]].noise, `estimated noise sigma follows the generated noise: ${order.map(n => by[n].noise).join(' < ')}`);
+  assert(by['blurred_s1.png'].lap < by['baseline_s1.png'].lap, `Laplacian variance of the blurred image (${by['blurred_s1.png'].lap}) < sharp baseline (${by['baseline_s1.png'].lap})`);
+  assert(by['very-noisy_s1.png'].zero > 5 && by['baseline_s1.png'].zero < 1, `clipping at 0 reported: very-noisy ${by['very-noisy_s1.png'].zero}% vs baseline ${by['baseline_s1.png'].zero}%`);
+  const text = await pageA.locator('#view').innerText();
+  assert(/possible issue/i.test(text) && !/\b(is|are|looks?) (blurry|out of focus)\b/i.test(text), 'issues are worded as "possible", never as a blur verdict');
+  return `SYNTHETIC samples, ${rows.length} images: noise sigma baseline ${by['baseline_s1.png'].noise} < noisy ${by['noisy_s1.png'].noise} < very-noisy ${by['very-noisy_s1.png'].noise} (generator bg_sd ${order.map(n => man[n].bg_sd).join(' < ')}); Laplacian variance blurred ${by['blurred_s1.png'].lap} < baseline ${by['baseline_s1.png'].lap}; clipped-at-0 very-noisy ${by['very-noisy_s1.png'].zero}%. Observation [R]: Laplacian variance also rises with noise (very-noisy ranks "sharpest", rank ${by['very-noisy_s1.png'].rank}); the UI calls focus a "possible issue" heuristic only`;
+}, { needs: ['X0'] });
+
+check('A9', 'Results are visualized (overlay outlines, label colours, SVG histogram with axes/units, data-table alternative)', async () => {
+  await A.route(`#/analyze/${state['id:dense_s1.png']}`); await A.waitReady();
+  const n = await A.runAnalysis();
+  const alpha = await pageA.evaluate(() => { const c = document.querySelector('.viewer__layer--overlay'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) k++; return { k, w: c.width, h: c.height, hidden: c.classList.contains('is-hidden') }; });
+  assert(!alpha.hidden && alpha.k > 500, `overlay canvas is shown with ${alpha.k} drawn pixels (outlines of ${n} objects)`);
+  await pageA.getByRole('radio', { name: 'Labels' }).click();
+  const cols = await pageA.evaluate(() => { const c = document.querySelector('.viewer__layer--after'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const set = new Set(); for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) set.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return set.size; });
+  assert(cols >= 6, `label view uses ${cols} distinct colours for ${n} objects`);
+  await A.route(`#/morphometry/${state['id:dense_s1.png']}`); await A.waitReady();
+  const fig = pageA.locator('figure.chart').first(); await fig.waitFor();
+  const info = await fig.evaluate(f => { const s = f.querySelector('svg'); return { role: s.getAttribute('role'), title: s.querySelector('title').textContent, desc: s.querySelector('desc').textContent, bars: s.querySelectorAll('rect.chart__bar').length, texts: [...s.querySelectorAll('text')].map(t => t.textContent), table: !!f.querySelector('details table') }; });
+  assert(info.role === 'img' && info.title && info.desc.length > 20, `SVG chart has role=img, title and description: ${info.title}`);
+  assert(info.bars >= 3, `${info.bars} histogram bars`);
+  assert(info.texts.some(t => /Area \(px²\)/.test(t)) && info.texts.some(t => /count/i.test(t)), `axis labels with units: ${info.texts.filter(t => /[A-Za-z]/.test(t)).join(' / ')}`);
+  assert(info.table, 'data-table alternative for the chart present');
+  return `SYNTHETIC dense_s1.png: ${n} objects; overlay canvas ${alpha.k} outline pixels; label view ${cols} colours; histogram SVG: ${info.bars} bars, axis "${info.texts.filter(t => /\(/.test(t)).join(', ')}", role=img + <title>/<desc> + data table. (SuperPlot SVG: see A12b)`;
+}, { needs: ['X0'] });
+
+check('A10', 'Annotations and reference masks can be used for validation (import 24-bit label, grey-value and binary PNG masks through the UI)', async () => {
+  const dense = state['id:dense_s1.png'];
+  await A.route(`#/validate/${dense}`); await A.waitReady();
+  const gt = path.join(SAMPLES, 'dense_s1_labels.png');
+  const variants = await pageA.evaluate(async () => {
+    const L = await import('/js/labels.js'); const r = await (await fetch('/samples/synthetic/dense_s1_labels.png')).blob(); const g = await L.pngBlobToLabels(r, { mode: 'rgb24' });
+    const png = async (fn) => { const c = new OffscreenCanvas(g.width, g.height); const x = c.getContext('2d'); const id = x.createImageData(g.width, g.height); for (let i = 0; i < g.labels.length; i++) { const v = fn(g.labels[i]); id.data[4 * i] = v[0]; id.data[4 * i + 1] = v[1]; id.data[4 * i + 2] = v[2]; id.data[4 * i + 3] = 255; } x.putImageData(id, 0, 0); return Array.from(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())); };
+    let maxId = 0; const ids = new Set(); for (const v of g.labels) if (v > 0) ids.add(v);
+    return { n: ids.size, w: g.width, h: g.height, maxId: Math.max(...ids), grey: ids.size <= 255 ? await png(v => [v, v, v]) : null, binary: await png(v => (v > 0 ? [255, 255, 255] : [0, 0, 0])), rgb: await png(v => [v & 255, (v >> 8) & 255, (v >> 16) & 255]) };
+  });
+  assert(variants.grey, 'grey-value variant possible');
+  const imports = {};
+  for (const [kind, bytes] of [['rgb24', variants.rgb], ['grey', variants.grey], ['binary', variants.binary]]) {
+    await pageA.locator('#val-file').setInputFiles({ name: `ref-${kind}.png`, mimeType: 'image/png', buffer: Buffer.from(bytes) });
+    await pageA.locator('#view').getByText(/^Reference imported/).waitFor({ timeout: 20000 });
+    const rec = await A.dbCall(async id => { const db = await import('/js/db.js'), L = await import('/js/labels.js'); const l = await db.listAnnotations(id); const a = l[l.length - 1]; const lab = (await L.pngBlobToLabels(a.labelsBlob, { mode: 'rgb24' })).labels; const ids = new Set(); for (const v of lab) if (v > 0) ids.add(v); return { source: a.source, note: a.note, w: a.width, h: a.height, n: ids.size, size: a.labelsBlob.size, sha: a.labelsSha256 }; }, dense);
+    imports[kind] = rec;
+    await pageA.getByText(kind === 'binary' ? /Converted a binary mask|Reference imported/ : /Reference imported/).first().waitFor();
+    await pageA.waitForTimeout(100);
+  }
+  assert(imports.rgb24.n === variants.n && imports.rgb24.source === 'imported' && imports.rgb24.w === variants.w, `24-bit label PNG keeps all ${variants.n} instances: ${JSON.stringify(imports.rgb24)}`);
+  assert(imports.grey.n === variants.n, `grey-value PNG: one grey value per object -> ${imports.grey.n} of ${variants.n}`);
+  assert(imports.binary.n >= 1 && imports.binary.n <= variants.n && /binary mask|connected/i.test(imports.binary.note || ''), `binary PNG converted by connected components: ${imports.binary.n} objects (<= ${variants.n}; touching objects merge) note "${imports.binary.note}"`);
+  const opts = await pageA.locator('#val-ref option').allInnerTexts();
+  assert(opts.filter(o => /Annotation #/.test(o)).length >= 3 && opts.some(o => /Synthetic ground truth/.test(o)), `reference dropdown lists the stored references: ${opts.join(' | ')}`);
+  return `SYNTHETIC dense_s1 reference (${variants.n} objects) re-imported through the Validate "Import a PNG mask" input as 24-bit labels (${imports.rgb24.n} objects), grey-value (${imports.grey.n}) and binary (${imports.binary.n} after 8-connected components, touching objects merged, user is told); stored in the annotations store with source "imported" + SHA-256; all offered as "Reference mask" in Validate`;
+}, { needs: ['X0'] });
+
+check('A11', 'Segmentation metrics are calculated correctly (analytic known answers; UI == js/validation.js == independent recount; identical mask -> 1)', async () => {
+  // (1) analytic known answers on the library
+  const lib = await pageA.evaluate(async () => {
+    const V = await import('/js/validation.js'); const N = 64;
+    const sq = (x0, y0, s, id = 1) => { const a = new Int32Array(N * N); for (let y = y0; y < y0 + s; y++) for (let x = x0; x < x0 + s; x++) a[y * N + x] = id; return a; };
+    const a = sq(10, 10, 20), b = sq(20, 10, 20);                     // 20x20 squares shifted by 10 px: |A|=|B|=400, |A∩B|=200
+    const half = V.evaluate(a, b, { width: N, height: N }), same = V.evaluate(a, a, { width: N, height: N }), disjoint = V.evaluate(sq(2, 2, 10), sq(40, 40, 10), { width: N, height: N });
+    const two = new Int32Array(N * N); for (let y = 10; y < 30; y++) { for (let x = 10; x < 20; x++) two[y * N + x] = 1; for (let x = 20; x < 30; x++) two[y * N + x] = 2; }
+    const merged = V.evaluate(sq(10, 10, 20), two, { width: N, height: N });
+    return { half: { dice: half.dice, iou: half.iou, objTP: half.objTP }, same: { dice: same.dice, iou: same.iou, objF1: same.objF1, dsb: same.dsb }, disjoint: { dice: disjoint.dice, iou: disjoint.iou, objF1: disjoint.objF1 }, merged: { merges: merged.merges, objTP: merged.objTP, countError: merged.countError } };
+  });
+  const near = (x, y) => Math.abs(x - y) < 1e-12;
+  assert(near(lib.half.dice, 0.5) && near(lib.half.iou, 1 / 3), `half-overlap squares: Dice ${lib.half.dice} (2*200/800 = 0.5), IoU ${lib.half.iou} (200/600 = 1/3)`);
+  assert(lib.half.objTP === 0, 'IoU 1/3 < 0.5 -> not an object match');
+  assert(near(lib.same.dice, 1) && near(lib.same.iou, 1) && near(lib.same.objF1, 1) && near(lib.same.dsb, 1), `identical masks -> 1: ${JSON.stringify(lib.same)}`);
+  assert(lib.disjoint.dice === 0 && lib.disjoint.iou === 0 && lib.disjoint.objF1 === 0, `disjoint masks -> 0: ${JSON.stringify(lib.disjoint)}`);
+  assert(lib.merged.merges === 1 && lib.merged.objTP === 0 && lib.merged.countError === -1, `one prediction covering two references: merge counted, strict IoU>0.5 gives no double match: ${JSON.stringify(lib.merged)}`);
+  // (2) UI numbers == library == independent recount, on a real analysis and two imported references (identical, shifted by 4 px)
+  const bimg = state['id:baseline_s1.png'];
+  await A.route(`#/validate/${bimg}`); await A.waitReady();
+  const readUI = async () => { const t = await pageA.locator('table:has(caption:has-text("Metrics:"))').innerText(); const g = re => Number((re.exec(t) || [])[1]); return { dice: g(/Dice \(pixel overlap\)\s+(\d\.\d{3})/), iou: g(/IoU \(pixel overlap\)\s+(\d\.\d{3})/), objF1: g(/Object F1 \(IoU > 0\.5\)\s+(\d\.\d{3})/), objPrecision: g(/Object precision\s+(\d\.\d{3})/), objRecall: g(/Object recall\s+(\d\.\d{3})/), dsb: g(/DSB score[^\n]*?\s(\d\.\d{3})\s*$/m), countPred: g(/Objects in analysis\s+(\d+)/), countRef: g(/Objects in reference\s+(\d+)/) }; };
+  await pageA.locator('table:has(caption:has-text("Metrics:"))').waitFor({ timeout: 30000 });
+  const ui0 = await readUI();
+  const compare = refSel => pageA.evaluate(async sel => {
+    const db = await import('/js/db.js'), L = await import('/js/labels.js'), V = await import('/js/validation.js');
+    const id = document.getElementById('val-pred').value, rid = document.getElementById('val-ref').value;
+    const a = (await db.listAnalyses({ imageId: sel })).find(x => x.id === id), r = (await db.listAnnotations(sel)).find(x => x.id === rid);
+    const P = (await L.pngBlobToLabels(a.labelsBlob, { mode: 'rgb24' })).labels, R = (await L.pngBlobToLabels(r.labelsBlob, { mode: 'rgb24' })).labels;
+    const lib = V.evaluate(P, R, { width: a.width, height: a.height });
+    // independent recount (own code, same published definitions: Dice 1945 / Jaccard 1912; object match IoU strictly > 0.5)
+    let tp = 0, fp = 0, fn = 0; const pa = new Map(), ra = new Map(), co = new Map();
+    for (let i = 0; i < P.length; i++) { const p = P[i] > 0 ? P[i] : 0, q = R[i] > 0 ? R[i] : 0; if (p) pa.set(p, (pa.get(p) || 0) + 1); if (q) ra.set(q, (ra.get(q) || 0) + 1); if (p && q) { tp++; const k = p * 16777216 + q; co.set(k, (co.get(k) || 0) + 1); } else if (p) fp++; else if (q) fn++; }
+    let m = 0; for (const [k, inter] of co) { const p = Math.floor(k / 16777216), q = k % 16777216; if (inter / (pa.get(p) + ra.get(q) - inter) > 0.5) m++; }
+    const prec = m / pa.size, rec = m / ra.size;
+    return { lib: { dice: lib.dice, iou: lib.iou, objF1: lib.objF1, objPrecision: lib.objPrecision, objRecall: lib.objRecall, dsb: lib.dsb, countPred: lib.countPred, countRef: lib.countRef }, ind: { dice: 2 * tp / (2 * tp + fp + fn), iou: tp / (tp + fp + fn), objF1: 2 * prec * rec / (prec + rec || 1), objPrecision: prec, objRecall: rec, countPred: pa.size, countRef: ra.size }, w: a.width, h: a.height };
+  }, bimg);
+  const r3 = x => Math.round(x * 1000) / 1000, same3 = (u, o) => Object.keys(o).every(k => k === 'dsb' || Math.abs(u[k] - r3(o[k])) < 1e-9);
+  const c0 = await compare();
+  assert(same3(ui0, c0.lib) && Math.abs(ui0.dsb - r3(c0.lib.dsb)) < 1e-9, `UI (synthetic ground truth) ${JSON.stringify(ui0)} vs js/validation.js ${JSON.stringify(c0.lib)}`);
+  assert(['dice', 'iou', 'objF1', 'objPrecision', 'objRecall', 'countPred', 'countRef'].every(k => Math.abs(c0.lib[k] - c0.ind[k]) < 1e-9), `js/validation.js vs independent recount: ${JSON.stringify(c0.lib)} vs ${JSON.stringify(c0.ind)}`);
+  const importMask = async fnBody => {
+    const bytes = await pageA.evaluate(async (shift) => {
+      const db = await import('/js/db.js'), L = await import('/js/labels.js');
+      const id = document.getElementById('val-pred').value; const sel = (await db.listImages((await db.listProjects())[0].id)); void sel;
+      const a = (await db.listAnalyses({ imageId: location.hash.split('/')[2] })).find(x => x.id === id);
+      const P = (await L.pngBlobToLabels(a.labelsBlob, { mode: 'rgb24' })).labels, W = a.width, H = a.height, out = new Int32Array(P.length);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const sx = x - shift; if (sx >= 0 && sx < W) out[y * W + x] = P[y * W + sx]; }
+      return Array.from(new Uint8Array(await (await L.labelsToPngBlob(out, W, H)).arrayBuffer()));
+    }, fnBody);
+    await pageA.locator('#val-file').setInputFiles({ name: `ref-shift${fnBody}.png`, mimeType: 'image/png', buffer: Buffer.from(bytes) });
+    await pageA.locator('#view').getByText(/^Reference imported/).waitFor({ timeout: 20000 });
+    await pageA.waitForFunction(() => document.querySelector('table')?.caption?.textContent.includes('Annotation #'), null, { timeout: 20000 });
+  };
+  await importMask(0);
+  const uiId = await readUI(); const cId = await compare();
+  assert(uiId.dice === 1 && uiId.iou === 1 && uiId.objF1 === 1 && uiId.objPrecision === 1 && uiId.objRecall === 1 && uiId.countPred === uiId.countRef, `analysis vs an identical imported mask: ${JSON.stringify(uiId)}`);
+  assert(/Merges[^\n]*\s0\s*$/m.test(await pageA.locator('table:has(caption:has-text("Metrics:"))').innerText()), 'identical mask: 0 merges');
+  await importMask(4);
+  const uiS = await readUI(); const cS = await compare();
+  assert(uiS.dice < 1 && uiS.dice > 0.5, `4 px shift lowers Dice below 1: ${uiS.dice}`);
+  assert(same3(uiS, cS.lib) && ['dice', 'iou', 'objF1', 'objPrecision', 'objRecall'].every(k => Math.abs(cS.lib[k] - cS.ind[k]) < 1e-9), `shifted: UI ${JSON.stringify(uiS)} == validation.js == independent ${JSON.stringify(cS.ind)}`);
+  assert(Math.abs(uiS.dice - 2 * uiS.iou / (1 + uiS.iou)) < 2e-3, `identity Dice = 2J/(1+J): ${uiS.dice} vs ${(2 * uiS.iou / (1 + uiS.iou)).toFixed(4)}`);
+  return `analytic: half-overlap squares Dice ${lib.half.dice} / IoU ${lib.half.iou.toFixed(6)}; identical -> 1; disjoint -> 0; merge counted once. SYNTHETIC baseline_s1: UI vs synthetic ground truth Dice ${ui0.dice}, IoU ${ui0.iou}, object F1 ${ui0.objF1}, DSB ${ui0.dsb} == js/validation.js == independent recount (pixel + strict IoU>0.5 matching); identical imported mask Dice ${uiId.dice} F1 ${uiId.objF1}; 4 px shifted mask Dice ${uiS.dice} IoU ${uiS.iou} F1 ${uiS.objF1} (identity Dice = 2J/(1+J) holds)`;
+}, { needs: ['A7'] });
 
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 

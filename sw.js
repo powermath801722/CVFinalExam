@@ -23,7 +23,7 @@
 'use strict';
 
 const RELEASE = '1.1.0';
-const ASSET_DIGEST = '328898be21b01025';
+const ASSET_DIGEST = 'f8920c15e1124f1f';
 const APP_VERSION = RELEASE + '+' + ASSET_DIGEST;
 const CACHE_PREFIX = 'msrl-';
 const CACHE = CACHE_PREFIX + APP_VERSION;
