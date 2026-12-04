@@ -33,7 +33,7 @@ documentation before relying on them.
 Netlify merge rule for overlapping rules is undocumented in the sources we could read [U], so the rules are kept disjoint:
 each header name is set by at most one matching rule for every path in the repository (`check-headers` audits all files).
 
-## Offline behaviour (measured, correction of the earlier wording)
+## Offline behaviour before the service worker (measured 2026-12-03; superseded by D24)
 
 Earlier text said the app "works offline after first load". That is only partly true. Measured on 2026-12-03 with Playwright
 Chromium against `tools/serve.mjs` (`context.setOffline(true)` after the worker reported `ready`):
@@ -48,6 +48,22 @@ Why: there is no service worker, and the document is revalidated on every load (
 needs the network. Stored data is not affected: projects, originals and analyses stay in IndexedDB (`microscope-lab`) on
 the same browser. **Correct statement for users:** after the page has loaded, analysis and editing continue without a
 network; reloading or opening the app again needs the network. This is one browser (Chromium) and one run [R].
+
+## Service worker and offline checks (D24, 2026-12-04)
+
+The app ships an offline-first service worker (`sw.js`, D24). On install it precaches the app files (73 entries, listed in
+`sw.js`), including the vendored OpenCV.js. Later requests are answered cache first, then from the network. Navigations fall
+back to the cached page. The cache name is `msrl-<RELEASE>+<digest>`, where the digest is computed from the precached bytes.
+Updates wait for the user: a new worker installs, shows the “Update available — Reload” banner, and takes over only when
+the user reloads.
+
+* `/sw.js` is served `Cache-Control: public, max-age=0, must-revalidate`, so the browser checks for a new worker on each load.
+* `node tools/check-sw.mjs` checks that the digest matches the precached files and that `/sw.js` is `must-revalidate`. It
+  fails on a stale digest; `node tools/check-sw.mjs --fix` rewrites the digest. Run it last, after every edit to a precached
+  file, before deploying.
+* `node tests/offline.browser.mjs` checks the offline first visit, the offline reload, the update banner, and that no request
+  reaches the server while offline.
+* A file outside the precache gets a 503 response while offline. See [troubleshooting category 19](troubleshooting.md#19-app-does-not-open-offline).
 
 ## What is public after deployment (publish scope decision)
 
@@ -150,6 +166,10 @@ Every header that the checker asserts is listed in `netlify.toml`; if a header d
    and an overlay appear.
 5. **Reload (online):** the project and the analysis are still listed (archive persists in this origin).
 6. **Network tab:** `opencv.js` is transferred compressed (`Content-Encoding: br` or `gzip`) [U].
+7. **Offline (D24):** after step 5, visit the production URL once while online and wait for Application → Cache Storage to show
+   the `msrl-*` cache with 73 entries. Then, in DevTools, set Network → Offline and reload. The app should open from the cache,
+   the pill should read “Offline — working from cached copy”, and IndexedDB projects should still list. Set the network back
+   on afterwards.
 
 Preview origins have **separate** IndexedDB archives (IndexedDB is per origin), so an archive made on a preview does not
 appear on production.
@@ -181,7 +201,9 @@ in the site settings [U]. Previews are per-origin, so their IndexedDB archives a
 * **Vendor files** (`/vendor/*`) are cached for a year and never revalidated. They must not change under the same URL.
 * **No build cache exists** (no build), so Netlify's "clear build cache" has nothing to clear [R]. A new deploy replaces the
   site on Netlify's CDN [U].
-* **No service worker**, so no application-level cache to purge.
+* **Service worker** (`sw.js`, D24): its cache is `msrl-<RELEASE>+<digest>`, and `/sw.js` is `must-revalidate`. Update through
+  the “Update available — Reload” banner. To purge, export the archive, unregister the service worker, delete the `msrl-*`
+  caches and reload ([troubleshooting category 14](troubleshooting.md#14-cached-application-assets-become-outdated)).
 * **Forcing a user's browser to refetch** (only if a fault is reported): hard reload (Ctrl/Cmd+Shift+R), or clear site data
   for the origin. Clearing site data also deletes that browser's IndexedDB archive, so **export projects first** (Archive page).
 
@@ -191,6 +213,8 @@ in the site settings [U]. Previews are per-origin, so their IndexedDB archives a
 node tools/serve.mjs                       # http://127.0.0.1:8080, applies netlify.toml headers (emulation)
 node tools/check-headers.mjs               # header assertions + overlap audit + D1 (no .wasm) audit
 node tools/check-assets.mjs                # crawls index.html and the module graph; 404s and wrong headers fail
+node tools/check-sw.mjs                    # service worker: digest matches the precached files; /sw.js must-revalidate
+node tests/offline.browser.mjs             # offline first visit, offline reload, update banner (Chromium)
 node tests/run.mjs --e2e                   # unit, IndexedDB, worker, and e2e (Chromium) suites
 ```
 

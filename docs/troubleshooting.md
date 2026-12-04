@@ -18,7 +18,9 @@
 | “Could not save in the browser archive” or “Nothing was changed” | [10](#10-indexeddb-transactions-abort) |
 | “Storage N% full” or “Projects missing” | [11](#11-storage-quota-is-exceeded) |
 | Verify archive reports problems, or export/import fails | [12](#12-research-projects-become-corrupted-or-incomplete), [13](#13-export-or-import-fails) |
-| Old UI after a deploy | [14](#14-cached-application-assets-become-outdated) |
+| Old UI after a deploy, or the banner “Update available — Reload” | [14](#14-cached-application-assets-become-outdated) |
+| App does not open offline: browser error page `net::ERR_INTERNET_DISCONNECTED`, or pill “Offline — working from cached copy” | [19](#19-app-does-not-open-offline) |
+| Edges look wrong or empty in the Edge Lab | [20](#20-edges-look-wrong-or-empty) |
 | Netlify deploy or post-deploy check fails | [15](#15-netlify-deployment-fails) |
 | Lengths or areas in µm look wrong | [16](#16-incorrect-image-calibration-produces-misleading-physical-measurements) |
 | Statistics refused, or p-values look too good | [17](#17-statistical-results-become-invalid-because-of-inappropriate-replication) |
@@ -375,14 +377,14 @@ Related: D3, D11, D12, D16, D17, D18. Known issues: K9, K10, K11, K13, K14.
 - The title and body match [IndexedDB archive](16-indexeddb-research-archive.md) “Blocked upgrades” (body wording aligned in fbb1b5d).
 
 **Likely causes**
-- Another tab (or a stuck one) holds an older version (v1 or v2) open when the app requests v3.
+- Another tab (or a stuck one) holds an older version (v1, v2 or v3) open when the app requests v4, the version that adds the `experiments` store (D23).
 - A reset waiting on another connection.
 
 **Reproduce safely**
 - `node tests/db.browser.mjs` → PASS “blocked upgrade calls onBlocked, then completes after the old connection closes” and PASS “versionchange from another connection closes ours and calls onVersionChange” ([measured 28 passed, 0 failed, Chromium 158.0.8127.36]).
 
 **Inspect in Chrome DevTools**
-- Application → IndexedDB → microscope-lab: the version shown is 3 when the upgrade completes. Console: `await indexedDB.databases()` lists name and version (read-only).
+- Application → IndexedDB → microscope-lab: the version shown is 4 when the upgrade completes. Console: `await indexedDB.databases()` lists name and version (read-only).
 
 **Responsible agent:** Ledger (`indexeddb-expert`) for migrations; Juno for banners.
 
@@ -392,10 +394,11 @@ Related: D3, D11, D12, D16, D17, D18. Known issues: K9, K10, K11, K13, K14.
 - Do not delete the database to unblock; use Reset only after export.
 
 **Permanent prevention**
-- Incremental migrations v0→v3, v1→v3, v2→v3; `onversionchange` closes the connection ([IndexedDB archive](16-indexeddb-research-archive.md) “Blocked upgrades”).
+- Incremental migrations v0→v4, v1→v4, v2→v4 (v3→v4 adds the `experiments` store, D23); `onversionchange` closes the connection ([IndexedDB archive](16-indexeddb-research-archive.md) “Blocked upgrades”).
 
 **Verify the fix**
-- Probe test: `node tests/troubleshooting.browser.mjs --only 9`. Real: a second tab holds the v2 database open (blocked upgrade), and a second tab deletes the database (version change).
+- Probe test: `node tests/troubleshooting.browser.mjs --only 9`. The blocked-upgrade scenario opens a v2 database and expects the upgrade to v4; the version-change scenario deletes the database from another tab. Recorded 2026-12-04: 2 passed, 0 failed, 0 skipped.
+- Real: a second tab holds the v2 database open (blocked upgrade), and a second tab deletes the database (version change).
 - `node tests/db.browser.mjs` → `28 passed, 0 failed` [measured].
 
 Related: none direct. Known issues: K4 (only Chromium tested).
@@ -553,39 +556,47 @@ Related: none direct. Known issues: K6.
 ### 14. Cached application assets become outdated
 
 **Observable symptoms**
-- After a deploy, old UI or old behaviour; the pill “Ready” text shows an unexpected `pipeline` version.
+- After a deploy, the old UI or old behaviour persists. The banner “Update available — Reload” appears (the new version is installed and waiting).
 - Mixed old and new scripts cause errors such as `is not a function` or missing exports [U wording].
 
 **Likely causes**
-- Browser or intermediary cache holding app code.
+- The browser serves an old `/sw.js` or app file from its HTTP cache. App files and `/sw.js` are `must-revalidate`, so this should not happen after a deploy ([Netlify deployment](17-netlify-deployment.md) “Cache behaviour and purge”).
+- An old precache: the service worker still serves its own cache, and the new version waits until you reload (D24).
+- A precached file changed without a new `sw.js`. The cache name is `msrl-<RELEASE>+<digest>`, and the digest is computed from the precached bytes. If the digest is not updated, the browser sees no new worker and the cache-first rule keeps serving the old file (D24).
 - A vendor file changed under the same URL (prevented by [D19](decision-log.md)).
-- No service worker exists, so there is no application-level cache to purge ([Netlify deployment](17-netlify-deployment.md) “Cache behaviour and purge”).
 
 **Reproduce safely**
+- `node tools/check-sw.mjs` (local): checks that the ASSET_DIGEST matches the precached files, and that `/sw.js` is served `must-revalidate`. It fails on a stale digest.
 - `node tools/check-headers.mjs` (local) and `node tools/check-headers.mjs --base <origin>` (live, read only; not run here, no deploy).
 - `node tools/check-assets.mjs` crawls the module graph.
 
 **Inspect in Chrome DevTools**
-- Network → select `app.js` → Headers: `Cache-Control: public, max-age=0, must-revalidate` for `/js/*`.
+- Application → Service Workers: `/sw.js` is active and running, with status “activated and is running”.
+- Application → Cache Storage: exactly one cache named `msrl-<RELEASE>+<digest>` with 73 entries (the precache).
+- Network → `/sw.js` → Headers: `Cache-Control: public, max-age=0, must-revalidate`.
 - Network → `opencv.js` → `Cache-Control: public, max-age=31536000, immutable`.
-- Network → "Disable cache" while DevTools is open. Application → Service Workers: none expected. Application → Cache storage: none expected.
+- Archive → Offline readiness shows which cache holds the app, how many files it holds, and the version.
 
-**Responsible agent:** Harbor (`netlify-deploy`) owns caching rules; Forge reviews the vendor path.
+**Responsible agents:** Forge owns `sw.js` and the precache digest (`tools/check-sw.mjs --fix`); Harbor owns the caching rules in `netlify.toml`; Juno owns the update banner.
 
 **Immediate recovery**
-- Hard reload (Ctrl/Cmd+Shift+R).
-- If still stale: clear site data for the origin only after exporting ([section 5.8](#58-clearing-site-data)).
+1. Reload the page, then use the “Update available — Reload” banner. The new cache replaces the old one. Nothing needs exporting for this step.
+2. If there is no banner and the page is still stale: export the archive from the Archive page first. Then unregister the service worker, delete the `msrl-*` caches, and reload. IndexedDB is untouched by this step, so projects remain, but export first anyway ([section 5.8](#58-clearing-site-data)).
+3. A hard reload (Ctrl/Cmd+Shift+R) does not bypass a service worker [H]. Do not rely on it.
 
 **Permanent prevention**
-- App code revalidates on every load; vendor is versioned in the path and immutable ([D19](decision-log.md); [netlify.toml](../netlify.toml)).
-- No service worker.
+- App files and `/sw.js` are `must-revalidate`; vendor files are versioned in the path and `immutable` ([D19](decision-log.md); [netlify.toml](../netlify.toml)).
+- The cache name includes the digest, so every change to a precached file gives a new cache.
+- `node tools/check-sw.mjs` fails on a stale digest; `node tools/check-sw.mjs --fix` rewrites it. Run it after the last edit to a precached file, before deploying.
+- Updates wait for the user: a new worker does not take over a running page (`js/ui/offline.js`, `applyUpdate`).
 
 **Verify the fix**
-- Probe test: `node tests/troubleshooting.browser.mjs --only 14`. Real: headers from netlify.toml via the local emulator, plus the versioned vendor path.
-- `node tools/check-headers.mjs` → `== 57 PASS, 0 WARN, 0 FAIL ==` [measured].
-- `node tools/check-assets.mjs` → `67 PASS, 0 FAIL` [measured].
+- Probe test: `node tests/troubleshooting.browser.mjs --only 14` (4 scenarios: cache headers, version rule, new deploy with banner, stale-asset recovery).
+- `node tests/offline.browser.mjs` (offline first visit, update and controller checks).
+- `node tools/check-sw.mjs` must exit 0. It fails on any precached file change until `--fix` runs (the cat 14 version-rule scenario reports this).
+- `node tools/check-headers.mjs` → `== 57 PASS, 0 WARN, 0 FAIL ==` [measured 2026-12-04].
 
-Related: D19. Known issues: none.
+Related: D19, D24 (service worker, offline-first). Known issues: none recorded.
 
 ### 15. Netlify deployment fails
 
@@ -734,6 +745,84 @@ Related: D8. Known issues: none.
 
 Related: none direct. Known issues: none.
 
+### 19. App does not open offline
+
+**Observable symptoms**
+- Reloading or opening the app with no network shows the browser's own error page (`net::ERR_INTERNET_DISCONNECTED`). The app never loads.
+- Or the app opens, and the connectivity pill reads “Offline — working from cached copy”.
+
+**Likely causes**
+- No first visit was made online, so nothing is cached yet.
+- The service worker is not installed yet (the first install is still running, or it has not finished).
+- The service worker is unregistered, or the caches were cleared or evicted by the browser or by the user.
+- Insecure context: the page is not served over HTTPS or localhost, so no service worker is registered.
+- A private window or a browser with no service-worker support.
+- A failed install. It is atomic: the new cache is discarded and the old version keeps serving (D24).
+
+**Reproduce safely**
+- `node tests/troubleshooting.browser.mjs --only 19`: opens the app online, goes offline and reloads (works from the cache); and, with the service worker unregistered and the caches cleared, shows the browser error and recovery.
+- `node tests/offline.browser.mjs`.
+
+**Inspect in Chrome DevTools**
+- Application → Service Workers: `/sw.js` is activated and running.
+- Application → Cache Storage: one `msrl-*` cache with 73 entries. An empty list means nothing is cached.
+- Console: `navigator.serviceWorker.controller` is not `null` when the page is controlled by the worker. `null` means the page is not controlled.
+- Archive → Offline readiness shows whether the worker is active, which cache holds the app, and how many files it holds.
+
+**Responsible agents:** Forge (`sw.js`, install and cache); Juno (the offline pill, `js/ui/offline.js`).
+
+**Immediate recovery**
+1. Go online.
+2. Reload the app once.
+3. Wait until the cache fills (Application → Cache Storage shows 73 entries).
+4. Then go offline.
+
+**Permanent prevention**
+- Open the app once while online on each device and browser profile. Offline use needs that first visit.
+
+**Limit (recorded behaviour)**
+- Only files in the precache are available offline. Any other request while offline gets a 503 response with the text “Offline, and this file is not in the offline cache: <path>” (`sw.js`).
+
+**Verify the fix**
+- Probe test: `node tests/troubleshooting.browser.mjs --only 19` (2 scenarios). Recorded 2026-12-04: 2 passed, 0 failed.
+- `node tests/offline.browser.mjs` → `10/10 checks passed` [measured 2026-12-04].
+
+Related: D19, D24. Known issues: K4 (only Chromium tested).
+
+### 20. Edges look wrong or empty
+
+**Observable symptoms**
+- The Edge Lab edge map is empty, or has far fewer or far more edges than expected.
+- Outlines are broken into dashes, or noise and texture make whole regions into edges.
+
+**Likely causes**
+- `high` too high (few edges, empty result) or too low (noise becomes edges). `low` at more than about half of `high` breaks contours.
+- Blur too small: noise survives. Blur too large: fine detail and the gap between touching objects disappear.
+- Very noisy or bright backgrounds, uneven illumination, halos, and out-of-focus structure all create edges (edges are clues, not cell boundaries).
+- The image was resized to the analysis size limit (maxSide) before the blur, so the same blur and thresholds mean something different at another size (js/vision/pipeline.js, edgeDetect; [docs/22](22-mathematical-reference.md) §7).
+- A constant image gives 0 edges. That is a valid result, not an error [measured, synthetic; docs/13](13-opencvjs-reference.md).
+
+**Reproduce safely**
+- `node --test tests/edges.test.mjs` (unit checks of the Edge Lab pipeline).
+- `node tests/edges.browser.mjs` (the Edge Lab in Chromium, including the Mat accounting check).
+
+**Inspect in the app**
+- Compare the edge fraction at the default settings (blur 5, low 50, high 150) with the noisy-microscopy preset (blur 7, same thresholds).
+- Check the scale shown in the Edge Lab. Compare edge fractions only between images at the same size and settings.
+
+**Recovery and method**
+- Use the plateau rule: raise `high` until the edge fraction stops falling quickly. Edges left on the steep part of the curve are mostly noise ([edge science](edge-lab-science.md) §2.4 and §3).
+- If the result still looks wrong, try the noisy-microscopy preset before changing the thresholds by hand.
+- Do not read edge counts as cell counts. Use segmentation for objects ([edge science](edge-lab-science.md) §2.2).
+
+**Responsible agents:** Iris (OpenCV.js edge pipeline) and Lumen (microscopy and segmentation, Edge Lab science).
+
+**Verify the fix**
+- `node --test tests/edges.test.mjs` → 13 pass, 0 fail [measured 2026-12-04].
+- `node tests/edges.browser.mjs` → 15/15 edge browser checks passed [measured 2026-12-04].
+
+Related: D22. Known issues: none recorded.
+
 ## 5. Chrome DevTools guide
 
 Panel names are [U] until checked in a browser; the steps are read-only unless stated.
@@ -827,7 +916,14 @@ const b = await (await fetch('/vendor/opencv-4.12.0/opencv.js')).arrayBuffer();
 | `node tests/worker.browser.mjs` | Worker, OpenCV.js, watchdog, cancel, memory boundaries | 30/30 checks passed |
 | `node tests/e2e/e2e.mjs` | End-to-end scenarios | 20 of 22 passed before this page existed (see section 7) |
 | `node tools/check-headers.mjs` | Netlify headers, emulated locally | 57 PASS, 0 WARN, 0 FAIL |
-| `node tools/check-assets.mjs` | Module graph, vendor SHA-256 | 67 PASS, 0 FAIL, 2 unresolved dynamic references |
+| `node tools/check-assets.mjs` | Module graph, vendor SHA-256 | 73 PASS, 0 WARN, 0 FAIL, 3 unresolved dynamic references (2026-12-04) |
+| `node tools/check-sw.mjs` | Service-worker digest and precache | 2026-12-04: FAIL, ASSET_DIGEST out of date because a precached file changed. Expected until the owner runs `node tools/check-sw.mjs --fix` after the last edit. |
+| `node tests/troubleshooting.browser.mjs --only 9` | Category 9 (blocked upgrade to v4) | 2 passed, 0 failed |
+| `node tests/troubleshooting.browser.mjs --only 14` | Category 14 (stale assets, service worker) | 3 passed, 1 failed: the intended check-sw digest guard |
+| `node tests/troubleshooting.browser.mjs --only 19` | Category 19 (offline) | 2 passed, 0 failed |
+| `node tests/offline.browser.mjs` | Offline and update flow in Chromium | 10/10 checks passed |
+| `node --test tests/edges.test.mjs` | Edge Lab unit checks | 13 pass, 0 fail |
+| `node tests/edges.browser.mjs` | Edge Lab in Chromium | 15/15 passed |
 | `node benchmarks/mem-peak.mjs default 1024 1024 1024` | Wasm high-water mark, one case | `peakBrkMiB` 52.78, `heapMiB` 128, `estMiB` 61 |
 
 ## 7. Open items and discrepancies
@@ -847,10 +943,11 @@ Found while writing this page; each needs an owner.
 11. **`.md` content type (Harbor).** Resolved: `netlify.toml` sets `text/markdown; charset=utf-8` for `/*.md` (2970ac2). Live Netlify behaviour still to confirm after deploy.
 12. **Calibration plausibility (Euler, Juno).** No range check on `umPerPixel` ([category 16](#16-incorrect-image-calibration-produces-misleading-physical-measurements)).
 13. **Known-issue gaps (Atlas).** No decision or known issue covers decode failures, IndexedDB aborts, blocked upgrades, corrupt-project detection or unsupported formats. Proposed for K18 onward.
+14. **Stale service-worker digest (Forge).** `node tools/check-sw.mjs` fails until `--fix` runs after the last precached edit. Cat 14 reports it on purpose.
 
 ## 8. Link check
 
-Run after this page was written: `python3 knowledge/docs-writer/examples/02_check_links.py` (see the final report for the result).
+Run 2026-12-04 after the masterclass rework: `python3 knowledge/docs-writer/examples/02_check_links.py docs knowledge` → 53 files, 372 relative links, 0 broken (anchors included).
 
 ## Sources
 
