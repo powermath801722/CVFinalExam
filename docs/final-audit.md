@@ -194,3 +194,99 @@ Scratch probes (not in the repo, in the session scratchpad): OpenCV API availabi
 kernel weights for `sigma = 0` (k = 3, 5, 7, 9).
 Not done: DOIs were not re-resolved online; `tests/troubleshooting.browser.mjs`, `tools/check-headers.mjs` and `tools/check-assets.mjs` were
 not re-run; the live site does not exist.
+
+---
+
+# Re-audit (after remediation), Kestrel, 2026-12-04
+
+**Tree:** HEAD `638f3d7` = `origin/main` (`git fetch origin main; git rev-parse HEAD origin/main`; `git ls-remote origin` showed the session branch and `main`
+equal at the earlier `a561942`; `638f3d7` is a "WIP agent files snapshot" commit that changes only `docs/acceptance-results.md` and `tests/acceptance.browser.mjs`).
+Working tree was clean when I started. Running the full suite regenerates `docs/acceptance-results.md`; I restored it with `git checkout` so this audit leaves
+no change except this appended section. Nothing was committed. The coordinator's statements were not trusted; each item below was re-checked.
+Evidence labels as above. All data synthetic. Research/education tool.
+
+## R0. Corrections to my first audit (my errors)
+
+* **N1 was my mistake, not a defect in the library.** My regex `\*\*\[[0-9]+\]\*\*` skipped ids written `[21a]` and `[21b]`. `git show 95d5a3f:docs/19-literature-review.md | grep -c '\*\*\[21[ab]\]\*\*'` gives 2: the split existed from the first commit, and `docs/19b` rows 21a and 21b exist. Re-count [measured]: 52 entries (ids 1 to 51 with 21a/21b), 49 carry `DOI: 10.`, 3 do not ([5], [41], [47]), exactly as `docs/19:8` now states. The "52 verified publications" claim was correct. I should not have scored it FAIL.
+* In section 1 I listed `watershed` among the `cv.*` calls of `pipeline.js`. It appears only in comments (`pipeline.js:75, 399`: "cv.watershed … deliberately NOT called", replaced by a JS Meyer flood, D12). I also omitted `cv.Laplacian` (called at `pipeline.js:689`). The "genuine CV" verdict stands.
+
+## R1. Per-item re-judgement
+
+| # | Item | Verdict | Fresh evidence [measured] |
+|---|---|---|---|
+| N1 | Literature count | **PASS** (my error, see R0) | 52 entries, 49 DOIs, 21a/21b in docs/19 and 19b |
+| N2 | `docs/13` phantom files | **PASS** | `tests/opencv-api.test.mjs` exists; `node --test tests/opencv-api.test.mjs` gives `tests 14, pass 14, fail 0`. `docs/13:11-12` now says it was written after this audit and that `tools/probe-opencv.mjs` does not exist. `grep probe-opencv docs/*.md` finds only that disclosure and my old audit text |
+| N3 | Stale `pipelineSha256` | **PASS** | Stored hash prefix `3fb552db…` equals `sha256sum js/vision/pipeline.js`. `node benchmarks/run-validation.mjs --out <scratch> --quiet` gave a file **byte-identical** (`cmp`) to `benchmarks/results/validation-1.2.0.json`. Residual: `docs/validation-report.md` is still titled for pipeline 1.1.0 (metrics identical, row 132 says so); acceptable, but a one-line "also valid for 1.2.0" is cheap |
+| N4 | Gaussian kernel maths | **PASS** | `docs/22:26-41` now has the table I measured: k=3 `[1,2,1]/4`, k=5 `[1,4,6,4,1]/16`, k=7 `[2,7,14,18,14,7,2]/64`, k=9 identical to the formula in 8U; my k=9 oddity is explained as [U] (32F table vs 8U formula) and tested in `tests/opencv-api.test.mjs`. Matches my own earlier measurements for k=3 and 5 |
+| N5 | Limitations register | **PASS** | `docs/limitations.md:199-229` has L27 to L33 (edges are not cell boundaries; synthetic-only defaults; faint Canny thumbnail [U]; experiments browser-local and export size; offline needs one online visit; only precached files offline (503); offline tested on a local server only) |
+| N6 | Row 116 | **PASS** | `grep '^| 116 '` finds it, labelled as recorded retroactively. Rows are now 1 to 136 with no gap (`awk` gap check). Residual (unchanged, not fixable from the repo): git author is "Claude" for every commit, so per-agent runs are asserted by the log, not provable |
+| N7 | Peer reviews | **PARTIAL** | Present and substantive: `docs/reviews/lumen-edge-lab.md` (ACCEPT, 0 blocking, NB1 to NB9), `wren-edge-lab.md` (2 blocking, B1 pill stays Error, B2 "Later" removes the only Reload), `iris-rework-worker-sw.md` (accepts; 1 blocking SW item). Fixes landed and are logged: rows 130 (Ledger NB3), 133 (Iris), 134 (Juno B1/B2), 135 (Forge SW B1 with negative control); the suites that cover them pass (below). Still open against `docs/responsibility-matrix.md`: **Forge** is a required reviewer of the vision pipeline (Lumen reviewed, Forge did not) and **Forge and Probe** of the IndexedDB v4 store (no review document; Probe's acceptance D1 to D10 test it functionally, which is evidence but not a review). Minor, but the matrix is the project's own rule |
+| N8 | Agents read knowledge | **PARTIAL, not provable** | Unchanged: instructed in 16/16 agent files only |
+| N9 | Stale docs | **PARTIAL** | Fixed: `README.md:50` schema 4 and Edge Lab/offline mentions (11 matches); `docs/troubleshooting.md:838` "version 4"; no remaining "version 3 expected" hits in troubleshooting, docs/00 or test-plan. Open: `README.md:109-110` still quotes the Step 11 run as the "recorded results" (unit 138/138, IndexedDB 28/28, worker 30/30, E2E 18/18) although the tree now has unit 177, db 35, worker 42, E2E 31, acceptance 47/1, and 9 groups. It is labelled "Step 11", so it is not false, but it is not the current evidence |
+| N10 | Untracked files | **PASS** | `git ls-files` lists `tests/acceptance.browser.mjs`, `docs/acceptance-results.md`, `docs/final-report.md`; `git status` clean at start. `docs/acceptance-results.md`: `47 PASS, 0 FAIL, 1 SKIP of 48`; the SKIP is `A1-live` ("NOT DEPLOYED"), correctly not counted as a pass |
+| N11 | Slide 6 function list | **PASS** | Real runtime check, not text: `workers/vision.worker.js:157-178` `apiCheck` probes each name of `OPENCV_FUNCTIONS_USED` (43) on `self.cv` at init and reports `checked/available/missing/kinds`; `js/ui/compute-panel.js:19-33` shows "OpenCV.js functions this app uses: N of N verified in this build (4.12.0)", the list, a warning if any is missing, and the sentence "OpenCV.js exposes only selected functions and which ones depends on the build". I cross-checked the list against `pipeline.js`: every called function is listed (`watershed` and `exceptionFromPtr` are comment-only, correctly absent). Worker suite 42/42, E2E assertion included |
+| N12 | Final report | **PARTIAL** | `docs/final-report.md` exists (664 lines, the 20 required sections 1 to 20 are present). It is still a draft: it states "read at HEAD `88a604a`", holds two placeholders (`<<acceptance summary>>`, `<<audit summary>>`, lines 3 and 40, to be filled from this audit), and quotes stale counts (line 369 "unit suite reached 159 of 159"; the tree has 177). Live Netlify URL still pending (deployment deliberately deferred). Section H is therefore not yet complete |
+
+## R2. Full-suite and tool re-run (fresh)
+
+```
+node tests/run.mjs --e2e                      # 9/9 test groups passed, exit 0
+  unit (node --test tests/*.test.mjs)         # tests 177, pass 177, fail 0
+  db.browser 35 passed, 0 failed | worker.browser 42/42 | edges.browser 15/15
+  e2e 31/31 scenarios, 0 CSP violations      | troubleshooting 34 passed, 0 failed, 1 skipped of 35 scenarios
+  acceptance (A, C, D, S1-S10) 47 PASS, 1 SKIP | check-sw, offline.browser (incl. U1, U2, S1 cross-tab) PASS
+node benchmarks/run-validation.mjs --out <scratch>   # byte-identical to validation-1.2.0.json
+python3 tools/check_team.py                    # TEAM CHECK PASS
+python3 knowledge/meta-agent/examples/02_audit_knowledge.py   # AUDIT PASS: 16 agent folders, 0 fail(s), 2 warning(s)
+python3 knowledge/docs-writer/examples/02_check_links.py      # Checked 54 files, 428 relative links; 0 broken
+```
+The troubleshooting suite has 1 skipped scenario; I did not inspect which. `docs/acceptance-results.md` was regenerated by the run and then restored.
+
+## R3. Slides S1 to S10 re-judged (strict)
+
+| Slide | Verdict | Change / evidence |
+|---|---|---|
+| S1 | **PASS** | unchanged; acceptance S1 PASS |
+| S2 | **PASS** | unchanged; offline suite and acceptance S2 PASS (local server only, L33) |
+| S3 | **PASS** | unchanged |
+| S4 | **PASS** | unchanged |
+| S5 | **PASS** | unchanged; worker checks incl. startup/transfer pass |
+| S6 | **PASS** (was PARTIAL) | verified, build-dependent function list now shown and computed at worker init (N11); acceptance S6 PASS, including a 3 s delayed `opencv.js` showing the waiting state then auto-running |
+| S7 | **PASS** | unchanged; `edgeDetect` order test added (row 133 NB7); Mat accounting still 0 live |
+| S8 | **PASS** | `experiments` store now also records scale, maxSide and input size (row 130; optional fields, legacy import null); `db.browser` 35/35 |
+| S9 | **PASS** | SW install no longer deletes an existing cache, digest now covers `sw.js` itself, cross-tab update notice (row 135); offline suite PASS |
+| S10 | **PASS** | E2E mission scenarios and acceptance S10 PASS |
+
+**Slides: 10 PASS, 0 PARTIAL.** Caveat that applies to S2, S9, S10: offline behaviour is proven on a local HTTP server and Chromium, not on the live Netlify origin (not deployed; L33).
+
+## R4. `docs/test-results.md` (Step 11 snapshot): acceptable or refresh?
+
+**Acceptable as a dated historical record, not acceptable as the current evidence.** It correctly says Step 11, HEAD `146ec5d`, unit 138, 4 groups, and
+`docs/test-results.md:184-186` already marks older documents as superseded. But it has no banner pointing forward, and `README.md:109-110` presents it as the
+recorded result. A full re-run by Probe is **not** required (acceptance-results.md plus `tests/run.mjs --e2e` 9/9 is the current record). Needed: (1) a two-line
+banner at the top of `docs/test-results.md`: "Historical snapshot, Step 11. Current results: docs/acceptance-results.md and docs/final-audit.md re-audit R2";
+(2) update `README.md:109-110` to the current counts or point to those two files; (3) make `docs/final-report.md` section 13 use the current counts.
+
+## R5. Updated rubric self-assessment (**self-assessment, not an independent grade**; weights are mine)
+
+| Part | Weight | Before | Now | Basis |
+|---|---|---|---|---|
+| A Application | 18 | 14 to 16 | 15 to 17 | acceptance 47/1 and e2e 31/31 re-run; no live Netlify URL; Chromium, not Chrome |
+| B Computer vision | 12 | 10 to 11 | 11 to 12 | N2, N3, N4 closed with evidence |
+| C WebAssembly / Worker | 8 | 6 to 8 | 7 to 8 | worker 42/42, acceptance C1 to C6 PASS |
+| D IndexedDB | 8 | 7 to 8 | 8 | db 35/35, acceptance D1 to D10 PASS |
+| E Scientific research | 12 | 9 to 10 | 11 to 12 | N1 was my error; L27 to L33 added; validation still synthetic-only |
+| F Agent system | 10 | 6 to 8 | 7 to 9 | rows 1 to 136 gapless; 3 new reviews; Forge/Probe matrix reviews missing; runtime knowledge-reading unprovable |
+| G Repository | 6 | 4 to 5 | 5 to 6 | main == branch, nothing untracked; README test-results line stale |
+| H Submission package | 10 | 0 to 2 | 4 to 7 | 20-section draft exists, two placeholders, stale counts, no live URL |
+| Slides | 16 | 14 to 15 | 15 to 16 | 10 PASS |
+| **Total** | **100** | 70 to 81 | **83 to 94** | I widen the top because A, C, D, H are only partly audited by me |
+
+## R6. Still open (ordered)
+
+1. **Section H:** fill the two placeholders (acceptance summary from `docs/acceptance-results.md`: 47 PASS, 0 FAIL, 1 SKIP not-deployed; audit summary from this section), refresh the "read at HEAD" line and the test counts (177 unit, 9 groups), then re-read the report against the code once. Live Netlify URL cannot exist until the owner approves deployment (CLAUDE.md standing instruction: first ask whether anything needs addressing and offer the compliance checklist).
+2. **R4** test-results banner and README line 109-110.
+3. **N7** remainder: a Forge review of `edgeDetect`/`pipeline.js` and a Forge or Probe review of the IndexedDB v4 store, or an explicit note in the log that Probe's acceptance suite stands in for them.
+4. **N8** cannot be closed from the repository; say so in the final report (it does in section 19 only if the owner reads it as "instructed").
+5. Optional: one line in `docs/validation-report.md` that its numbers hold unchanged for pipeline 1.2.0.
+6. Not re-run by me: DOI resolution online, `check-headers` / `check-assets` (covered inside the suite groups), live-site checks.
