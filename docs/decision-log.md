@@ -110,3 +110,8 @@
 
 ## D25 — Two governing requirement sources
 - Owner clarification: the project must follow both the initial upgraded prompt (Steps 1, 4–13) and the masterclass slides (docs/notes/masterclass-slides.md). Recorded in CLAUDE.md. Step 13's final audit and acceptance tests check every slide requirement alongside the prompt's A–H criteria.
+
+## D26 — Experiment `imageBlob` is a bounded input preview, not a copy of the original
+- Context: Forge review B1 (docs/reviews/forge-edges-and-v4.md) — saving `image.blob` duplicated the archived original per experiment (3.6 MB each on disk; export 4.8 → 29 MB for 5 experiments), so export hit the 400 MB limit after ~9 experiments on a 30 MB original and broke slide 10's "Storage: export it".
+- Decision: keep slide 8's `imageBlob` field, but store a PNG preview of the processed input with the longer side ≤ 512 px (`imagePreviewSha256` hashes it); `imageSha256` is the archived original's SHA-256 (provenance link; the original stays in `images`, reopen uses `imageId`). Export therefore carries each original once. Legacy v4 experiments with full copies still import.
+- Owner: Ledger (db), Juno (save path). Reviewer: Forge, Probe. Regression: 5 experiments on one image grow storage and the package by about (edges PNG + preview) each.
