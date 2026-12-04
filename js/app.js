@@ -7,6 +7,7 @@ import { Router, parseHash } from './router.js';
 import { StatusController } from './ui/status.js';
 import { h, clear, userText, cleanText } from './ui/dom.js';
 import { checkHeap } from './ui/jobs.js';
+import { createConnectivity } from './ui/offline.js';
 import { interruptedJob, clearJob, clearTemporaryResources, TROUBLESHOOTING_URL } from './ui/recovery.js';
 
 const APP_TITLE = 'MicroScope Research Lab';
@@ -20,6 +21,7 @@ const VIEWS = {
   project: () => import('./ui/view-project.js').then(m => m.mount),
   analyze: () => import('./ui/view-analyze.js').then(m => m.mount),
   compare: () => import('./ui/view-compare.js').then(m => m.mount),
+  edges: () => import('./ui/view-edges.js').then(m => m.mount),
   morphometry: () => import('./ui/view-morphometry.js').then(m => m.mount),
   qc: () => import('./ui/view-qc.js').then(m => m.mount),
   quant: () => import('./ui/view-quant.js').then(m => m.mount),
@@ -30,14 +32,17 @@ const VIEWS = {
   troubleshooting: () => import('./ui/view-learn.js').then(m => m.mountTroubleshooting),
   notfound: () => import('./ui/view-learn.js').then(m => m.mountNotFound),
 };
-const NAV_OF = { projects: 'projects', project: 'projects', analyze: 'analyze', compare: 'compare', morphometry: 'morphometry', qc: 'qc', quant: 'quant', validate: 'validate', archive: 'archive', learn: 'learn', resources: 'resources', troubleshooting: 'resources' };
-const SCIENCE_OF = { analyze: 'segmentation', compare: 'segmentation', morphometry: 'morphometry', qc: 'microscopy', quant: 'statistics', validate: 'validation', archive: 'reproducibility' };
+const NAV_OF = { projects: 'projects', project: 'projects', analyze: 'analyze', compare: 'compare', edges: 'edges', morphometry: 'morphometry', qc: 'qc', quant: 'quant', validate: 'validate', archive: 'archive', learn: 'learn', resources: 'resources', troubleshooting: 'resources' };
+const SCIENCE_OF = { analyze: 'segmentation', compare: 'segmentation', edges: 'segmentation', morphometry: 'morphometry', qc: 'microscopy', quant: 'statistics', validate: 'validation', archive: 'reproducibility' };
 
 // ------------------------------------------------------------------------------------------------ context shared with views
 const ctx = {
   vc: null, status: null, router: null,
   handoff: null, runAgain: null, focusParams: null, retry: null,
   qcCache: new Map(), imageCount: null,
+  metrics: { last: null },     // cost of the most recent worker job (compute panel, slide 5)
+  offline: null,               // connectivity + service-worker controller (js/ui/offline.js)
+  edgesHandoff: null,          // Edge Lab: { experiment } to reopen after navigation
   currentImage: null, currentProjectId: null,
   _statusListeners: new Set(), _pageHide: [],
   releasers: new Set(),   // views register page-side cache releasers (overlay canvases, …) for "Clear temporary processing resources"
@@ -133,7 +138,7 @@ function updateNav() {
   const imgHref = base => (img ? `#/${base}/${encodeURIComponent(img.id)}` : `#/${base}`);
   const projHref = base => (pid ? `#/${base}/${encodeURIComponent(pid)}` : `#/${base}`);
   set('projects', '#/', null);
-  set('analyze', imgHref('analyze'), img && img.name); set('compare', imgHref('compare'), img && img.name);
+  set('analyze', imgHref('analyze'), img && img.name); set('compare', imgHref('compare'), img && img.name); set('edges', imgHref('edges'), img && img.name);
   set('morphometry', imgHref('morphometry'), img && img.name); set('validate', imgHref('validate'), img && img.name);
   set('qc', projHref('qc'), null); set('quant', projHref('quant'), null);
   set('archive', '#/archive', null); set('learn', '#/learn/about', null); set('resources', '#/resources', null);
@@ -190,7 +195,7 @@ async function showRoute(route) {
 }
 
 // Move focus to the view's single h1 after every navigation (WCAG 2.4.3), without scrolling past a requested anchor.
-const ARCHIVE_ANCHORS = new Set(['history', 'export', 'verify', 'storage', 'recovery', 'reset']);
+const ARCHIVE_ANCHORS = new Set(['history', 'export', 'verify', 'storage', 'offline', 'recovery', 'reset']);
 function focusHeading(handle, route) {
   if (route && route.name === 'archive' && ARCHIVE_ANCHORS.has(route.anchor)) {
     const h2 = view.querySelector(`#${route.anchor} > h2`);
@@ -239,6 +244,9 @@ async function restoreContext() {
   } catch { /* defaults */ }
 }
 
+// ------------------------------------------------------------------------------------------------ connectivity (D24)
+ctx.offline = createConnectivity(ctx, { pill: $('conn-pill'), status });
+
 // ------------------------------------------------------------------------------------------------ start
 async function start() {
   renderCrumbs([{ label: 'Projects' }]);
@@ -249,5 +257,8 @@ async function start() {
   if (ok) { await restoreContext(); await detectEviction(); ctx.refreshStorage(); }
   ctx.syncInterrupted();
   router.start();
+  // Service worker after the page has loaded, so registration never competes with the first render (docs/architecture.md 7.4).
+  const startSW = () => ctx.offline.start();
+  if (document.readyState === 'complete') startSW(); else window.addEventListener('load', startSW, { once: true });
 }
 start();

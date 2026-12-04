@@ -21,7 +21,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.1.0';   // D14: 1.1.0 = D11 markers + D12 Meyer flood + D13 octagon top-hat (outputs differ from 1.0.0)
+  const VERSION = '1.2.0';   // D14: 1.1.0 = D11 markers + D12 Meyer flood + D13 octagon top-hat (outputs differ from 1.0.0).
+                             // D22: 1.2.0 adds edgeDetect (Edge Lab); analyze/qualityMetrics outputs identical to 1.1.0.
 
   const METHODS = Object.freeze({
     channel: Object.freeze(['luminance', 'red', 'green', 'blue', 'max']),

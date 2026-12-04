@@ -4,6 +4,7 @@ import { labelsToPngBlob, pngBlobToLabels } from '../labels.js';
 import { sha256Hex } from '../provenance.js';
 import { describeConfig } from './presets.js';
 import { beginJob, isFatalJobError } from './recovery.js';
+import { recordJob } from './compute-panel.js';
 
 const HEAP_WARN = 768 * 1048576;
 export const timeoutFor = config => (config && config.maxSide >= 4096 ? 180000 : 90000);
@@ -23,6 +24,7 @@ export async function runAnalysis(ctx, { blob, config, title, width, height, ret
     const result = await ctx.vc.analyze(blob, config, { onProgress: p => ctx.status.progress(p) });
     track.end(false);
     checkHeap(ctx);
+    recordJob(ctx, 'analysis', result);
     return { result };
   } catch (e) {
     if (e && (e.reason === 'cancel' || e.reason === 'restart' || e.reason === 'dispose')) { track.end(false); return { cancelled: true }; }

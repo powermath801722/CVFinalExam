@@ -105,7 +105,7 @@ test('fresh OpenCV instance (128 MB heap): first 2048² default run equals the s
 
 // ------------------------------------------------------------------ API surface
 test('exports match the contract', () => {
-  assert.equal(P.VERSION, '1.1.0');   // D14
+  assert.equal(P.VERSION, '1.2.0');   // D14; D22 (1.2.0 adds edgeDetect only)
   assert.deepEqual([...P.METHODS.threshold], ['global', 'otsu', 'triangle', 'adaptiveMean', 'adaptiveGaussian']);
   assert.deepEqual([...P.METHODS.instance], ['cc', 'watershed']);
   assert.equal(P.METHODS.pipelines.length, 10);
@@ -120,7 +120,7 @@ test('all 10 pipelines run and return a contract-shaped result (synthetic)', () 
     assert.equal(res.width, W); assert.equal(res.height, H); assert.equal(res.scale, 1);
     assert.ok(res.labels instanceof Int32Array && res.labels.length === W * H);
     assert.ok(res.processed instanceof Uint8ClampedArray && res.processed.length === W * H * 4);
-    assert.equal(res.opencv, '4.12.0'); assert.equal(res.pipelineVersion, '1.1.0');
+    assert.equal(res.opencv, '4.12.0'); assert.equal(res.pipelineVersion, '1.2.0');
     assert.ok(res.count > 0, p.id + ' finds objects');
     assertContiguous(res);
     if (['global', 'otsu', 'triangle'].includes(p.threshold)) assert.equal(typeof res.threshold, 'number');
