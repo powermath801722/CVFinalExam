@@ -697,6 +697,28 @@ await scenario('mission 4/4: go offline, reload, the app and saved experiments s
   await page.waitForFunction(() => document.getElementById('conn-pill').hidden, null, { timeout: 10000 });
 });
 
+await scenario('D26: three experiments on one large image grow the export by far less than 3x the original (bounded input preview, not a copy)', async () => {
+  const pid = (await dbCall(async () => { const db = await import('/js/db.js'); return (await db.createProject({ name: 'Export size (synthetic 4096)' })).id; }));
+  const iid = await addBig4096(pid, 'big_for_export.png');
+  const orig = await dbCall(async id => (await (await import('/js/db.js')).getImage(id)).blob.size, iid);
+  const exportSize = () => dbCall(async p => (await (await import('/js/db.js')).exportProject(p)).size, pid);
+  const before = await exportSize();
+  await route(`#/edges/${iid}`); await waitReady(); await edgeReady();
+  await edgeSave();
+  for (const [lo, hi] of [[67, 200], [83, 250]]) {
+    await setSlider('edge-high', hi); await setSlider('edge-low', lo);
+    await page.waitForFunction(v => new RegExp(`high ${v}`).test(document.querySelector('[data-testid="edge-thresholds"]').textContent), hi, { timeout: 60000 });
+    await edgeReady(); await edgeSave();
+  }
+  const after = await exportSize();
+  const growth = after - before;
+  const kinds = await dbCall(async p => { const db = await import('/js/db.js'); return (await db.listExperiments({ projectId: p })).map(e => ({ img: e.imageBlob.size, edges: e.edgesBlob.size, type: e.imageBlob.type })); }, pid);
+  console.log(`      original ${orig} B; export before ${before} B, after 3 experiments ${after} B (growth ${growth} B = ${(growth / orig).toFixed(2)} x original; a full copy each would be about 3 x); stored previews ${JSON.stringify(kinds)}`);
+  assert(kinds.length === 3 && kinds.every(k => k.type === 'image/png' && k.img < orig), 'each experiment stores a PNG input preview smaller than the original');
+  assert(growth < orig * 1.5, `export grew by ${growth} B for 3 experiments; must be far less than 3 x the original (${3 * orig} B)`);
+  await route(`#/edges/${iid}`); await edgeReady();
+});
+
 await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {
   const img = await imageByName('baseline_s1.png');
   await page.setViewportSize({ width: 320, height: 700 });

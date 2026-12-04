@@ -68,8 +68,8 @@ function paint(canvas, src, label, max = 160) {
   const g = canvas.getContext('2d');
   if (!d) {   // not returned by the engine: say so on the canvas and in the accessible name (never a made-up picture)
     canvas.width = 160; canvas.height = 120; g.clearRect(0, 0, 160, 120);
-    g.fillStyle = cssVar('--on-canvas', '#999'); g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText('n/a', 80, 64);
-    canvas.setAttribute('aria-label', `${label}: not available`); return false;
+    g.fillStyle = cssVar('--on-canvas', '#999'); g.font = '12px sans-serif'; g.textAlign = 'center'; g.fillText('thumbnail unavailable', 80, 64);
+    canvas.setAttribute('aria-label', `${label}: thumbnail unavailable`); return false;
   }
   const k = Math.min(1, max / Math.max(d.w, d.h));
   canvas.width = Math.max(1, Math.round(d.w * k)); canvas.height = Math.max(1, Math.round(d.h * k));
@@ -78,6 +78,17 @@ function paint(canvas, src, label, max = 160) {
 }
 async function paintBlob(canvas, blob, label, max = 160) {
   try { const bmp = await createImageBitmap(blob); paint(canvas, bmp, label, max); bmp.close(); } catch { paint(canvas, null, label); }
+}
+/** D26: experiments keep a bounded PNG preview of the processed input (longer side <= 512 px), never a copy of the original. */
+export const PREVIEW_SIDE = 512;
+export async function inputPreviewBlob(blob, maxSide = PREVIEW_SIDE) {
+  const bmp = await createImageBitmap(blob);
+  try {
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height);
+    return await canvasBlob(c);
+  } finally { bmp.close(); }
 }
 const closeIf = o => { try { if (o && typeof o.close === 'function') o.close(); } catch { /* already closed */ } };
 
@@ -218,8 +229,8 @@ function experimentsPanel(ctx, { imageId = null, onOpen, onDeleted = () => {}, d
     if (!a || !b) return;
     const pane = async (e, tag) => {
       const t = e.thresholds || {}, tm = e.timings || {};
-      const inC = h('canvas', { class: 'exp-compare__canvas', role: 'img', 'aria-label': `${tag}: input image` }), edC = h('canvas', { class: 'exp-compare__canvas', role: 'img', 'aria-label': `${tag}: Canny edges` });
-      if (e.imageBlob) await paintBlob(inC, e.imageBlob, `${tag}: input image`, 360); if (e.edgesBlob) await paintBlob(edC, e.edgesBlob, `${tag}: Canny edges`, 360);
+      const inC = h('canvas', { class: 'exp-compare__canvas', role: 'img', 'aria-label': `${tag}: input preview` }), edC = h('canvas', { class: 'exp-compare__canvas', role: 'img', 'aria-label': `${tag}: Canny edges` });
+      if (e.imageBlob) await paintBlob(inC, e.imageBlob, `${tag}: input preview`, 360); if (e.edgesBlob) await paintBlob(edC, e.edgesBlob, `${tag}: Canny edges`, 360);
       const dl = (items, cls = 'exp-compare__params') => h('dl', { class: cls }, items.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: String(v) }))));
       return h('figure', { class: 'exp-compare__pane', dataset: { pane: tag } },
         h('figcaption', { class: 'exp-compare__label' }, `${tag} · ${label(e)} · `, userText(await imageName(e.imageId), 40), ` · ${fmt.date(e.createdAt)}`),
@@ -257,7 +268,7 @@ export async function mount(ctx, route, root) {
   let detached = false;
   if (!image && handoff && handoff.experiment && handoff.experiment.imageId === route.id && handoff.experiment.imageBlob) {
     const e = handoff.experiment;   // the original was deleted: the experiment's own copy of the input still opens
-    image = { id: e.imageId, projectId: e.projectId, name: '(original removed)', blob: e.imageBlob, width: 0, height: 0, metadata: {} }; detached = true;
+    image = { id: e.imageId, projectId: e.projectId, name: '(original removed)', blob: e.imageBlob, width: 0, height: 0, metadata: {}, previewOnly: true }; detached = true;
   }
   if (!image) return mountHome(ctx, root, true);
   if (!detached) ctx.setCurrentImage(image);
@@ -389,7 +400,8 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   updateSaveGate();
 
   // ---- thumbnail of step 1: what cv.imread reads
-  paintBlob(stepEls[0].canvas, image.blob, `Step 1, cv.imread: input image ${name}`);
+  paintBlob(stepEls[0].canvas, image.blob, image.previewOnly ? 'Step 1, cv.imread: input preview (original no longer in the archive)' : `Step 1, cv.imread: input image ${name}`);
+  if (image.previewOnly) note.textContent = 'Input preview (original no longer in the archive): the stored preview is at most 512 px, so recomputed edges differ from the original run.';
 
   // ---- running
   function setThresholdsText(t) { sTh.v.textContent = `low ${t.low} · high ${t.high} · blur ${t.blurKsize}${t.blurSigma ? ` · σ ${t.blurSigma}` : ''}`; }
@@ -464,7 +476,8 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     sFrac.v.textContent = pctText(res.edgeFraction); setThresholdsText(thresholds);
     sSize.v.textContent = `${w} × ${hh} px${res.scale && res.scale > 1 ? ` (downscaled ÷ ${res.scale.toFixed(2)} from ${res.inputWidth || '?'} × ${res.inputHeight || '?'})` : ''}`;   // scale = input px per edge-map px, so > 1 means downscaled
     const sum = ['read', 'cvtColor', 'blur', 'canny', 'show'].reduce((a, k) => a + (finite(t[k]) ? t[k] : 0), 0);
-    extraMs.textContent = `Also counted in Total: ${EXTRA_TIMINGS.filter(([k]) => finite(t[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(t[k])}`).join(' · ') || 'nothing else'}. The five steps add up to ${msText(sum)}.`;
+    const compute = finite(t.total) ? t.total - (finite(t.thumbnails) ? t.thumbnails : 0) : null;
+    extraMs.textContent = `Compute (Total minus step thumbnails) ${msText(compute)} · step thumbnails ${finite(t.thumbnails) ? msText(t.thumbnails) : 'not measured'} (display only) · Total ${msText(t.total)}. Also inside Total: ${EXTRA_TIMINGS.filter(([k]) => k !== 'thumbnails' && finite(t[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(t[k])}`).join(' · ') || 'nothing else'}. The five steps add up to ${msText(sum)}.`;
     cur = { edges: res.edges, width: w, height: hh, scale: res.scale, maxSide: MAX_SIDE, inputWidth: res.inputWidth, inputHeight: res.inputHeight, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
     closeIf(res.preview);   // the bitmap was drawn above and is not used again: Save encodes cur.edges (the 0/255 mask), never the preview
     // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blurKsize (only blur is
@@ -502,8 +515,9 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     saveBtn.setAttribute('aria-busy', 'true');
     try {
       const edgesBlob = await canvasBlob(canvasFromGrey(cur.edges, cur.width, cur.height));
+      const previewBlob = await inputPreviewBlob(image.blob);   // bounded preview (display / provenance); the original stays in `images` and is referenced by imageId
       const info = (ctx.vc && ctx.vc.info) || {};
-      const rec = await db.saveExperiment({ projectId: image.projectId, imageId: image.id, imageBlob: image.blob, edgesBlob, thresholds: cur.thresholds, edgeFraction: cur.edgeFraction, timings: cur.timings,
+      const rec = await db.saveExperiment({ projectId: image.projectId, imageId: image.id, imageBlob: previewBlob, edgesBlob, thresholds: cur.thresholds, edgeFraction: cur.edgeFraction, timings: cur.timings,
         pipelineVersion: info.pipelineVersion, opencv: info.opencv,
         ...(finite(cur.scale) && cur.scale >= 1 ? { scale: cur.scale, maxSide: cur.maxSide } : {}), ...(Number.isInteger(cur.inputWidth) && Number.isInteger(cur.inputHeight) ? { inputWidth: cur.inputWidth, inputHeight: cur.inputHeight } : {}) });
       const text = `Saved experiment ${short8(String(rec && rec.id !== undefined ? rec.id : rec))} (low ${cur.thresholds.low}, high ${cur.thresholds.high}, blur ${cur.thresholds.blurKsize}) to this browser. Export the project to keep a backup.`;

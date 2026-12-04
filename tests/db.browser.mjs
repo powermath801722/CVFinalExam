@@ -720,7 +720,7 @@ async function inPage() {
     const e3 = await db.saveExperiment(await expRec(XI1.id, 3));
     const e4 = await db.saveExperiment(await expRec(XI3.id, 4));
     eq(e1.projectId, XP.id, 'projectId from the image'); assert(e1.id !== 'forged-id', 'id generated here');
-    eq(e1.imageSha256, await P.sha256Hex(r1.imageBlob), 'imageSha256 computed'); eq(e1.edgesSha256, await P.sha256Hex(r1.edgesBlob), 'edgesSha256 computed');
+    eq(e1.imageSha256, XI1.sha256, 'imageSha256 = archived original (forged caller value ignored)'); eq(e1.imagePreviewSha256, await P.sha256Hex(r1.imageBlob), 'imagePreviewSha256 computed'); eq(e1.edgesSha256, await P.sha256Hex(r1.edgesBlob), 'edgesSha256 computed');
     assert(e1.createdAt !== '1999-01-01T00:00:00.000Z' && !Number.isNaN(Date.parse(e1.createdAt)) && /Z$/.test(e1.createdAt), 'createdAt is a generated ISO string');
     assert(e1.createdAt < e2.createdAt && e2.createdAt < e3.createdAt && e3.createdAt < e4.createdAt, 'createdAt strictly increasing even within one millisecond');
     eq(await count('history'), h0 + 4, 'one history entry per experiment');
@@ -734,7 +734,7 @@ async function inPage() {
     const got = await db.getExperiment(e2.id);
     eq(JSON.stringify(got.thresholds), JSON.stringify({ low: 20, high: 80, blurKsize: 3, blurSigma: 1.2, L2gradient: true }), 'thresholds round trip');
     eq(got.edgeFraction, 0.12, 'edgeFraction'); eq(got.timings.canny, 2.5, 'timings'); eq(got.pipelineVersion, 'edge-1', 'pipelineVersion'); eq(got.opencv, '4.12.0', 'opencv');
-    eq(await P.sha256Hex(got.edgesBlob), got.edgesSha256, 'stored edges blob matches its hash'); eq(await P.sha256Hex(got.imageBlob), got.imageSha256, 'stored image blob matches its hash');
+    eq(await P.sha256Hex(got.edgesBlob), got.edgesSha256, 'stored edges blob matches its hash'); eq(await P.sha256Hex(got.imageBlob), got.imagePreviewSha256, 'stored preview blob matches its hash'); eq(got.imageSha256, XI2.sha256, 'imageSha256 links the archived original');
     eq(await db.getExperiment('nope'), null, 'unknown id → null');
     // validation
     const bad = async (over, name, m) => { const before = await count('experiments'); await throwsNamed(async () => db.saveExperiment({ ...(await expRec(XI1.id, 7)), ...over }), name, m); eq(await count('experiments'), before, m + ': nothing stored'); };
@@ -791,7 +791,7 @@ async function inPage() {
       assert(a, 'imported experiment found by importedFrom'); assert(a.id !== b.id, 'new id');
       eq(a.createdAt, b.createdAt, 'createdAt preserved'); eq(JSON.stringify(a.thresholds), JSON.stringify(b.thresholds), 'thresholds'); eq(a.edgeFraction, b.edgeFraction, 'edgeFraction');
       eq(a.edgesSha256, b.edgesSha256, 'edgesSha256'); eq(await P.sha256Hex(a.edgesBlob), b.edgesSha256, 'edges bytes identical');
-      eq(await P.sha256Hex(a.imageBlob), b.imageSha256, 'image bytes identical'); assert(imgIds.has(a.imageId), 'imageId remapped to an imported image');
+      eq(await P.sha256Hex(a.imageBlob), b.imagePreviewSha256, 'preview bytes identical'); eq(a.imagePreviewSha256, b.imagePreviewSha256, 'imagePreviewSha256'); eq(a.imageSha256, (await db.getImage(a.imageId)).sha256, 'imageSha256 equals the imported original'); assert(imgIds.has(a.imageId), 'imageId remapped to an imported image');
       eq(a.projectId, expBack, 'projectId remapped'); eq(a.pipelineVersion, b.pipelineVersion, 'pipelineVersion');
     }
     eq(after.map(a => a.createdAt).join(), [...after.map(a => a.createdAt)].sort().reverse().join(), 'imported list newest first');
@@ -814,7 +814,7 @@ async function inPage() {
     let pkg = JSON.parse(expPkgText); pkg.experiments[0].edges.base64 = flip(pkg.experiments[0].edges.base64);
     await importErr(pkg, /edges sha256 mismatch for experiment/, 'edges bytes flipped');
     pkg = JSON.parse(expPkgText); pkg.experiments[1].image.base64 = flip(pkg.experiments[1].image.base64);
-    await importErr(pkg, /image sha256 mismatch for experiment/, 'image bytes flipped');
+    await importErr(pkg, /image preview sha256 mismatch for experiment/, 'preview bytes flipped');
     pkg = JSON.parse(expPkgText); pkg.experiments[0].edgesSha256 = '0'.repeat(64); await importErr(pkg, /edges sha256 mismatch/, 'edgesSha256 replaced');
     pkg = JSON.parse(expPkgText); delete pkg.experiments[0].edgesSha256; await importErr(pkg, /edgesSha256 is not a sha256/, 'edgesSha256 removed');
     pkg = JSON.parse(expPkgText); pkg.experiments[0].edges = null; await importErr(pkg, /no base64/, 'edges removed');
@@ -884,6 +884,72 @@ async function inPage() {
     const t3 = JSON.parse(JSON.stringify(pkg)); t3.experiments.find(x => x.id === e.id).inputWidth = -1; await importErr(t3, /inputWidth/, 'package inputWidth negative');
     assert((await db.verifyArchive()).ok, 'archive verifies');
     return 'optional fields stored/exported/imported; 10 invalid values + 3 tampered package values rejected; older record imports with nulls';
+  });
+
+  await t('N16: D26 — imageBlob is a bounded PNG preview; imageSha256 = archived original; legacy full-copy records still verify/export/import; 5 experiments grow storage and package by ~ (edges + preview) each', async () => {
+    const P4 = await db.createProject({ name: 'D26' });
+    const bigBytes = new Uint8Array(4 * 1024 * 1024); for (let o = 0; o < bigBytes.length; o += 65536) crypto.getRandomValues(bigBytes.subarray(o, o + 65536));
+    const bigBlob = new Blob([bigBytes], { type: 'image/png' }); // incompressible 4 MB "original" (addImage does not decode)
+    const im = await db.addImage({ projectId: P4.id, blob: bigBlob, name: 'big.png', width: 2000, height: 1500 });
+    const preview = await pngOf(64, 48, 5), edges = await pngOf(64, 48, 6);
+    // validation of the preview
+    const bad = async (over, name, m) => throwsNamed(async () => db.saveExperiment({ ...(await expRec(im.id, 70)), ...over }), name, m);
+    await bad({ imageBlob: new Blob([new Uint8Array(100)]) }, 'TypeError', 'preview not a PNG');
+    await bad({ imageBlob: await pngOf(600, 20, 3) }, 'RangeError', 'preview longer side 600 > 512');
+    await bad({ imageBlob: await pngOf(20, 513, 3) }, 'RangeError', 'preview height 513 > 512');
+    const huge = new Uint8Array(2 * 1024 * 1024 + 1); huge.set([137, 80, 78, 71, 13, 10, 26, 10]); huge.set([0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 1, 0], 8);
+    await bad({ imageBlob: new Blob([huge], { type: 'image/png' }) }, 'RangeError', 'preview above 2 MB');
+    await db.saveExperiment({ ...(await expRec(im.id, 71)), imageBlob: await pngOf(512, 400, 3) }); // boundary 512 accepted
+    // storage + package growth
+    const pkg0 = (await (await db.exportProject(P4.id)).size);
+    const e0 = (await navigator.storage.estimate()).usage;
+    const saved = [];
+    for (let i = 0; i < 5; i++) saved.push(await db.saveExperiment({ ...(await expRec(im.id, 80 + i)), imageBlob: preview, edgesBlob: edges }));
+    for (const e of saved) { eq(e.imageSha256, im.sha256, 'imageSha256 = original'); eq(e.imagePreviewSha256, await P.sha256Hex(preview), 'preview hash'); }
+    await sleep(300);
+    const e1 = (await navigator.storage.estimate()).usage;
+    const pkg1 = (await (await db.exportProject(P4.id)).size);
+    const perExp = preview.size + edges.size;
+    const pkgGrowth = pkg1 - pkg0, storGrowth = e1 - e0;
+    assert(pkgGrowth < 5 * perExp * 2 + 20000, `package growth ${pkgGrowth} B ~ 5 x (edges+preview)=${5 * perExp} B x 4/3 + JSON, far below the original (${bigBlob.size} B)`);
+    assert(pkgGrowth < bigBlob.size / 4, 'package growth well below one original (full copies would add 5 x 4 MB)');
+    assert(storGrowth < bigBlob.size, `storage growth ${storGrowth} B (approximate estimate) below one original; full copies would add ~${5 * bigBlob.size} B`);
+    // export/import: the original appears once; imported experiments link to the imported original
+    const text = await (await db.exportProject(P4.id)).text(); const pkg = JSON.parse(text);
+    eq(pkg.images.length, 1, 'one original'); assert(text.length < bigBlob.size * 4 / 3 + 200000, 'package ≈ one original + small experiments');
+    const back = await db.importProject(text);
+    const imp = await db.listExperiments({ projectId: back }); const impImg = (await db.listImages(back))[0];
+    eq(imp.length, 6, 'all experiments imported'); assert(imp.every(x => x.imageSha256 === im.sha256 && x.imageId === impImg.id), 'imageSha256 / imageId link to the imported original');
+    // imageSha256 tamper (does not match the original) rejected on import and verifyArchive
+    const t1 = JSON.parse(text); t1.experiments[0].imageSha256 = 'a'.repeat(64); await importErr(t1, /does not match the archived original/, 'imageSha256 != original');
+    const c = await db.openDB(); const w = c.transaction('experiments', 'readwrite'); w.objectStore('experiments').put({ ...saved[0], imageSha256: 'b'.repeat(64) }); await tx2p(w);
+    const v = await db.verifyArchive(); assert(!v.ok && v.problems.some(p => p.entity === 'experiment' && p.id === saved[0].id && p.code === 'imageSha256'), 'verifyArchive flags imageSha256 != original');
+    await throwsNamed(() => db.exportProject(P4.id), 'IntegrityError', 'export refuses it');
+    const w2 = c.transaction('experiments', 'readwrite'); w2.objectStore('experiments').put(saved[0]); await tx2p(w2);
+    // legacy v4 record: full copy in imageBlob, imageSha256 = hash of that copy, no imagePreviewSha256
+    const copy = await pngOf(40, 30, 9), copyEdges = await pngOf(40, 30, 10);
+    const legacy = { id: 'legacy-exp', projectId: P4.id, imageId: im.id, imageSha256: await P.sha256Hex(copy), imageBlob: copy, edgesSha256: await P.sha256Hex(copyEdges), edgesBlob: copyEdges,
+      thresholds: { low: 50, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: false }, edgeFraction: 0.1, timings: { total: 3 }, createdAt: '2025-01-01T00:00:00.000Z', pipelineVersion: 'edge-1', opencv: '4.12.0' };
+    const w3 = c.transaction('experiments', 'readwrite'); w3.objectStore('experiments').put(legacy); await tx2p(w3);
+    assert((await db.verifyArchive()).ok, 'legacy record verifies');
+    const lpkg = JSON.parse(await (await db.exportProject(P4.id)).text());
+    const lrec = lpkg.experiments.find(x => x.id === 'legacy-exp'); assert(lrec && !('imagePreviewSha256' in lrec), 'legacy exported as is');
+    const lback = await db.importProject(JSON.stringify(lpkg));
+    const limp = (await db.listExperiments({ projectId: lback })).find(x => x.importedFrom.id === 'legacy-exp');
+    assert(limp && limp.imageSha256 === legacy.imageSha256 && (await P.sha256Hex(limp.imageBlob)) === legacy.imageSha256, 'legacy full copy imported and verified');
+    const lt = JSON.parse(JSON.stringify(lpkg)); { const r = lt.experiments.find(x => x.id === 'legacy-exp'); r.imageSha256 = 'c'.repeat(64); } await importErr(lt, /image sha256 mismatch for experiment/, 'legacy copy hash tamper');
+    // S2: filtered lists come from byProject / byImage and stay newest first
+    const byImg = await db.listExperiments({ imageId: im.id }); const ts = byImg.map(x => x.createdAt);
+    eq(ts.join(), [...ts].sort().reverse().join(), 'byImage list newest first'); eq(byImg[0].id, saved[4].id, 'newest saved first');
+    // S4: geometry cross-check
+    const geo = async over => db.saveExperiment({ ...(await expRec(im.id, 90)), ...over });
+    await geo({ scale: 2, maxSide: 1000, inputWidth: 2000, inputHeight: 1500 }); // 2000/1000
+    await geo({ scale: 1, maxSide: 4096, inputWidth: 2000, inputHeight: 1500 }); // not downscaled
+    await throwsNamed(() => geo({ scale: 1, maxSide: 1000, inputWidth: 2000, inputHeight: 1500 }), 'RangeError', 'inconsistent scale');
+    await throwsNamed(() => geo({ scale: 3, maxSide: 4096, inputWidth: 2000, inputHeight: 1500 }), 'RangeError', 'scale without downscale');
+    const gt = JSON.parse(text); gt.experiments[0].scale = 2; gt.experiments[0].maxSide = 1000; gt.experiments[0].inputWidth = 2000; gt.experiments[0].inputHeight = 1500; gt.experiments[0].scale = 5;
+    await importErr(gt, /inconsistent/, 'import cross-check');
+    return `5 experiments: package +${pkgGrowth} B, storage +${storGrowth} B (estimate) vs 4 MB original; legacy v4 copy imports/verifies; imageSha256 tamper rejected`;
   });
 
   await db.closeDB();

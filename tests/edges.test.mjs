@@ -312,6 +312,50 @@ test('NB6: thin edges stay visible in the canny thumbnail on a large image (bloc
   assert.ok(lit > 0.15 * 160 * 160, `grid visible: ${lit} lit thumbnail px`);
 });
 
+// ------------------------------------------------------------------ Forge E2 / E4
+test('E2: thumbnails are best-effort — a failing thumbnail is null + noted, the edge result is kept, 0 live Mats', () => {
+  const img = makeImage(300, 200, (x, y) => (x > 80 && x < 220 && y > 50 && y < 150 ? 220 : 30), { noise: 3 });   // ≤ maxSide: every resize is a thumbnail
+  const ref = P.edgeDetect(cv, img, {});
+  // (a) JS error in the first resize (the imread thumbnail)
+  const a = countingCv(cv); let calls = 0;
+  const failFirstResize = new Proxy(a.cv, { get: (o, k) => (k === 'resize' ? (...x) => { if (++calls === 1) throw new Error('injected resize failure'); return o.resize(...x); } : o[k]) });
+  const ra = P.edgeDetect(failFirstResize, img, {});
+  assert.equal(ra.steps.imread, null);
+  for (const k of ['cvtColor', 'blur', 'canny']) assert.ok(ra.steps[k] && ra.steps[k].data.length > 0, k + ' still present');
+  assert.ok(ra.notes.some(n => /Step thumbnail "imread" could not be made \(injected resize failure\)/.test(n)), ra.notes.join(' | '));
+  assert.deepEqual(ra.edges, ref.edges); assert.equal(ra.edgeCount, ref.edgeCount);
+  assert.equal(a.live(), 0, 'live after a recovered thumbnail failure');
+  // (b) GRAY2RGBA fails → the cvtColor and blur thumbnails are null, imread and canny (pure JS) survive
+  const b = countingCv(cv);
+  const failGrayToRgba = new Proxy(b.cv, { get: (o, k) => (k === 'cvtColor' ? (src, dst, code) => { if (code === o.COLOR_GRAY2RGBA) throw new TypeError('injected'); return o.cvtColor(src, dst, code); } : o[k]) });
+  const rb = P.edgeDetect(failGrayToRgba, img, {});
+  assert.equal(rb.steps.cvtColor, null); assert.equal(rb.steps.blur, null);
+  assert.ok(rb.steps.imread && rb.steps.canny);
+  assert.equal(rb.notes.filter(n => /^Step thumbnail/.test(n)).length, 2);
+  assert.deepEqual(rb.edges, ref.edges); assert.equal(b.live(), 0);
+  // (c) fatal-class errors still propagate, labelled with stage 'thumbnails', and leave 0 live Mats
+  for (const thrown of [4242, new Error('Cannot enlarge memory: out of memory'), new WebAssembly.RuntimeError('unreachable')]) {
+    const c = countingCv(cv); let n = 0;
+    const fatal = new Proxy(c.cv, { get: (o, k) => (k === 'resize' ? (...x) => { if (++n === 1) throw thrown; return o.resize(...x); } : o[k]) });
+    assert.throws(() => P.edgeDetect(fatal, img, {}), e => e instanceof Error && e.stage === 'thumbnails', String(thrown));
+    assert.equal(c.live(), 0, 'live after fatal thumbnail error ' + String(thrown));
+  }
+  // (d) with thumbnails:false nothing is attempted
+  const d = countingCv(cv);
+  const never = new Proxy(d.cv, { get: (o, k) => (k === 'resize' ? () => { throw 1; } : o[k]) });
+  assert.equal(P.edgeDetect(never, img, { thumbnails: false }).steps, null);
+});
+
+test('E4: block-max with precomputed bounds equals the naive reference at non-integer ratios and odd sizes', () => {
+  for (const [W, H] of [[487, 301], [161, 160], [1000, 333], [3000, 2000]]) {
+    const img = makeImage(W, H, (x, y) => ((x * 7 + y * 3) % 97 < 2 || (x - W / 2) ** 2 + (y - H / 2) ** 2 < (H / 4) ** 2 ? 255 : 0));
+    const r = P.edgeDetect(cv, img, { blurKsize: 1, maxSide: 4096 });
+    const c = r.steps.canny;
+    assert.ok(r.edgeCount > 0);
+    assert.deepEqual(c.data, refBlockMax(r.edges, W, H, c.width, c.height), `${W}×${H} → ${c.width}×${c.height}`);
+  }
+});
+
 // ------------------------------------------------------------------ NB1: colour dominance
 test('NB1: pure-blue (and pure-red) signal is flagged with a note; grey and green are not', () => {
   const discRGB = (rgbFg, rgbBg) => {

@@ -206,6 +206,8 @@ export const LIMITS = {
   maxRecords: 100000,                 // images, analyses, annotations, validations per package
   maxHistory: 100000,                 // history entries per package
   maxDepth: 64,                       // JSON nesting inside an imported record
+  previewMaxSide: 512,                // experiment imageBlob (PNG preview): longer side in px (D26)
+  previewMaxBytes: 2 * 1024 * 1024,   // experiment imageBlob size cap
 };
 
 function requireId(id, what) {
@@ -585,14 +587,32 @@ export async function listValidations(opts = {}) {
 // Record: { id, projectId, imageId, imageSha256, imageBlob, edgesSha256, edgesBlob (PNG), thresholds {low, high, blurKsize,
 //   blurSigma, L2gradient}, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv, and optional (null when
 //   absent) scale ≥ 1, maxSide 64–4096, inputWidth, inputHeight }.
-// projectId is ALWAYS taken from the image; imageSha256 / edgesSha256 are ALWAYS computed here from the blobs (a caller
-// value is ignored). imageBlob is the reference copy of the input that was processed (it may be a down-scaled copy of the
-// original, so imageSha256 is the hash of THIS blob, not of the archived original). Experiment + history are one transaction.
+// D26: imageBlob is a PNG PREVIEW of the processed input (longer side <= LIMITS.previewMaxSide, <= LIMITS.previewMaxBytes) —
+// never a copy of the archived original. projectId and imageSha256 are ALWAYS taken from the archived image (imageSha256 =
+// the original's sha256; the original stays in `images`); imagePreviewSha256 / edgesSha256 are computed here from the blobs.
+// Caller values for any of these are ignored. LEGACY v4 records (no imagePreviewSha256) hold a full copy in imageBlob with
+// imageSha256 = sha256 of that blob; they still verify, export and import. Experiment + history are one transaction.
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 async function isPngBlob(blob) {
   if (!isBlob(blob) || blob.size < PNG_SIGNATURE.length) return false;
   const head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
   return PNG_SIGNATURE.every((b, i) => head[i] === b);
+}
+// Width/height from the IHDR chunk (bytes 16..23, big-endian) of a blob that already passed isPngBlob.
+async function pngDimensions(blob) {
+  if (blob.size < 24) return null;
+  const d = new DataView(await blob.slice(0, 24).arrayBuffer());
+  return { width: d.getUint32(16), height: d.getUint32(20) };
+}
+// Preview rules (D26): PNG, <= previewMaxBytes, longer side <= previewMaxSide. Returns a message or null.
+async function previewProblem(blob) {
+  if (!(await isPngBlob(blob))) return 'preview is not a PNG';
+  if (blob.size > LIMITS.previewMaxBytes) return `preview is ${mb(blob.size)} MB, above the ${mb(LIMITS.previewMaxBytes)} MB cap`;
+  const dim = await pngDimensions(blob);
+  if (!dim || dim.width < 1 || dim.height < 1 || Math.max(dim.width, dim.height) > LIMITS.previewMaxSide) {
+    return `preview is ${dim ? `${dim.width}×${dim.height}` : 'unreadable'}, longer side must be <= ${LIMITS.previewMaxSide} px`;
+  }
+  return null;
 }
 const THRESHOLD_KEYS = ['low', 'high', 'blurKsize', 'blurSigma', 'L2gradient'];
 const finiteIn = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -627,6 +647,12 @@ function checkExperimentFields(r, what) {
   for (const k of ['inputWidth', 'inputHeight']) {
     if (r[k] != null && !(Number.isSafeInteger(r[k]) && r[k] > 0)) throw new RangeError(`${what}: ${k} must be a positive integer`);
   }
+  // Cross-check (S4): when all four are present, scale must match the analysis downscale
+  // max(inputWidth, inputHeight) / min(maxSide, max(inputWidth, inputHeight)) within 2 % (the pipeline rounds the resized sides).
+  if (r.scale != null && r.maxSide != null && r.inputWidth != null && r.inputHeight != null) {
+    const big = Math.max(r.inputWidth, r.inputHeight), expected = big / Math.min(r.maxSide, big);
+    if (Math.abs(r.scale - expected) > 0.02 * expected) throw new RangeError(`${what}: scale ${r.scale} is inconsistent with inputWidth/inputHeight/maxSide (expected about ${+expected.toFixed(4)})`);
+  }
   return {
     thresholds: Object.fromEntries(THRESHOLD_KEYS.map(k => [k, th[k]])), edgeFraction: r.edgeFraction, timings: { ...timings },
     pipelineVersion: r.pipelineVersion ?? null, opencv: r.opencv ?? null,
@@ -635,15 +661,23 @@ function checkExperimentFields(r, what) {
 }
 
 // Integrity problems of one stored/packaged experiment: [{ code, message, expected?, actual? }]. Used by export,
-// verifyArchive and import.
-async function experimentProblems(e) {
+// verifyArchive and import. originalSha (optional) = sha256 of the archived original the experiment points at; when given,
+// a new-format record's imageSha256 must equal it. New format = has imagePreviewSha256 (D26); legacy = full copy in imageBlob.
+async function experimentProblems(e, originalSha) {
   const problems = [];
-  for (const [blobKey, shaKey, label] of [['imageBlob', 'imageSha256', 'image'], ['edgesBlob', 'edgesSha256', 'edges']]) {
+  const preview = e.imagePreviewSha256 != null;
+  const blobChecks = [['imageBlob', preview ? 'imagePreviewSha256' : 'imageSha256', preview ? 'image preview' : 'image'], ['edgesBlob', 'edgesSha256', 'edges']];
+  for (const [blobKey, shaKey, label] of blobChecks) {
     if (!HEX64.test(e[shaKey] || '')) { problems.push({ code: shaKey, message: `${shaKey} is not a sha256 hex string` }); continue; }
     if (!isBlob(e[blobKey])) { problems.push({ code: blobKey, message: `${label} blob missing` }); continue; }
     let actual;
     try { actual = await sha256Hex(e[blobKey]); } catch (err) { problems.push({ code: blobKey, message: `${label} blob unreadable (${err.message})` }); continue; }
     if (actual !== e[shaKey]) problems.push({ code: shaKey, message: `${label} sha256 mismatch`, expected: e[shaKey], actual });
+  }
+  if (preview) {
+    if (!HEX64.test(e.imageSha256 || '')) problems.push({ code: 'imageSha256', message: 'imageSha256 is not a sha256 hex string' });
+    else if (originalSha != null && e.imageSha256 !== originalSha) problems.push({ code: 'imageSha256', message: 'imageSha256 does not match the archived original', expected: originalSha, actual: e.imageSha256 });
+    if (isBlob(e.imageBlob)) { const m = await previewProblem(e.imageBlob); if (m) problems.push({ code: 'imageBlob', message: m }); }
   }
   if (isBlob(e.edgesBlob) && !(await isPngBlob(e.edgesBlob))) problems.push({ code: 'edgesBlob', message: 'edges blob is not a PNG' });
   return problems;
@@ -663,14 +697,15 @@ export async function saveExperiment(rec = {}) {
   if (!isPlainObject(rec)) throw new TypeError('saveExperiment: record must be a plain object');
   requireId(rec.imageId, 'saveExperiment imageId');
   if (rec.projectId != null) requireId(rec.projectId, 'saveExperiment projectId');
-  if (!isBlob(rec.imageBlob)) throw new TypeError('saveExperiment: imageBlob must be a Blob');
+  if (!isBlob(rec.imageBlob)) throw new TypeError('saveExperiment: imageBlob must be a Blob (a PNG preview of the processed input)');
   if (!isBlob(rec.edgesBlob)) throw new TypeError('saveExperiment: edgesBlob must be a Blob');
+  { const m = await previewProblem(rec.imageBlob); if (m) throw (m.includes('cap') || m.includes('longer side') ? new RangeError(`saveExperiment: imageBlob ${m}`) : new TypeError(`saveExperiment: imageBlob ${m}`)); }
   if (!(await isPngBlob(rec.edgesBlob))) throw new TypeError('saveExperiment: edgesBlob must be a PNG');
   const fields = checkExperimentFields(rec, 'saveExperiment');
-  const imageSha256 = await sha256Hex(rec.imageBlob); // before the transaction
+  const imagePreviewSha256 = await sha256Hex(rec.imageBlob); // before the transaction
   const edgesSha256 = await sha256Hex(rec.edgesBlob);
   const out = {
-    id: newId(), projectId: null, imageId: rec.imageId, imageSha256, imageBlob: rec.imageBlob, edgesSha256, edgesBlob: rec.edgesBlob,
+    id: newId(), projectId: null, imageId: rec.imageId, imageSha256: null, imagePreviewSha256, imageBlob: rec.imageBlob, edgesSha256, edgesBlob: rec.edgesBlob,
     ...fields, createdAt: experimentTimestamp(),
   };
   await withTx(['images', 'experiments', 'history'], 'readwrite', async tx => {
@@ -678,30 +713,34 @@ export async function saveExperiment(rec = {}) {
     if (!img) throw notFound('image', rec.imageId);
     if (rec.projectId != null && rec.projectId !== img.projectId) throw new TypeError(`saveExperiment: image ${rec.imageId} does not belong to project ${rec.projectId}`);
     out.projectId = img.projectId;
+    out.imageSha256 = img.sha256; // provenance link: the archived original's hash (never supplied by the caller)
     // history first, then the experiment: if the experiment add fails, the history entry is rolled back too.
     tx.objectStore('history').add(historyEntry('experiment', 'experiment', out.id, img.projectId,
-      { imageId: rec.imageId, thresholds: out.thresholds, edgeFraction: out.edgeFraction, imageSha256, edgesSha256 }));
+      { imageId: rec.imageId, thresholds: out.thresholds, edgeFraction: out.edgeFraction, imageSha256: out.imageSha256, imagePreviewSha256, edgesSha256 }));
     tx.objectStore('experiments').add(out);
   });
   return out;
 }
 
-// Newest first, read through the byCreatedAt index. Filters (all optional; a key that is present must be a non-empty
+// Newest first. Unfiltered: byCreatedAt cursor; with a filter: the byImage / byProject index, then sorted. Filters (all optional; a key that is present must be a non-empty
 // string): { projectId } and/or { imageId }.
 export async function listExperiments(opts = {}) {
   const imageId = checkFilter(opts, 'imageId', 'listExperiments'), projectId = checkFilter(opts, 'projectId', 'listExperiments');
-  return withTx(['experiments'], 'readonly', tx => new Promise((res, rej) => {
-    const out = [];
-    const r = tx.objectStore('experiments').index('byCreatedAt').openCursor(null, 'prev');
-    r.onsuccess = () => {
-      const c = r.result;
-      if (!c) { res(out); return; }
-      const v = c.value;
-      if ((!imageId || v.imageId === imageId) && (!projectId || v.projectId === projectId)) out.push(v);
-      c.continue();
-    };
-    r.onerror = () => rej(r.error);
-  }));
+  if (!imageId && !projectId) {
+    return withTx(['experiments'], 'readonly', tx => new Promise((res, rej) => {
+      const out = [];
+      const r = tx.objectStore('experiments').index('byCreatedAt').openCursor(null, 'prev');
+      r.onsuccess = () => { const c = r.result; if (c) { out.push(c.value); c.continue(); } else res(out); };
+      r.onerror = () => rej(r.error);
+    }));
+  }
+  // Filtered: read the narrow index (cost ~ result size), then order by createdAt desc (strictly increasing per page; id breaks ties).
+  const all = await withTx(['experiments'], 'readonly', tx => {
+    const s = tx.objectStore('experiments');
+    return imageId ? req2p(s.index('byImage').getAll(imageId)) : req2p(s.index('byProject').getAll(projectId));
+  });
+  return all.filter(v => (!imageId || v.imageId === imageId) && (!projectId || v.projectId === projectId))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)));
 }
 
 export async function getExperiment(id) {
@@ -792,6 +831,7 @@ const safeImageType = t => (typeof t === 'string' && /^image\/[a-z0-9][a-z0-9.+-
 // JSON of every record without its blob.
 function estimatePackage(data) {
   let chars = 1024, blobBytes = 0;
+  let experimentBytes = 0;
   const addBlob = b => { blobBytes += b.size; chars += 4 * Math.ceil(b.size / 3) + 80; };
   const addRec = (rec, blobKey) => { const { [blobKey]: b, ...rest } = rec; chars += JSON.stringify(rest).length + 2; if (isBlob(b)) addBlob(b); };
   chars += JSON.stringify(data.project).length;
@@ -799,14 +839,17 @@ function estimatePackage(data) {
   for (const a of data.analyses) addRec(a, 'labelsBlob');
   for (const a of data.annotations) addRec(a, 'labelsBlob');
   for (const v of data.validations) chars += JSON.stringify(v).length + 2;
-  for (const e of data.experiments) { addRec(e, 'imageBlob'); if (isBlob(e.edgesBlob)) addBlob(e.edgesBlob); }
+  for (const e of data.experiments) {
+    addRec(e, 'imageBlob'); if (isBlob(e.edgesBlob)) addBlob(e.edgesBlob);
+    experimentBytes += (isBlob(e.imageBlob) ? e.imageBlob.size : 0) + (isBlob(e.edgesBlob) ? e.edgesBlob.size : 0);
+  }
   for (const h of data.history) chars += JSON.stringify(h).length + 2;
-  return { chars, blobBytes };
+  return { chars, blobBytes, experimentBytes };
 }
 function tooLarge(kind, chars, blobBytes, extra) {
   const lim = LIMITS.maxPackageBytes;
   const msg = kind === 'export'
-    ? `export: package would be about ${mb(chars)} MB, above the ${mb(lim)} MB limit (the browser cannot build a larger JSON string; originals and labels total ${mb(blobBytes)} MB). Split the project into smaller projects and export each.`
+    ? `export: package would be about ${mb(chars)} MB, above the ${mb(lim)} MB limit (the browser cannot build a larger JSON string; ${extra && extra.experimentBytes >= 0.2 * blobBytes ? `originals and labels total ${mb(blobBytes - extra.experimentBytes)} MB and experiments (edge maps and image previews) another ${mb(extra.experimentBytes)} MB — delete experiments you no longer need` : `originals and labels total ${mb(blobBytes)} MB`}). Split the project into smaller projects and export each.`
     : `import: package is about ${mb(chars)} MB, above the ${mb(lim)} MB limit this browser can parse. Re-export the project in smaller parts.`;
   return named(kind === 'export' ? 'ExportTooLargeError' : 'ImportTooLargeError', msg, { estimatedBytes: chars, limitBytes: lim, blobBytes, ...extra });
 }
@@ -831,7 +874,7 @@ export async function exportProject(projectId) {
     };
   });
   const est = estimatePackage(data);
-  if (est.chars > LIMITS.maxPackageBytes) throw tooLarge('export', est.chars, est.blobBytes, { images: data.images.length });
+  if (est.chars > LIMITS.maxPackageBytes) throw tooLarge('export', est.chars, est.blobBytes, { images: data.images.length, experimentBytes: est.experimentBytes });
 
   const integrity = (entity, id, message) => named('IntegrityError', `export: ${entity} ${id}: ${message} — run verifyArchive; nothing was exported`, { entity, id });
   const images = [];
@@ -852,9 +895,10 @@ export async function exportProject(projectId) {
     }
     return out;
   };
+  const originalShaById = new Map(data.images.map(im => [im.id, im.sha256]));
   const experiments = [];
   for (const e of data.experiments.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))) {
-    const problems = await experimentProblems(e);
+    const problems = await experimentProblems(e, originalShaById.get(e.imageId));
     if (problems.length) throw integrity('experiment', e.id, problems[0].message);
     const { imageBlob, edgesBlob, ...rest } = e;
     experiments.push({ ...rest, image: await encodeBlob(imageBlob), edges: await encodeBlob(edgesBlob) });
@@ -870,7 +914,7 @@ export async function exportProject(projectId) {
   };
   let json;
   try { json = JSON.stringify(pkg); } catch (e) {
-    if (e instanceof RangeError) throw tooLarge('export', est.chars, est.blobBytes, { images: images.length });
+    if (e instanceof RangeError) throw tooLarge('export', est.chars, est.blobBytes, { images: images.length, experimentBytes: est.experimentBytes });
     throw e;
   }
   await logHistory('export', 'project', projectId, { projectId, images: images.length, analyses: pkg.analyses.length, experiments: experiments.length });
@@ -952,6 +996,7 @@ export async function importProject(blobOrText) {
   const guard = (what, fn) => { try { return fn(); } catch (e) { if (e instanceof TypeError || e instanceof RangeError) throw importError(`${what}: ${e.message}`); throw e; } };
 
   const images = [];
+  const originalShaByOldId = new Map(); // old image id → verified sha256 of its original (experiment imageSha256 must match)
   for (const im of pkg.images) {
     const oldId = recordId(im, 'image', imageMap);
     const what = `image ${oldId}`;
@@ -964,6 +1009,7 @@ export async function importProject(blobOrText) {
     if (isPlainObject(original) && original.type != null && typeof original.type !== 'string') throw importError(`${what}: original.type must be a string`);
     const blob = decodeBlob(original, what, safeImageType(original && original.type));
     if ((await sha256Hex(blob)) !== im.sha256) throw importError(`sha256 mismatch for original of image ${oldId} (${im.name})`);
+    originalShaByOldId.set(oldId, im.sha256);
     const id = newId(); imageMap.set(oldId, id);
     images.push({ ...rest, id, projectId: pid, name, width, height, blob, type: blob.type, size: blob.size,
       metadata: { ...DEFAULT_METADATA, ...metadata }, importedFrom: { id: oldId } });
@@ -1031,7 +1077,8 @@ export async function importProject(blobOrText) {
     const imageBlob = decodeBlob(image, `${what} image`, safeImageType(image && image.type));
     const edgesBlob = decodeBlob(edges, `${what} edges`, 'image/png');
     const cand = { imageSha256: r.imageSha256, imageBlob, edgesSha256: r.edgesSha256, edgesBlob };
-    const problems = await experimentProblems(cand);
+    if (r.imagePreviewSha256 != null) cand.imagePreviewSha256 = r.imagePreviewSha256;
+    const problems = await experimentProblems(cand, originalShaByOldId.get(r.imageId));
     if (problems.length) throw importError(`${problems[0].message} for ${what}`);
     const id = newId(); experimentMap.set(oldId, id);
     experiments.push({ ...cand, ...fields, id, projectId: pid, imageId, createdAt: r.createdAt, importedFrom: { id: oldId } });
@@ -1089,9 +1136,10 @@ export async function verifyArchive() {
     for (const p of await analysisProblems(a)) problems.push({ entity: 'analysis', id: a.id, code: p.code, expected: p.expected ?? null, actual: p.actual ?? null, message: p.message });
   }
   for (const a of data.annotations) if (a.labelsBlob) await check('annotation', a.id, a.labelsBlob, a.labelsSha256);
+  const originalSha = new Map(data.images.map(im => [im.id, im.sha256]));
   for (const e of data.experiments) {
     details.experiments++;
-    for (const p of await experimentProblems(e)) problems.push({ entity: 'experiment', id: e.id, code: p.code, expected: p.expected ?? null, actual: p.actual ?? null, message: p.message });
+    for (const p of await experimentProblems(e, originalSha.get(e.imageId))) problems.push({ entity: 'experiment', id: e.id, code: p.code, expected: p.expected ?? null, actual: p.actual ?? null, message: p.message });
   }
   const checked = details.images + details.analyses + details.annotations + details.experiments;
   const result = { ok: problems.length === 0, checked, details, problems };

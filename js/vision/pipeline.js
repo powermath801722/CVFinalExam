@@ -928,15 +928,21 @@
    * pixel when W/w is not an integer). Separable (rows, then columns), O(W·H), pure JS (no Mat). Returns RGBA.
    */
   function maxPoolEdges(src, W, H, w, h) {
-    const lo = (i, S, s) => Math.floor(i * S / s), hi = (i, S, s) => Math.max(lo(i, S, s) + 1, Math.floor(((i + 1) * S + s - 1) / s));
+    // Block bounds are computed once per axis (Forge E4), not per row: [b0[i], b1[i]) in source coordinates.
+    const bounds = (S, s) => {
+      const b0 = new Int32Array(s), b1 = new Int32Array(s);
+      for (let i = 0; i < s; i++) { b0[i] = Math.floor(i * S / s); b1[i] = Math.max(b0[i] + 1, Math.floor(((i + 1) * S + s - 1) / s)); }
+      return [b0, b1];
+    };
+    const [cx0, cx1] = bounds(W, w), [ry0, ry1] = bounds(H, h);
     const rows = new Uint8Array(H * w);
     for (let y = 0; y < H; y++) {
-      const r = y * W;
-      for (let x = 0; x < w; x++) { let m = 0; for (let i = lo(x, W, w), e = hi(x, W, w); i < e; i++) if (src[r + i] > m) m = src[r + i]; rows[y * w + x] = m; }
+      const r = y * W, o = y * w;
+      for (let x = 0; x < w; x++) { let m = 0; for (let i = r + cx0[x], e = r + cx1[x]; i < e; i++) if (src[i] > m) m = src[i]; rows[o + x] = m; }
     }
     const out = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) {
-      const y0 = lo(y, H, h), y1 = hi(y, H, h);
+      const y0 = ry0[y], y1 = ry1[y];
       for (let x = 0; x < w; x++) {
         let m = 0; for (let i = y0; i < y1; i++) if (rows[i * w + x] > m) m = rows[i * w + x];
         const j = (y * w + x) * 4; out[j] = out[j + 1] = out[j + 2] = m; out[j + 3] = 255;
@@ -1037,15 +1043,38 @@
 
     const timings = { read: 0, cvtColor: 0, resize: 0, blur: 0, canny: 0, show: 0, thumbnails: 0, total: 0 };
     const steps = o.thumbnails ? {} : null;
-    const thumb = (key, m) => { if (!steps) return; const s0 = now(); steps[key] = stepThumbnail(cv, t, m, EDGE_THUMB_SIDE); timings.thumbnails += now() - s0; };
-    // Canny thumbnail: block-max of the edge map (NB6), so thin edges stay visible; same size rule as the other thumbnails.
-    const thumbEdges = (e, W, H) => {
+    /**
+     * Thumbnails are best-effort (Forge E2): a failure sets that step to null, adds a note naming it and keeps the edge result.
+     * While a thumbnail runs, `stage` is 'thumbnails', so an error that does propagate is labelled correctly. What still
+     * propagates (fatal handling in the worker): numeric throws (Emscripten C++ exceptions, incl. OpenCV out-of-memory),
+     * WebAssembly.RuntimeError, and messages that indicate abort / out-of-memory / memory corruption.
+     */
+    const recoverableThumbError = e => e instanceof Error
+      && !(typeof WebAssembly !== 'undefined' && WebAssembly.RuntimeError && e instanceof WebAssembly.RuntimeError)
+      && !/out of memory|insufficient memory|failed to allocate|abort|null function|out of bounds|memory access/i.test(e.message || '');
+    const bestEffort = (key, make) => {
       if (!steps) return;
-      const s0 = now(), f = Math.min(1, EDGE_THUMB_SIDE / Math.max(W, H));
-      const w = Math.max(1, Math.round(W * f)), h = Math.max(1, Math.round(H * f));
-      steps.canny = { data: maxPoolEdges(e, W, H, w, h), width: w, height: h, reduce: w === W && h === H ? 'none' : 'max' };
+      const prev = stage, s0 = now();
+      stage = 'thumbnails';
+      try { steps[key] = make(); }
+      catch (e) {
+        timings.thumbnails += now() - s0;
+        if (!recoverableThumbError(e)) throw e;   // `stage` stays 'thumbnails' so the outer catch labels it correctly
+        steps[key] = null;
+        notes.push(`Step thumbnail "${key}" could not be made (${e.message}); the edge result is not affected.`);
+        stage = prev;
+        return;
+      }
       timings.thumbnails += now() - s0;
+      stage = prev;
     };
+    const thumb = (key, m) => bestEffort(key, () => stepThumbnail(cv, t, m, EDGE_THUMB_SIDE));
+    // Canny thumbnail: block-max of the edge map (NB6), so thin edges stay visible; same size rule as the other thumbnails.
+    const thumbEdges = (e, W, H) => bestEffort('canny', () => {
+      const f = Math.min(1, EDGE_THUMB_SIDE / Math.max(W, H));
+      const w = Math.max(1, Math.round(W * f)), h = Math.max(1, Math.round(H * f));
+      return { data: maxPoolEdges(e, W, H, w, h), width: w, height: h, reduce: w === W && h === H ? 'none' : 'max' };
+    });
     const io = { read: null, show: null };
     const progress = (s) => { if (typeof onProgress === 'function') { try { onProgress(s, EDGE_PROGRESS[s]); } catch (_) { /* UI errors must not break the job */ } } };
     let stage = 'read';

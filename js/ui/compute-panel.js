@@ -93,7 +93,7 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
       metric('startup-wasm', 'Startup: Wasm compile + init', ms(firstFinite(st.wasmCompileInitMs, st.fetchCompileInitMs)), 'ms', 'compiling the WebAssembly module and initialising OpenCV'),
       metric('startup-ready', 'Startup: first ready', ms(firstFinite(st.firstReadyMs)), 'ms', 'from worker creation to the first ready state'),
       metric('transfer', last ? `Last job: transfer (${last.kind})` : 'Last job: transfer', ms(last ? finite(last.transferMs) : null), 'ms', 'copying pixels to the worker and results back'),
-      metric('compute', last ? `Last job: compute (${last.kind})` : 'Last job: compute', ms(last && last.timings ? finite(last.timings.total) : null), 'ms', 'sum of the per-step compute times'),
+      metric('compute', last ? `Last job: compute (${last.kind})` : 'Last job: compute', ms(last && last.timings && finite(last.timings.total) !== null ? last.timings.total - (finite(last.timings.thumbnails) || 0) : null), 'ms', 'total minus step thumbnails (thumbnails are display only and listed below)'),
       metric('heap', 'Wasm heap', heapMB, 'MB', 'linear memory of the engine; it cannot shrink while the engine runs'),
       metric('storage', 'Storage used', storage && finite(storage.usage) !== null ? (storage.usage / 1048576).toFixed(storage.usage < 10485760 ? 2 : 1) : null, 'MB', 'origin storage reported by the browser (IndexedDB and caches)'),
     ];
@@ -101,10 +101,11 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
     apiHost.replaceChildren(apiDisclosure(info));
     const t = last && last.timings;
     const keys = t ? Object.keys(STEP_LABELS).filter(k => finite(t[k]) !== null) : [];
+    const thumbNote = t && finite(t.thumbnails) !== null ? ` Step thumbnails (display only, not in compute): ${ms(t.thumbnails)} ms; total including them ${ms(t.total)} ms.` : '';
     const srcNote = st.opencvFromServiceWorker === true ? ' OpenCV.js came from the service-worker cache.' : st.opencvFromServiceWorker === false ? ' OpenCV.js came from the network or HTTP cache.' : '';
     stepsHost.textContent = (keys.length
       ? `Per-step compute (${last.kind}, ${last.width || '?'} x ${last.height || '?'} px): ${keys.map(k => `${STEP_LABELS[k]} ${ms(t[k])} ms`).join(' · ')}.`
-      : (last && t ? `Per-step compute (${last.kind}): ${Object.entries(t).filter(([k, v]) => k !== 'total' && finite(v) !== null).map(([k, v]) => `${k} ${ms(v)} ms`).join(' · ') || 'not reported'}.` : 'Per-step compute: n/a until a job has run (open the Edge Lab and run the five steps).')) + srcNote;
+      : (last && t ? `Per-step compute (${last.kind}): ${Object.entries(t).filter(([k, v]) => k !== 'total' && finite(v) !== null).map(([k, v]) => `${k} ${ms(v)} ms`).join(' · ') || 'not reported'}.` : 'Per-step compute: n/a until a job has run (open the Edge Lab and run the five steps).')) + thumbNote + srcNote;
   }
   refresh();
   const off = ctx.onStatus ? ctx.onStatus(() => refresh()) : () => {};
