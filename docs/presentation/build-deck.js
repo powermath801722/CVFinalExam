@@ -88,7 +88,8 @@ let s = pres.addSlide({ masterName: 'TITLE_DARK', sectionTitle: 'Opening' });
 s.addText('MicroScope Research Lab', { placeholder: 'title' });
 s.addText([
   { text: 'A quantitative cell-imaging laboratory that runs entirely in one browser tab', options: { breakLine: true } },
-  { text: 'CAI 2840 · Introduction to Computer Vision · final project', options: { fontSize: 14, color: C.background2 } },
+  { text: 'CAI 2840 · Introduction to Computer Vision · final project', options: { fontSize: 14, color: C.background2, breakLine: true } },
+  { text: 'cvfinal-microscope.netlify.app', options: { fontSize: 14, color: C.accent3 } },
 ], { placeholder: 'body' });
 eyepiece(s, 'overlay_sq.png', 8.25, 1.15, 4.6);
 s.addText('Synthetic nuclei, segmented in the browser by OpenCV.js', { x: 8.0, y: 6.15, w: 5.1, h: 0.4, fontSize: 11, italic: true, color: C.accent6, align: 'center', margin: 0, isTextBox: true, objectName: 'title-caption' });
@@ -318,13 +319,13 @@ s.addNotes('Peer review followed docs/responsibility-matrix.md; reviewers wrote 
 // ---------- 13. Evidence ----------
 s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'How it was built' });
 s.addText('Never report a pass without output', { placeholder: 'title' });
-const ev = [['9 / 9', 'test groups pass'], ['179', 'unit tests'], ['47 / 48', 'acceptance checks pass; 1 skipped until deployed'], ['32', 'end-to-end scenarios, run twice'], ['0', 'CSP violations or third-party requests'], ['52', 'verified sources, 49 with a DOI']];
+const ev = [['9 / 9', 'test groups pass'], ['179', 'unit tests'], ['48 / 48', 'acceptance checks pass on the live Netlify site'], ['32', 'end-to-end scenarios, run twice'], ['0', 'CSP violations or third-party requests'], ['52', 'verified sources, 49 with a DOI']];
 ev.forEach(([b, t], i) => {
   const x = 0.6 + (i % 3) * 4.1, y = 1.5 + Math.floor(i / 3) * 2.45;
   s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 3.8, h: 2.15, rectRadius: 0.12, fill: { color: C.background2 }, line: { color: C.background2 }, objectName: id('ev-card') });
   stat(s, x + 0.3, y + 0.15, 3.2, b, t, { bigSize: 44, bigColor: i === 4 ? C.accent2 : C.accent1 });
 });
-source(s, 'docs/test-results.md §F; docs/acceptance-results.md; Chromium 158 only — Firefox and Safari untested');
+source(s, 'docs/test-results.md; docs/live-verification.md (live: headers 58/0/0, assets 73, e2e 32/32); Chromium 158 only — Firefox and Safari untested');
 s.addNotes('The acceptance suite has one check per Step-13 requirement in sections A, C and D and one per masterclass slide. The skipped check runs against the live Netlify URL after deployment.');
 
 // ---------- 14. Limits ----------
@@ -332,9 +333,9 @@ s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'How it was built' });
 s.addText('What these numbers do not show', { placeholder: 'title' });
 const limits = [
   ['Synthetic only', 'Validation uses generated nuclei with exact masks, 3 seeds per condition. Real microscopy is untested here.'],
-  ['8-bit, 2-D, Chromium', 'No 16-bit analysis, stacks or time series; tested in one browser engine.'],
+  ['8-bit, 2-D', 'No 16-bit analysis, z-stacks or time series; one 2-D image at a time.'],
   ['Pixels, not biology', 'Units are px unless calibrated; shape is not cell state; not a diagnostic tool.'],
-  ['Offline proven locally', 'Service-worker behaviour is tested on a local server, not yet on Netlify.'],
+  ['One browser engine', 'Offline reopening is proven on the live Netlify site, but only in Chromium; Firefox and Safari are untested.'],
 ];
 limits.forEach(([h, t], i) => {
   const x = 0.6 + (i % 2) * 6.15, y = 1.5 + Math.floor(i / 2) * 2.6;
@@ -347,10 +348,10 @@ s.addNotes('These limits are also visible in the app footer on every page.');
 s = pres.addSlide({ masterName: 'SECTION', sectionTitle: 'How it was built' });
 s.addText('Build the laboratory, then question its vision', { placeholder: 'title' });
 s.addText([
-  { text: 'Next: deploy to Netlify after the owner’s review, run the live acceptance check, validate on a public dataset such as BBBC, test Firefox and Safari.', options: {} },
+  { text: 'Live at cvfinal-microscope.netlify.app. Next: validate on a public dataset such as BBBC, test Firefox and Safari, free full-size copies early (K17).', options: {} },
 ], { placeholder: 'body' });
 eyepiece(s, 'edges_sq.png', 9.15, 1.5, 3.6, C.accent3, 5);
-s.addNotes('Closing line borrowed from the masterclass. Deployment is deliberately not done until the owner approves.');
+s.addNotes('Closing line borrowed from the masterclass. The deployed site passed 48/48 acceptance checks and 32/32 end-to-end scenarios on its live address.');
 
 // ---------- 16–17. Sources ----------
 pres.addSection({ title: 'Sources' });
@@ -372,6 +373,7 @@ const refs2 = [
   '[47] Gonzalez RC, Woods RE. Digital Image Processing. 4th ed. Pearson; 2018. ISBN 978-0-13-335672-4',
   'Lee E. The Browser Is the Computer: WebAssembly, IndexedDB, OpenCV.js. CAI 2840 masterclass slides (course material).',
   'CV Final guide (original assignment): https://cvfinal-doc-scanner.netlify.app/guide/',
+  'MicroScope Research Lab (this project): https://cvfinal-microscope.netlify.app · https://github.com/powermath801722/CVFinalExam',
   'OpenCV 4.12.0 (OpenCV.js build, Apache-2.0) · OpenCV Canny tutorial: https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html',
 ];
 [refs1, refs2].forEach((refs, k) => {

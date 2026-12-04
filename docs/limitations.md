@@ -226,10 +226,10 @@ While offline, a file that is not in the precache list returns HTTP 503. The lis
 - **Evidence:** `sw.js` (the 503 response, about line 169; 73 precached entries); [docs/17](17-netlify-deployment.md), section "Service worker and offline checks" ("a file outside the precache gets a 503 response").
 - **What to do:** after editing a precached file, run `node tools/check-sw.mjs --fix` before release.
 
-### L33. Offline behaviour is tested on a local server only
-The offline checks ran in Chromium against `tools/serve.mjs` (`tests/offline.browser.mjs`; handoff row 113). They did not run on the Netlify site, which has not been deployed. Firefox and Safari were not tested (K4). [troubleshooting](troubleshooting.md) category 19 lists a private window, and a browser without service-worker support, as likely reasons offline mode is unavailable.
+### L33. Offline behaviour is tested in Chromium only
+The offline checks ran in Chromium against `tools/serve.mjs` (`tests/offline.browser.mjs`; handoff row 113). After the owner deployed the site, the same offline reopening was verified on the live Netlify origin <https://cvfinal-microscope.netlify.app> (acceptance S9/S10, [live-verification.md](live-verification.md)). Firefox and Safari were not tested (K4). [troubleshooting](troubleshooting.md) category 19 lists a private window, and a browser without service-worker support, as likely reasons offline mode is unavailable.
 - **Evidence:** handoff row 113; [docs/17](17-netlify-deployment.md) section "Service worker and offline checks"; [troubleshooting](troubleshooting.md) category 19; K4 and L21 above.
-- **What to do:** check offline use on the deployed site in Chromium before relying on it, and use a normal (not private) window.
+- **What to do:** open the site once online on each device and browser profile before relying on it offline, and use a normal (not private) window.
 
 ---
 

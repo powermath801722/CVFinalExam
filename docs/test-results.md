@@ -324,3 +324,8 @@ Checked: docs/validation-report.md, docs/performance-report.md, docs/known-issue
 ## 9. Not tested (see test-plan section 8)
 
 Firefox/Safari; the live Netlify site; external links; real microscopy; dark mode / reduced motion / target size; real quota exhaustion and eviction; export above 400 MiB.
+
+## Live deployment (after Step 13)
+
+The owner deployed the site to Netlify. Live verification on 2026-12-04 by Atlas — full table in [live-verification.md](live-verification.md):
+headers 58 PASS / 0 WARN / 0 FAIL; asset crawl 73 PASS / 0 FAIL; acceptance **48 PASS, 0 FAIL, 0 SKIP** (A1-live and offline S9/S10 on the live origin; [acceptance-results-live.md](acceptance-results-live.md)); end-to-end **32/32**. Local re-run after the test-harness changes (proxy routing for `BASE`, S6 service-worker blocking, Cache-Control directive comparison): `node tests/run.mjs --e2e` → 9/9 groups.

@@ -1,6 +1,6 @@
 # 17 — Netlify deployment and static hosting
 
-**Status: NOT DEPLOYED — awaiting the owner's go-ahead.** Nothing in this repository has been connected to Netlify, linked, initialised or deployed. Readiness evidence: [step-10-deployment-readiness.md](step-10-deployment-readiness.md).
+**Status: DEPLOYED by the owner at <https://cvfinal-microscope.netlify.app> (Netlify project `cvfinal-microscope`) and verified live — see [live-verification.md](live-verification.md). The text below records the preparation as it stood before the deploy.** Previously: Nothing in this repository has been connected to Netlify, linked, initialised or deployed. Readiness evidence: [step-10-deployment-readiness.md](step-10-deployment-readiness.md).
 
 **Sources.** [D] = official Netlify documentation as cited in `knowledge/netlify-deploy/docs/`:
 file-based configuration https://docs.netlify.com/configure-builds/file-based-configuration/ ;

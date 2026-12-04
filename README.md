@@ -137,7 +137,7 @@ Learn > Limitations (`#/learn/limitations`). In short:
 - Browser storage (IndexedDB) can be cleared. Export your projects.
 - Edges are clues, not cell boundaries. The Edge Lab defaults are tuned on synthetic images only (L27, L28).
 - Saved Edge Lab experiments live only in this browser and add to export size (L30).
-- Offline use needs one online visit first; only precached files work offline, and the checks ran on a local server only (L31 to L33).
+- Offline use needs one online visit first; only precached files work offline, and the checks ran in Chromium on a local server and on the live Netlify site (L31 to L33).
 
 ## Privacy
 
@@ -188,9 +188,9 @@ all claims are labelled with the evidence standard in `.claude/skills/evidence-s
 
 ## Deployment
 
-> **Not yet deployed. Deployment happens only after the owner's final review.**
+> **Deployed:** <https://cvfinal-microscope.netlify.app> — verified live on 2026-12-04: headers 58 PASS, assets 73 PASS, acceptance 48/48 (including offline reopening on the live origin), end-to-end 32/32 ([docs/live-verification.md](docs/live-verification.md)).
 
-When the owner approves, deploy with Netlify as follows.
+To redeploy or reproduce the deployment with Netlify:
 
 1. In Netlify, choose **Add new site**, then **Import an existing project**, and connect the GitHub repository
    `powermath801722/CVFinalExam` on branch `main`. Do not drag-and-drop the folder: that deploy is not tied to a commit.

@@ -290,3 +290,7 @@ banner at the top of `docs/test-results.md`: "Historical snapshot, Step 11. Curr
 4. **N8** cannot be closed from the repository; say so in the final report (it does in section 19 only if the owner reads it as "instructed").
 5. Optional: one line in `docs/validation-report.md` that its numbers hold unchanged for pipeline 1.2.0.
 6. Not re-run by me: DOI resolution online, `check-headers` / `check-assets` (covered inside the suite groups), live-site checks.
+
+## Post-deployment note (Atlas, handoff row 145)
+
+The owner deployed the site at <https://cvfinal-microscope.netlify.app>. The items this audit left open because nothing was deployed are now evidenced on the live origin: A1-live PASS, offline reopening (S2, S9, S10) PASS on Netlify, headers 58/0/0, assets 73 PASS, end-to-end 32/32 ([live-verification.md](live-verification.md)). The final report's placeholders were filled at handoff row 143 and its status updated after the deploy. Browser coverage remains Chromium only (K4).
