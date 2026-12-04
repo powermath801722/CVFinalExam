@@ -125,3 +125,4 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 118 | rework | Forge → Atlas | worker passes result.steps (transferred), E7/E8 checks | Slide 7 thumbnails | Accepted; worker.browser 40/40 (Forge) |
 | 119 | rework | Iris → Atlas | edgeDetect returns real per-step thumbnails (imread, cvtColor, blur, canny) ≤160 px; thumbnails option; overhead measured | Slide 7 thumbnails | Accepted; edges 16/16, unit 159/159, edges.browser 15/15 (Iris) |
 | 120 | rework | Atlas | check-sw --fix (final digest); full verification | Rework integrated | run.mjs --e2e 8/8 groups; headers 57/0/0; assets 73 PASS; contrast 243/243; TEAM CHECK PASS |
+| 121 | rework | Atlas | Visual QA of Edge Lab at 1440/390 px (no sideways scroll, five real thumbnails); fixed mid-word break of cv.GaussianBlur (wbr after 'cv.') and empty live-region gap; check-sw --fix | QA | E2E re-run below |

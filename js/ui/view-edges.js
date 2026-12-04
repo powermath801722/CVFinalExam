@@ -313,7 +313,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     const canvas = h('canvas', { class: 'pipe__thumb', width: 160, height: 120, role: 'img', 'aria-label': `Step ${i + 1}, ${s.fn}: not computed yet` });
     const time = h('span', { class: 'pipe__time', 'data-testid': `step-ms-${s.key}`, text: '—' });
     const li = h('li', { class: 'pipe__step', dataset: { step: s.key } }, h('span', { class: 'pipe__num', 'aria-hidden': 'true', text: String(i + 1) }), h('div', { class: 'pipe__frame' }, canvas),
-      h('code', { class: 'pipe__name', text: s.fn }), h('span', { class: 'pipe__desc', text: s.desc }), time);
+      h('code', { class: 'pipe__name' }, ...String(s.fn).split('.').flatMap((part, i, a) => i < a.length - 1 ? [part + '.', h('wbr')] : [part])), h('span', { class: 'pipe__desc', text: s.desc }), time);
     return { s, li, canvas, time, i };
   });
   const setStep = (e, state, text) => { e.li.className = `pipe__step${state ? ` is-${state}` : ''}`; if (state === 'active') e.li.setAttribute('aria-current', 'step'); else e.li.removeAttribute('aria-current'); e.time.textContent = text; };
