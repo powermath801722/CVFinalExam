@@ -123,3 +123,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 115 | rework | Juno → Atlas | Edge Lab view (#/edges), compute panel, offline UI (js/ui/offline.js), Archive offline readiness, mission E2E; version aligned 1.1.0 | Slides 3–10 UI | Accepted; E2E 31/31 twice (Juno). Gap: steps 2–3 thumbnails n/a → Iris+Forge add result.steps (contract below) |
 | 117 | rework | Scribe → Atlas | troubleshooting.md (cat 9 v4, cat 14 SW rewrite, new cat 19 offline, cat 20 edges), docs/17 SW/offline checks | Docs for D23/D24/D22 | Accepted; links 372/0 broken |
 | 118 | rework | Forge → Atlas | worker passes result.steps (transferred), E7/E8 checks | Slide 7 thumbnails | Accepted; worker.browser 40/40 (Forge) |
+| 119 | rework | Iris → Atlas | edgeDetect returns real per-step thumbnails (imread, cvtColor, blur, canny) ≤160 px; thumbnails option; overhead measured | Slide 7 thumbnails | Accepted; edges 16/16, unit 159/159, edges.browser 15/15 (Iris) |
+| 120 | rework | Atlas | check-sw --fix (final digest); full verification | Rework integrated | run.mjs --e2e 8/8 groups; headers 57/0/0; assets 73 PASS; contrast 243/243; TEAM CHECK PASS |
