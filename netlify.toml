@@ -108,3 +108,9 @@
   for = "/*.png"
   [headers.values]
     Content-Type = "image/png"
+
+# Markdown docs (e.g. /docs/troubleshooting.md, linked from the app) must render as text, not download (Step 12).
+[[headers]]
+  for = "/*.md"
+  [headers.values]
+    Content-Type = "text/markdown; charset=utf-8"

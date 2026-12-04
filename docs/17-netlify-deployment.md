@@ -113,7 +113,7 @@ Set `SITE` to the origin only, for example `SITE=https://<site>.netlify.app`.
 ```
 node tools/check-headers.mjs --base "$SITE"      # expect: 0 FAIL; WARN only for compression if Netlify does not compress
 node tools/check-assets.mjs  --base "$SITE"      # expect: 0 FAIL; WARN for /.git/HEAD only if it is served
-BASE="$SITE" node tests/e2e/e2e.mjs             # expect: 18/18 scenarios, 0 CSP violations, 0 console/network problems
+BASE="$SITE" node tests/e2e/e2e.mjs             # expect: all scenarios pass (22 at Step 12), 0 CSP violations, 0 console/network problems
 ```
 
 Both checkers also hash the served `opencv.js` and compare it with the pin `vendor/opencv-4.12.0/SHA256` (D19, N5): a

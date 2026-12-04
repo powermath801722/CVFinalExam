@@ -27,7 +27,7 @@
 ## 2. Safety rules before any reset or reproduction
 
 1. **Export first.** Archive → Export… writes one `.msrl.json` per project. Browser storage can be evicted or cleared; the export file is the only durable copy ([limitations](limitations.md) L18; [IndexedDB archive](16-indexeddb-research-archive.md) “Quotas and persistence”).
-2. **Originals and annotations are never deleted by recovery.** Reset, Delete image and Delete project always ask for confirmation. The planned “Clear temporary processing resources” action does not touch IndexedDB ([planned — verify]; `js/ui/recovery.js` header).
+2. **Originals and annotations are never deleted by recovery.** Reset, Delete image and Delete project always ask for confirmation. “Clear temporary processing resources” does not touch IndexedDB (`js/ui/recovery.js` header; committed in b208b9e).
 3. **Reproduce on synthetic data.** Use the bundled samples (labelled SYNTHETIC) or a scratch copy of the repository. Never run adversarial probes against a site holding real data.
 4. **Do not edit records in DevTools.** Changing a stored blob or field breaks the SHA-256 and `configHash` checks; Verify archive will report it ([IndexedDB archive](16-indexeddb-research-archive.md) “Integrity”).
 
@@ -42,12 +42,12 @@
 - **Archive → Danger zone → Reset database…**. The dialog title is “Reset database?”. It says the reset deletes the projects, images and analyses stored in this browser and that exported files are not affected. Buttons: **Export all projects**, **Cancel** (focused by default) and **Delete Everything**. Delete Everything stays disabled until “RESET” is typed in the field labelled “Type RESET to confirm”. If another tab blocks the reset, the dialog says: “Reset is waiting for other tabs of MicroScope Research Lab to close. Close them, then select Delete Everything again.”
 - **Banners** (`js/app.js`, `js/ui/status.js`): “Database update waiting” (blocked upgrade), “Reload needed” (another tab changed the archive), “Browser storage unavailable” (IndexedDB could not open), “Projects missing” (storage was cleared), “High memory use” (heap above 768 MiB), “Storage N% full” (80% or more).
 
-### 3.2 Planned — verify
+### 3.2 Interrupted-analysis and resource recovery (committed in b208b9e)
 
-These exist only as uncommitted work (`js/ui/recovery.js` is untracked; `js/app.js`, `js/ui/jobs.js`, `js/ui/status.js` and `js/ui/view-analyze.js` are modified) and are marked **[planned — verify]** until Juno confirms them.
-
-- **Clear temporary processing resources** (Archive → Recovery). Code: `clearTemporaryResources()` in `js/ui/recovery.js`, reached through `ctx.clearResources()` in `js/app.js`. Per the code it drops page caches (QC cache, hand-off result, overlay canvases), restarts the worker so the Wasm heap is released, and reports heap before and after. It refuses while an analysis runs: “An analysis is running. Cancel it first (or wait for it to finish).” No button exists in `js/ui/view-archive.js` in the working tree as read.
-- **Recover interrupted analysis.** Code: a small descriptor kept in `localStorage` under `msrl.activeJob` while a job runs (`js/ui/recovery.js` `beginJob`). After a reload or a fatal error the banner “Analysis interrupted” appears with **Re-run**, **Discard** and **Troubleshooting guide**. Re-run opens Analyze with the saved configuration and runs it; Discard clears the descriptor. Saved analyses are not changed.
+- **Archive → Recovery → Clear temporary processing resources** (`js/ui/view-archive.js`). Refused while a job runs. Otherwise it releases page caches (QC results, hand-off result, overlay canvases) and restarts the worker. Result text: “Engine memory (Wasm heap): X MB before, Y MB after. N cached items released in this page.” E2E (Juno, 2026-12-04): 1024 MB before, 128 MB after. It never touches IndexedDB.
+- **Interrupted analysis.** A small descriptor is kept in `localStorage` under `msrl.activeJob` while a job runs (`js/ui/recovery.js`). After a reload or a fatal engine error the banner “Analysis interrupted” reads “An analysis of “<name>” was interrupted… Nothing was saved from it and your stored data is unchanged.” with **Re-run**, **Discard** and **Troubleshooting guide**. The same choice also appears in Archive → Recovery. Live jobs in other tabs are ignored (heartbeat under 6 s). Compare runs are not tracked.
+- **Export first.** Offered on Reset (all projects), delete project and delete image. Delete image always asks for confirmation.
+- **Links.** `docs/troubleshooting.md` is linked from the Troubleshooting page, Archive → Recovery, the engine-error banner and the interrupted banner.
 - **Naming.** The assignment says “Reset processing worker”; the UI label is **Restart image engine** (Archive) and **Restart engine** (pill). This page uses the UI labels.
 
 ## 4. Failure categories
@@ -232,7 +232,7 @@ Related: none direct. Known issues: none for decoding.
 **Inspect in Chrome DevTools**
 - Memory panel → heap snapshot of the worker target [U name]; WebAssembly linear memory is not in the JS heap [U].
 - Performance monitor → JS heap size (indirect only).
-- The Wasm heap value (`info.heap`) is planned for Archive → Recovery as “Engine memory (Wasm heap)” ([planned — verify]).
+- Archive → Recovery shows “Engine memory (Wasm heap): X MB” (committed).
 
 **Responsible agent:** Forge (`wasm-expert`) owns memory budgets and pre-flight. Iris (`opencv-expert`) owns pipeline buffers ([K17](known-issues.md)). Probe (`qa-engineer`) measures.
 
@@ -240,7 +240,7 @@ Related: none direct. Known issues: none for decoding.
 - Retry at 1024 px.
 - Restart engine (the only way to release the Wasm heap).
 - Downscale the image, or close other heavy tabs.
-- Planned: Clear temporary processing resources ([planned — verify]).
+- Archive → Recovery → Clear temporary processing resources (section 3.2).
 
 **Permanent prevention**
 - Pre-flight: RGBA ≤ 768 MiB; estimate `8 MiB + 5·W·H + 48·w·h` (+22·w·h for Gaussian-divide) ≤ 900 MB ([D15](decision-log.md) amendment 2 and correction).
@@ -308,7 +308,7 @@ Related: D13, D15. Known issues: none open for speed.
 
 **Immediate recovery**
 - Restart engine (leaked objects die with the module).
-- Planned: Clear temporary processing resources ([planned — verify]).
+- Archive → Recovery → Clear temporary processing resources (section 3.2).
 
 **Permanent prevention**
 - Every `cv.Mat`, `MatVector` and CLAHE deleted in `finally` (CLAUDE.md invariant; `js/vision/pipeline.js`).
@@ -823,7 +823,7 @@ Found while writing this page; each needs an owner.
 7. **Netlify check count (Harbor).** [Netlify deployment](17-netlify-deployment.md) expects “18/18 scenarios”; `tests/e2e/e2e.mjs` has 22.
 8. **Naming (Juno).** “Reset processing worker” in the assignment is “Restart image engine” in the UI.
 9. **Image-import ownership (Atlas).** No responsibility-matrix row covers image import; this page assigns Juno.
-10. **Planned features (Juno).** “Clear temporary processing resources” and “Recover interrupted analysis” are not yet in committed code and have no button in `js/ui/view-archive.js`; labelled [planned — verify].
+10. **Planned features (Juno).** Resolved: both recovery features are committed in b208b9e; the e2e scenario for the guide link now depends only on this file.
 11. **`.md` content type on Netlify (Harbor).** The local emulator serves `.md` as `text/markdown`; Netlify's type is [U]. The e2e check requires markdown or plain text.
 12. **Calibration plausibility (Euler, Juno).** No range check on `umPerPixel` ([category 16](#16-incorrect-image-calibration-produces-misleading-physical-measurements)).
 13. **Known-issue gaps (Atlas).** No decision or known issue covers decode failures, IndexedDB aborts, blocked upgrades, corrupt-project detection or unsupported formats. Proposed for K18 onward.
