@@ -107,3 +107,6 @@
 ## D24 — Offline-first service worker (Cache API, cache first)
 - `/sw.js` at the site root precaches the app shell (HTML, CSS, JS modules, worker, pipeline) and the versioned OpenCV.js (Wasm embedded, D1) into a versioned cache; cache-first for same-origin GETs, network fallback; old caches deleted on activate. Updates: the page checks for a new SW and shows "Update available — Reload" (skipWaiting on click), so a redeploy never strands users on stale code. Offline reload and reopen in a new tab must work after the first online visit. `/sw.js` served no-cache. Supersedes the "no service worker" stance of Step 10.
 - Owner Forge (SW + registration), Harbor (headers, checkers, docs/17), Juno (UI: offline/update indicators); reviewers Probe, Harbor/Forge cross-review.
+
+## D25 — Two governing requirement sources
+- Owner clarification: the project must follow both the initial upgraded prompt (Steps 1, 4–13) and the masterclass slides (docs/notes/masterclass-slides.md). Recorded in CLAUDE.md. Step 13's final audit and acceptance tests check every slide requirement alongside the prompt's A–H criteria.

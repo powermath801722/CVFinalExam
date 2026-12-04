@@ -53,3 +53,7 @@ Work on the session's feature branch; the final submission must be merged to `ma
 * Push every commit to both the session branch and `main`.
 * **Do not deploy to Netlify until everything is complete.** Then first ask the user whether anything needs to be addressed and offer an
   instruction-by-instruction compliance checklist before they import the repo into Netlify.
+
+## User instructions on requirements (standing)
+* The work must satisfy **both** the owner's initial upgraded prompt (MicroScope Research Lab, Steps 1 and 4–13) **and** the CAI 2840
+  masterclass slides "The Browser Is the Computer" (`docs/notes/masterclass-slides.md`). Partial alignment with the slides does not count.
