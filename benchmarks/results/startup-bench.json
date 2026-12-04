@@ -1,0 +1,362 @@
+{
+  "note": "Startup: fresh worker per run, delivery of vendor/opencv-4.12.0/opencv.js by mode (loopback network — real networks add download time for 10872779 bytes). Copy costs: SYNTHETIC images (benchmarks/bench.mjs generator, seed 42).",
+  "command": "node benchmarks/bench-worker.mjs --startup --runs 5",
+  "env": {
+    "chromium": "158.0.8127.36",
+    "platform": "linux 6.18.44-fc-v1252 x64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "totalMemGB": 15.7,
+    "date": "2026-12-04T03:03:04.802Z",
+    "opencvBytes": 10872779
+  },
+  "startup": [
+    {
+      "mode": "cold",
+      "runs": 5,
+      "opencvRequestsToServer": 5,
+      "fromServiceWorker": [
+        false
+      ],
+      "transferSize": [
+        10873079
+      ],
+      "workerBootMs": 5.1,
+      "scriptFetchMs": 55.9,
+      "scriptEvalMs": 130.4,
+      "wasmCompileInitMs": 168.7,
+      "fetchCompileInitMs": 365.4,
+      "firstReadyMs": 370.5,
+      "clientInitMs": 375.3,
+      "raw": [
+        {
+          "workerBootMs": 3.2999999998137355,
+          "pipelineLoadMs": 4.7999999998137355,
+          "scriptFetchMs": 43.299999999813735,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 126.40000000037253,
+          "importScriptsMs": 169.70000000018626,
+          "firstReadyMs": 326.79999999981374,
+          "wasmCompileInitMs": 153.79999999981374,
+          "fetchCompileInitMs": 323.5,
+          "clientInitMs": 332
+        },
+        {
+          "workerBootMs": 3.400000000372529,
+          "pipelineLoadMs": 9.399999999441206,
+          "scriptFetchMs": 43.19999999925494,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 130.40000000037253,
+          "importScriptsMs": 173.59999999962747,
+          "firstReadyMs": 361.90000000037253,
+          "wasmCompileInitMs": 184.90000000037253,
+          "fetchCompileInitMs": 358.5,
+          "clientInitMs": 366
+        },
+        {
+          "workerBootMs": 8,
+          "pipelineLoadMs": 5.2999999998137355,
+          "scriptFetchMs": 78.3999999994412,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 129.40000000130385,
+          "importScriptsMs": 207.80000000074506,
+          "firstReadyMs": 384.5,
+          "wasmCompileInitMs": 168.69999999925494,
+          "fetchCompileInitMs": 376.5,
+          "clientInitMs": 389.79999999981374
+        },
+        {
+          "workerBootMs": 5.1000000005587935,
+          "pipelineLoadMs": 7.7999999998137355,
+          "scriptFetchMs": 56.59999999962747,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 144.90000000037253,
+          "importScriptsMs": 201.5,
+          "firstReadyMs": 370.70000000018626,
+          "wasmCompileInitMs": 164.09999999962747,
+          "fetchCompileInitMs": 365.59999999962747,
+          "clientInitMs": 375.90000000037253
+        },
+        {
+          "workerBootMs": 5.099999999627471,
+          "pipelineLoadMs": 5,
+          "scriptFetchMs": 55.90000000037253,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 138.5,
+          "importScriptsMs": 194.40000000037253,
+          "firstReadyMs": 370.5,
+          "wasmCompileInitMs": 171,
+          "fetchCompileInitMs": 365.40000000037253,
+          "clientInitMs": 375.29999999981374
+        }
+      ]
+    },
+    {
+      "mode": "http-warm",
+      "runs": 5,
+      "opencvRequestsToServer": 5,
+      "fromServiceWorker": [
+        false
+      ],
+      "transferSize": [
+        10873079
+      ],
+      "workerBootMs": 6.7,
+      "scriptFetchMs": 50.1,
+      "scriptEvalMs": 133.1,
+      "wasmCompileInitMs": 156.7,
+      "fetchCompileInitMs": 337.1,
+      "firstReadyMs": 344.1,
+      "clientInitMs": 348.1,
+      "raw": [
+        {
+          "workerBootMs": 8,
+          "pipelineLoadMs": 4.2999999998137355,
+          "scriptFetchMs": 51.60000000055879,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 147.99999999906868,
+          "importScriptsMs": 199.59999999962747,
+          "firstReadyMs": 345.09999999962747,
+          "wasmCompileInitMs": 137.5,
+          "fetchCompileInitMs": 337.09999999962747,
+          "clientInitMs": 349.59999999962747
+        },
+        {
+          "workerBootMs": 5.7000000001862645,
+          "pipelineLoadMs": 4.400000000372529,
+          "scriptFetchMs": 57.09999999962747,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 133.1000000005588,
+          "importScriptsMs": 190.20000000018626,
+          "firstReadyMs": 344.1000000005588,
+          "wasmCompileInitMs": 148.20000000018626,
+          "fetchCompileInitMs": 338.40000000037253,
+          "clientInitMs": 348.1000000005588
+        },
+        {
+          "workerBootMs": 4,
+          "pipelineLoadMs": 5.599999999627471,
+          "scriptFetchMs": 50.09999999962747,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 152.00000000093132,
+          "importScriptsMs": 202.1000000005588,
+          "firstReadyMs": 373,
+          "wasmCompileInitMs": 166.8999999994412,
+          "fetchCompileInitMs": 369,
+          "clientInitMs": 377.40000000037253
+        },
+        {
+          "workerBootMs": 6.7000000001862645,
+          "pipelineLoadMs": 5.099999999627471,
+          "scriptFetchMs": 44.5,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 125.6000000005588,
+          "importScriptsMs": 170.1000000005588,
+          "firstReadyMs": 333.5,
+          "wasmCompileInitMs": 156.69999999925494,
+          "fetchCompileInitMs": 326.79999999981374,
+          "clientInitMs": 337.69999999925494
+        },
+        {
+          "workerBootMs": 6.7999999998137355,
+          "pipelineLoadMs": 4.2999999998137355,
+          "scriptFetchMs": 37.39999999944121,
+          "opencvTransferSize": 10873079,
+          "opencvFromServiceWorker": false,
+          "scriptEvalMs": 131.20000000018626,
+          "importScriptsMs": 168.59999999962747,
+          "firstReadyMs": 333.19999999925494,
+          "wasmCompileInitMs": 157.79999999981374,
+          "fetchCompileInitMs": 326.3999999994412,
+          "clientInitMs": 340.20000000018626
+        }
+      ]
+    },
+    {
+      "mode": "sw",
+      "runs": 5,
+      "opencvRequestsToServer": 0,
+      "fromServiceWorker": [
+        true
+      ],
+      "transferSize": [
+        0
+      ],
+      "workerBootMs": 4.6,
+      "scriptFetchMs": 40.5,
+      "scriptEvalMs": 128.3,
+      "wasmCompileInitMs": 149.4,
+      "fetchCompileInitMs": 343.1,
+      "firstReadyMs": 347.7,
+      "clientInitMs": 352.8,
+      "raw": [
+        {
+          "workerBootMs": 4.6000000005587935,
+          "pipelineLoadMs": 5,
+          "scriptFetchMs": 35,
+          "opencvTransferSize": 0,
+          "opencvFromServiceWorker": true,
+          "scriptEvalMs": 123.09999999962747,
+          "importScriptsMs": 158.09999999962747,
+          "firstReadyMs": 371.40000000037253,
+          "wasmCompileInitMs": 208.70000000018626,
+          "fetchCompileInitMs": 366.79999999981374,
+          "clientInitMs": 376.20000000018626
+        },
+        {
+          "workerBootMs": 4.599999999627471,
+          "pipelineLoadMs": 4.5,
+          "scriptFetchMs": 43.90000000037253,
+          "opencvTransferSize": 0,
+          "opencvFromServiceWorker": true,
+          "scriptEvalMs": 140.8999999994412,
+          "importScriptsMs": 184.79999999981374,
+          "firstReadyMs": 347.70000000018626,
+          "wasmCompileInitMs": 158.30000000074506,
+          "fetchCompileInitMs": 343.1000000005588,
+          "clientInitMs": 352.80000000074506
+        },
+        {
+          "workerBootMs": 5,
+          "pipelineLoadMs": 4,
+          "scriptFetchMs": 40.5,
+          "opencvTransferSize": 0,
+          "opencvFromServiceWorker": true,
+          "scriptEvalMs": 124,
+          "importScriptsMs": 164.5,
+          "firstReadyMs": 315.3999999994412,
+          "wasmCompileInitMs": 145.8999999994412,
+          "fetchCompileInitMs": 310.3999999994412,
+          "clientInitMs": 321.20000000018626
+        },
+        {
+          "workerBootMs": 4.400000000372529,
+          "pipelineLoadMs": 4.199999999254942,
+          "scriptFetchMs": 38.5,
+          "opencvTransferSize": 0,
+          "opencvFromServiceWorker": true,
+          "scriptEvalMs": 128.30000000074506,
+          "importScriptsMs": 166.80000000074506,
+          "firstReadyMs": 312.40000000037253,
+          "wasmCompileInitMs": 141.09999999962747,
+          "fetchCompileInitMs": 307.90000000037253,
+          "clientInitMs": 316.30000000074506
+        },
+        {
+          "workerBootMs": 5.300000000745058,
+          "pipelineLoadMs": 4.400000000372529,
+          "scriptFetchMs": 44.60000000055879,
+          "opencvTransferSize": 0,
+          "opencvFromServiceWorker": true,
+          "scriptEvalMs": 163.2999999988824,
+          "importScriptsMs": 207.8999999994412,
+          "firstReadyMs": 362.6000000005588,
+          "wasmCompileInitMs": 149.40000000037253,
+          "fetchCompileInitMs": 357.29999999981374,
+          "clientInitMs": 367
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "kind": "analyze",
+      "size": 512,
+      "inBytes": 1048576,
+      "outBytes": 2097152,
+      "objects": 81,
+      "prepareMs": 0,
+      "postCallMs": 0.7,
+      "toWorkerMs": 0.6,
+      "decodeMs": 1.6,
+      "toMainMs": 0.4,
+      "transferMs": 1.1,
+      "computeMs": 118.3,
+      "roundTripMs": 121.5
+    },
+    {
+      "kind": "edges",
+      "size": 512,
+      "inBytes": 1048576,
+      "outBytes": 262144,
+      "objects": null,
+      "prepareMs": 0,
+      "postCallMs": 0.7,
+      "toWorkerMs": 0.8,
+      "decodeMs": 0.5,
+      "toMainMs": 0.2,
+      "transferMs": 1,
+      "computeMs": 7.1,
+      "roundTripMs": 8.9
+    },
+    {
+      "kind": "analyze",
+      "size": 1024,
+      "inBytes": 4194304,
+      "outBytes": 8388608,
+      "objects": 338,
+      "prepareMs": 0,
+      "postCallMs": 2.1,
+      "toWorkerMs": 2,
+      "decodeMs": 5.4,
+      "toMainMs": 1,
+      "transferMs": 3.2,
+      "computeMs": 427.6,
+      "roundTripMs": 435.9
+    },
+    {
+      "kind": "edges",
+      "size": 1024,
+      "inBytes": 4194304,
+      "outBytes": 1048576,
+      "objects": null,
+      "prepareMs": 0,
+      "postCallMs": 2.3,
+      "toWorkerMs": 2.3,
+      "decodeMs": 1.3,
+      "toMainMs": 0.3,
+      "transferMs": 2.6,
+      "computeMs": 25.8,
+      "roundTripMs": 30.1
+    },
+    {
+      "kind": "analyze",
+      "size": 2048,
+      "inBytes": 16777216,
+      "outBytes": 33554432,
+      "objects": 1417,
+      "prepareMs": 0.1,
+      "postCallMs": 9.5,
+      "toWorkerMs": 9.6,
+      "decodeMs": 24.5,
+      "toMainMs": 5.4,
+      "transferMs": 14.7,
+      "computeMs": 2111.6,
+      "roundTripMs": 2154
+    },
+    {
+      "kind": "edges",
+      "size": 2048,
+      "inBytes": 16777216,
+      "outBytes": 4194304,
+      "objects": null,
+      "prepareMs": 0.1,
+      "postCallMs": 9.3,
+      "toWorkerMs": 10.7,
+      "decodeMs": 6.3,
+      "toMainMs": 0.6,
+      "transferMs": 11.4,
+      "computeMs": 102.6,
+      "roundTripMs": 120.8
+    }
+  ]
+}
