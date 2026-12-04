@@ -1,0 +1,758 @@
+<title>MicroScope Revised Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a course document people copy prompts from
+   IDEA a Swiss railway timetable: thirteen stops on one line, each with its platform status
+   PICTURE the 13-step route rail across the top, status per stop
+   COLOUR white ground, black ink, signal red for prompts, one grey
+   TYPE Archivo wide 800 for numerals and headings, Archivo text
+   LAYOUT title + links left, rail full width; then a reading column with hanging step numerals */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#5c5c5c,#a9a9a9);--rule:light-dark(#111,#eee);--soft:light-dark(#f1f1ef,#1b1b1b);--red:light-dark(#d1001f,#ff4d5e);--ok:light-dark(#0b6b3a,#58c98d);--warn:light-dark(#8a5a00,#e9b44c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Archivo,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header{padding-block:40px 24px;border-bottom:6px solid var(--rule)}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(32px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;max-width:18ch}
+.lede{max-width:66ch;color:var(--mute);margin:0 0 20px}
+.links{display:flex;flex-wrap:wrap;gap:10px 22px;font-weight:600}
+.links a{color:var(--ink);text-decoration-thickness:2px;text-underline-offset:3px}
+.links a.orig{color:var(--red)}
+.rail{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:0;margin:28px 0 0;border-top:2px solid var(--rule)}
+.stop{display:block;padding:10px 6px 0;text-decoration:none;color:var(--ink);border-left:1px solid var(--rule);position:relative}
+.stop:first-child{border-left:none}
+.stop b{display:block;font-stretch:118%;font-weight:800;font-size:clamp(22px,2.6vw,38px);line-height:1}
+.stop span{display:block;font-size:13px;line-height:1.25;margin-top:6px;color:var(--mute)}
+.stop::before{content:"";position:absolute;top:-8px;left:6px;width:14px;height:14px;border-radius:50%;border:3px solid var(--rule);background:var(--bg)}
+.stop.st-done::before{background:var(--ok);border-color:var(--ok)}
+.stop.st-ready::before{background:var(--warn);border-color:var(--warn)}
+.stop.st-active::before{background:var(--red);border-color:var(--red)}
+.stop:hover b,.stop:focus-visible b{color:var(--red)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:14px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+main{padding-block:32px 64px;max-width:1240px}
+main>*{max-width:76ch}
+main h2{font-stretch:110%;font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.1;letter-spacing:-.01em;margin:48px 0 10px;padding-top:12px;border-top:2px solid var(--rule);max-width:none}
+h2.step{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:baseline}
+h2.step .num{font-stretch:125%;font-size:clamp(40px,6vw,72px);line-height:.9;color:var(--red)}
+.st{font-size:14px;font-weight:600;margin:0 0 14px}
+.st-done{color:var(--ok)}.st-ready{color:var(--warn)}.st-active{color:var(--red)}.st-setup{color:var(--mute)}
+.st a{color:inherit}
+p{margin:0 0 12px}
+ul{margin:0 0 14px;padding-left:22px}li{margin:3px 0}
+.scroll{overflow-x:auto;margin:8px 0 18px;max-width:none}
+table{border-collapse:collapse;font-size:15px;min-width:420px}
+th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--soft);vertical-align:top}
+th{border-bottom:2px solid var(--rule);font-weight:700}
+.prompt{border-left:6px solid var(--red);background:var(--soft);margin:14px 0 22px;max-width:none}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--bg);font-weight:700;font-size:14px}
+.pb{padding:12px 16px 4px;max-height:520px;overflow:auto}
+.pb p,.pb li{max-width:80ch}
+.copy{font:inherit;font-size:14px;font-weight:700;padding:8px 14px;min-height:40px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.copy:hover{background:var(--ink);color:var(--bg)}
+.foot{border-top:6px solid var(--rule);padding-block:24px 48px;color:var(--mute);font-size:14px}
+@media(max-width:760px){.rail{grid-template-columns:repeat(7,minmax(0,1fr));row-gap:18px}.stop span{display:none}.stop:nth-child(8){border-left:none}}
+@media(max-width:600px){table{font-size:13px;min-width:0}th,td{padding:6px 6px 6px 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header class="band">
+  <h1>MicroScope Research Lab — revised CV final guide</h1>
+  <p class="lede">The owner's upgraded assignment that replaces the Smart Document Scanner: a browser-only computational-microscopy research platform. Steps 2–3 keep the original setup; Steps 1 and 4–13 use the revised prompts below. Each stop shows where this repository stands.</p>
+  <nav class="links" aria-label="Links">
+    <a class="orig" href="https://cvfinal-doc-scanner.netlify.app/guide/">Original guide (cvfinal-doc-scanner)</a>
+    <a href="https://github.com/powermath801722/CVFinalExam">Repository</a>
+    <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/notes/masterclass-slides.md">Masterclass slide requirements</a>
+  </nav>
+  <div class="rail" role="list" aria-label="Thirteen steps"><a role="listitem" class="stop st-done" href="#step-1"><b>1</b><span>Done in repo</span></a><a role="listitem" class="stop st-setup" href="#s4"><b>2</b><span>Setup step (unchanged)</span></a><a role="listitem" class="stop st-setup" href="#s4"><b>3</b><span>Setup step (unchanged)</span></a><a role="listitem" class="stop st-done" href="#step-4"><b>4</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-5"><b>5</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-6"><b>6</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-7"><b>7</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-8"><b>8</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-9"><b>9</b><span>Done in repo</span></a><a role="listitem" class="stop st-ready" href="#step-10"><b>10</b><span>Prepared — not deployed</span></a><a role="listitem" class="stop st-done" href="#step-11"><b>11</b><span>Done in repo</span></a><a role="listitem" class="stop st-done" href="#step-12"><b>12</b><span>Done in repo</span></a><a role="listitem" class="stop st-active" href="#step-13"><b>13</b><span>In progress</span></a></div>
+  <div class="legend"><span><i style="background:var(--ok)"></i>Done in repo</span><span><i style="background:var(--warn)"></i>Prepared, not deployed</span><span><i style="background:var(--red)"></i>In progress</span><span><i style="border:2px solid var(--ink)"></i>Setup step, unchanged</span></div>
+</header>
+<main class="band">
+<p>I reviewed the actual guide, including all 13 steps, the research prompt, agent-roster prompt, agent-building prompt, knowledge prompt, model/personality prompt, orchestrator prompt, deployment instructions, testing requirements, troubleshooting section, and final grading rubric.</p>
+<p>The guide is a good starting framework, but I agree with your assessment: the Smart Document Scanner is relatively straightforward. Its computer vision pipeline is relatively narrow, its research questions are limited, and its testing criteria mostly establish that the application works.</p>
+<p>I recommend turning the assignment into something considerably more ambitious.</p>
+<h2 id="s1">1. The new project I recommend</h2>
+<p>MicroScope Research Lab</p>
+<p>Recommended flagship project</p>
+<p>A browser-based computational microscopy, cellular image-analysis, and quantitative research platform.</p>
+<p>A sophisticated scientific workbench that allows users to upload microscopy images, process them, segment individual cells, count and measure cellular structures, compare experimental conditions, investigate image quality, and perform reproducible quantitative analyses.</p>
+<p>It runs locally in the browser using OpenCV.js, WebAssembly, Web Workers, and IndexedDB, and is deployed as a static application on Netlify.</p>
+<p>Why this is a much stronger project:</p>
+<p>A document scanner primarily needs to find four corners and transform an image. A microscopy research platform has to address substantially more complicated scientific and engineering problems:</p>
+<ul><li>Image acquisition, optics, illumination, noise, contrast, and resolution.</li><li>Cell and nucleus segmentation.</li><li>Touching-cell separation and overlapping objects.</li><li>Morphological feature extraction.</li><li>Image preprocessing and enhancement.</li><li>Thresholding, watershed segmentation, contour analysis, and connected components.</li><li>Quantitative measurements and statistical comparisons.</li><li>Image quality assessment and artifact detection.</li><li>Ground-truth annotations and segmentation validation.</li><li>Reproducibility, experimental metadata, and provenance.</li><li>Performance optimization for high-resolution images.</li><li>Memory management and browser resource limitations.</li><li>Scientific visualization and interactive exploration.</li></ul>
+<p>Most importantly, it gives the agents genuinely different expert responsibilities. They must collaborate on scientific methodology, algorithms, implementation, validation, and interpretation.</p>
+<p>Important scientific boundary: This is a research and educational image-analysis platform, not a clinical diagnostic system. It must not claim that image-derived measurements establish disease, viability, or treatment effectiveness.</p>
+<h2 id="s2">2. What the finished application should actually do</h2>
+<p>I would give the platform eight major modules.</p>
+<p>1. Microscopy Image Acquisition and Management</p>
+<p>Import microscopy images, support suitable image formats, inspect image dimensions, manage image collections, record metadata, and preserve original image files.</p>
+<p>2. Image Preprocessing Laboratory</p>
+<p>Explore grayscale conversion, denoising, background correction, histogram equalization, CLAHE, contrast adjustment, morphological operations, and thresholding.</p>
+<p>3. Cell and Nucleus Segmentation Laboratory</p>
+<p>Implement and compare global thresholding, adaptive thresholding, Otsu thresholding, morphological segmentation, contour-based approaches, connected components, distance transforms, and watershed methods.</p>
+<p>4. Cellular Morphometry Laboratory</p>
+<p>Calculate cell counts, area, perimeter, circularity, aspect ratio, equivalent diameter, bounding boxes, solidity, and other defensible geometric measurements.</p>
+<p>5. Image Quality and Reliability Laboratory</p>
+<p>Investigate blur, noise, illumination variation, saturation, artifacts, segmentation confidence proxies, and image-quality limitations.</p>
+<p>6. Quantitative Research and Comparison Laboratory</p>
+<p>Compare experimental groups, distributions, image-derived measurements, and repeat analyses. Include appropriate descriptive statistics, uncertainty, and limitations.</p>
+<p>7. Annotation and Validation Laboratory</p>
+<p>Allow manual corrections, reference-mask imports, segmentation comparisons, intersection over union, Dice coefficient, precision, recall, and object-level detection metrics.</p>
+<p>8. Research Archive and Reproducibility Laboratory</p>
+<p>Store images, masks, measurements, algorithm parameters, experimental metadata, analysis history, and exports. Reproduce an analysis using its saved configuration.</p>
+<p>This is the distinction I want to establish: you aren’t simply building an application that processes images. You’re building a small scientific research environment.</p>
+<h2 id="s3">3. The research depth: what makes this project substantially harder</h2>
+<p>I would expand the original five research questions into 18 research domains, with a requirement that agents investigate the scientific literature, official documentation, established algorithms, competing methodologies, and their limitations.</p>
+<div class="scroll"><table><thead><tr><th>Research domain</th><th>What must be investigated</th></tr></thead><tbody><tr><td>1. Microscopy fundamentals</td><td>Brightfield, fluorescence, phase contrast, image formation, optics</td></tr><tr><td>2. Digital imaging</td><td>Pixels, sampling, resolution, bit depth, dynamic range, color spaces</td></tr><tr><td>3. Image noise</td><td>Poisson, Gaussian, salt-and-pepper, background and acquisition artifacts</td></tr><tr><td>4. Image preprocessing</td><td>Denoising, illumination correction, normalization, enhancement</td></tr><tr><td>5. Segmentation theory</td><td>Thresholding, Otsu, adaptive methods, watershed and morphology</td></tr><tr><td>6. Instance separation</td><td>Touching cells, overlapping nuclei, connected components</td></tr><tr><td>7. Feature extraction</td><td>Area, perimeter, circularity, eccentricity, shape descriptors</td></tr><tr><td>8. Image quality</td><td>Blur, contrast, signal-to-noise ratio, saturation and artifacts</td></tr><tr><td>9. Scientific validation</td><td>Ground truth, annotation variability, Dice, IoU and object metrics</td></tr><tr><td>10. Statistical methods</td><td>Distributions, confidence intervals, sampling, group comparisons</td></tr><tr><td>11. Experimental design</td><td>Biological replicates, technical replicates, confounders and pseudoreplication</td></tr><tr><td>12. Reproducibility</td><td>Parameters, provenance, versioning, deterministic processing</td></tr><tr><td>13. OpenCV.js</td><td>API coverage, supported operations, memory, Mat lifecycle</td></tr><tr><td>14. WebAssembly</td><td>Memory, performance, workers, threading and resource constraints</td></tr><tr><td>15. Browser architecture</td><td>File handling, OffscreenCanvas, image decoding and asynchronous processing</td></tr><tr><td>16. IndexedDB</td><td>Images, masks, metadata, indexes, transactions and migrations</td></tr><tr><td>17. Deployment</td><td>Netlify, asset delivery, caching, MIME types, security and browser compatibility</td></tr><tr><td>18. Scientific ethics</td><td>Dataset licensing, privacy, data provenance, overinterpretation and limitations</td></tr></tbody></table></div>
+<p>I would additionally require a comparative literature review, an algorithm decision matrix, a validation protocol, a performance benchmark, and a documented limitations analysis.</p>
+<p>One particularly important requirement: the system must distinguish an algorithm’s numerical output from a scientifically validated conclusion.</p>
+<p>For example, an automated segmentation algorithm might identify 120 objects, but that does not establish that there are exactly 120 biological cells. The assignment must require validation against annotated reference images.</p>
+<p>A critical technical improvement</p>
+<p>The original assignment assumes that everything can be accomplished with OpenCV.js. That is too restrictive for a research-grade project.</p>
+<p>I would retain OpenCV.js as the required computer vision engine, but require an investigation into what it can and cannot do.</p>
+<p>The team should evaluate:</p>
+<ul><li>Classical computer vision methods implemented with OpenCV.js.</li><li>Whether optional browser-compatible machine-learning models are justified.</li><li>Whether ONNX Runtime Web or another local inference engine would add meaningful capabilities.</li><li>The memory, download, execution-time, and compatibility costs of additional models.</li><li>Whether a feature is achievable without a server or external API.</li></ul>
+<p>No machine-learning model should be added merely to make the project look advanced. It must have a documented scientific justification, a suitable licensed model, a validation dataset, and measurable benefits.</p>
+<p>This makes the research much more intellectually demanding without making the core project dependent on paid services or a backend.</p>
+<h2 id="s4">4. How I would modify the entire 13-step guide</h2>
+<p>I would not simply replace the words “Smart Document Scanner” with “Microscopy Analyzer.” That would leave the original assignment’s relatively shallow research requirements intact.</p>
+<p>Instead, I would change the expectations throughout the guide.</p>
+<p>The original guide has five especially important copy-and-paste prompts in steps 4–9. Those should be rewritten to make the research, team structure, knowledge acquisition, engineering, and validation progressively more demanding. The guide also needs more substantial deployment, testing, troubleshooting, and submission requirements in steps 10–13. CV Final Doc Scanner +1</p>
+<p>Here is the revised structure.</p>
+<div class="scroll"><table><thead><tr><th>Step</th><th>Revised assignment</th></tr></thead><tbody><tr><td>1</td><td>Understand the three technologies and their scientific-computing responsibilities</td></tr><tr><td>2</td><td>Create a dedicated research-platform repository</td></tr><tr><td>3</td><td>Configure Claude Code and the appropriate research model</td></tr><tr><td>4</td><td>Conduct an extensive scientific and technical research investigation</td></tr><tr><td>5</td><td>Design a multidisciplinary team of specialist agents</td></tr><tr><td>6</td><td>Build the agents and their shared skills</td></tr><tr><td>7</td><td>Give every agent a substantial, sourced knowledge library</td></tr><tr><td>8</td><td>Assign models, personalities, and research responsibilities</td></tr><tr><td>9</td><td>Have the orchestrator build the complete research platform</td></tr><tr><td>10</td><td>Deploy the application on Netlify</td></tr><tr><td>11</td><td>Perform scientific, algorithmic, usability, and browser testing</td></tr><tr><td>12</td><td>Diagnose and resolve application, data, scientific, and performance failures</td></tr><tr><td>13</td><td>Submit the research platform, technical documentation, and validation evidence</td></tr></tbody></table></div>
+<p>The original GitHub and Claude Code setup instructions in steps 2 and 3 can remain mostly unchanged. I would, however, rename the repository to MicroScopeResearchLab and require a clean, documented project structure.</p>
+<h2 id="s5">5. The revised copy-and-paste prompts</h2>
+<p>The following are designed to replace the original prompts rather than supplement them with superficial additions.</p>
+<p>MicroScope Research Lab — Advanced Computer Vision Final Project</p>
+<h2 id="step-1" class="step"><span class="num">1</span>Understand the three technologies</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/step-01-three-technologies.md">evidence in repo</a></p>
+<p>The application must run entirely in the browser and use three core technologies:</p>
+<p>OpenCV.js — The Computer Vision Engine</p>
+<p>OpenCV.js performs image processing, segmentation, feature extraction, morphological analysis, connected-component analysis, contour detection, and other supported computer vision operations.</p>
+<p>Research and implement:</p>
+<ul><li>Image loading, decoding, conversion, and normalization.</li><li>Grayscale and color-space transformations.</li><li>Gaussian and median filtering.</li><li>CLAHE and histogram equalization.</li><li>Otsu and adaptive thresholding.</li><li>Morphological opening, closing, erosion, and dilation.</li><li>Connected-component analysis.</li><li>Contour detection and geometric measurements.</li><li>Distance transforms and watershed segmentation where supported.</li><li>Image quality measurements and comparison.</li><li>Segmentation-mask generation and visualization.</li></ul>
+<p>Every cv.Mat must have an explicit lifecycle and be released with .delete().</p>
+<p>WebAssembly — The Computational Engine</p>
+<p>OpenCV.js uses WebAssembly to execute compiled native code in the browser.</p>
+<p>Research:</p>
+<ul><li>WebAssembly modules, compilation, instantiation, and linear memory.</li><li>WebAssembly and JavaScript interoperability.</li><li>Web Workers and worker lifecycle management.</li><li>Transferable objects and image-processing pipelines.</li><li>Memory allocation, disposal, and performance profiling.</li><li>Worker timeouts, cancellation, recovery, and error propagation.</li><li>Large-image processing and memory budgeting.</li></ul>
+<p>Heavy computations must run outside the main user-interface thread.</p>
+<p>IndexedDB — The Research Data Repository</p>
+<p>IndexedDB stores:</p>
+<ul><li>Original microscopy images.</li><li>Processed images.</li><li>Segmentation masks.</li><li>Measurements and extracted features.</li><li>Experimental metadata.</li><li>Algorithm configurations and parameters.</li><li>Annotation data and validation results.</li><li>Analysis history and reproducibility records.</li></ul>
+<p>Use versioned schemas, indexes, transactions, migrations, and reliable recovery mechanisms.</p>
+<p>The application must not depend on a backend, cloud database, API key, or paid external processing service.</p>
+<p>⸻</p>
+<h2 id="step-4" class="step"><span class="num">4</span>Conduct comprehensive scientific and technical research</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/00-research-overview.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>You are conducting the research phase of an advanced computer vision and computational microscopy final project.</p>
+<p>My project is MicroScope Research Lab, a browser-based computational microscopy and quantitative cellular image-analysis platform.</p>
+<p>This is not a basic demonstration application. Treat this as an interdisciplinary research and engineering project requiring the depth of a university-level scientific computing project.</p>
+<p>The application must run entirely in the user’s browser using OpenCV.js compiled to WebAssembly, Web Workers, and IndexedDB. It must be deployable as a static website through Netlify.</p>
+<p>The objective is to build a scientifically responsible research workbench that accepts microscopy images, processes them, segments cellular structures, measures morphological characteristics, evaluates image quality, compares analytical methods, validates segmentation results against reference annotations, and preserves reproducible experiments.</p>
+<p>This is an educational and research platform, not a clinical diagnostic tool.</p>
+<p>A. Research methodology</p>
+<p>Before designing the application, conduct a substantial literature and technical review.</p>
+<p>Do not produce a superficial list of definitions. Investigate the underlying scientific principles, mathematical methods, competing approaches, published research, implementation constraints, and known limitations.</p>
+<p>For every major research domain:</p>
+<p>1. Explain the underlying theory.</p>
+<p>2. Identify established algorithms and competing approaches.</p>
+<p>3. Explain the mathematics where applicable.</p>
+<p>4. Identify strengths, weaknesses, assumptions, and failure conditions.</p>
+<p>5. Find relevant peer-reviewed research.</p>
+<p>6. Prioritize original research papers, systematic reviews, benchmark studies, and authoritative technical documentation.</p>
+<p>7. Identify suitable public datasets and their licensing conditions.</p>
+<p>8. Explain which findings can be implemented with OpenCV.js.</p>
+<p>9. Explain which findings require additional browser-compatible technologies.</p>
+<p>10. Recommend an implementation supported by evidence.</p>
+<p>11. Identify how the proposed implementation should be tested.</p>
+<p>12. Provide citations, publication details, and working source links.</p>
+<p>Distinguish peer-reviewed findings from vendor documentation, educational articles, and unverified claims.</p>
+<p>Never invent publications, DOI numbers, benchmark results, or source links. Verify sources before citing them.</p>
+<p>B. Eighteen mandatory research domains</p>
+<p>1. Microscopy and optical imaging fundamentals</p>
+<p>Research:</p>
+<ul><li>Brightfield microscopy.</li><li>Fluorescence microscopy.</li><li>Phase-contrast microscopy.</li><li>Optical resolution and diffraction limits.</li><li>Magnification versus resolution.</li><li>Numerical aperture.</li><li>Illumination uniformity.</li><li>Image formation and acquisition artifacts.</li><li>Pixel size and physical calibration.</li><li>Limitations of two-dimensional imaging.</li></ul>
+<p>2. Digital image formation and representation</p>
+<p>Research:</p>
+<ul><li>Sampling and spatial resolution.</li><li>Pixel intensity and dynamic range.</li><li>Bit depth and quantization.</li><li>RGB, grayscale, HSV, Lab, and other relevant color spaces.</li><li>Image normalization.</li><li>Histogram distributions.</li><li>Multi-channel image interpretation.</li><li>Lossless and lossy compression.</li><li>TIFF, PNG, JPEG, and relevant microscopy formats.</li><li>Limitations of browser image decoding.</li></ul>
+<p>3. Microscopy noise and image degradation</p>
+<p>Investigate:</p>
+<ul><li>Gaussian noise.</li><li>Poisson and shot noise.</li><li>Salt-and-pepper noise.</li><li>Background fluorescence.</li><li>Uneven illumination.</li><li>Defocus and motion blur.</li><li>Saturation and clipping.</li><li>Image artifacts.</li><li>Signal-to-noise ratio.</li><li>Noise reduction trade-offs and loss of biological detail.</li></ul>
+<p>4. Image preprocessing and enhancement</p>
+<p>Compare:</p>
+<ul><li>Gaussian filtering.</li><li>Median filtering.</li><li>Bilateral filtering.</li><li>Histogram equalization.</li><li>CLAHE.</li><li>Background correction.</li><li>Morphological filtering.</li><li>Contrast normalization.</li><li>Sharpening.</li><li>Denoising.</li></ul>
+<p>Explain when preprocessing improves segmentation and when it introduces artifacts or distorts measurements.</p>
+<p>5. Segmentation theory and algorithms</p>
+<p>Investigate and compare:</p>
+<ul><li>Global thresholding.</li><li>Otsu thresholding.</li><li>Adaptive thresholding.</li><li>Local thresholding.</li><li>Binary segmentation.</li><li>Morphological segmentation.</li><li>Contour-based segmentation.</li><li>Connected components.</li><li>Distance-transform-based segmentation.</li><li>Watershed segmentation.</li></ul>
+<p>Include mathematical explanations, algorithmic complexity, parameter sensitivity, and failure cases.</p>
+<p>6. Touching cells and instance separation</p>
+<p>Investigate:</p>
+<ul><li>Overlapping objects.</li><li>Touching cell boundaries.</li><li>Clumped nuclei.</li><li>Connected-component limitations.</li><li>Distance transforms.</li><li>Marker-controlled watershed.</li><li>Shape-based separation.</li><li>Boundary ambiguity.</li></ul>
+<p>Explain the difference between semantic segmentation and instance segmentation.</p>
+<p>7. Cellular morphometry and feature extraction</p>
+<p>Investigate:</p>
+<ul><li>Object area.</li><li>Perimeter.</li><li>Equivalent diameter.</li><li>Circularity.</li><li>Aspect ratio.</li><li>Eccentricity.</li><li>Solidity.</li><li>Convex hull.</li><li>Bounding boxes.</li><li>Shape descriptors.</li><li>Spatial distribution.</li><li>Object density.</li></ul>
+<p>Provide mathematical definitions and explain their biological interpretation limits.</p>
+<p>Do not imply that morphology alone establishes biological identity or function.</p>
+<p>8. Image quality assessment</p>
+<p>Investigate:</p>
+<ul><li>Blur detection.</li><li>Focus quality.</li><li>Contrast.</li><li>Brightness distribution.</li><li>Saturation.</li><li>Signal-to-noise ratio.</li><li>Background uniformity.</li><li>Artifact detection.</li><li>Image-quality scoring.</li><li>Reliability limitations.</li></ul>
+<p>9. Scientific ground truth and segmentation validation</p>
+<p>Investigate:</p>
+<ul><li>Manual annotations.</li><li>Reference masks.</li><li>Inter-annotator variability.</li><li>Annotation protocols.</li><li>Dice similarity coefficient.</li><li>Intersection over Union.</li><li>Precision.</li><li>Recall.</li><li>F1 score.</li><li>Object-level detection accuracy.</li><li>Boundary accuracy.</li><li>False positives and false negatives.</li><li>Dataset-level versus image-level evaluation.</li></ul>
+<p>Develop a defensible validation methodology.</p>
+<p>10. Statistical analysis and quantitative research</p>
+<p>Research:</p>
+<ul><li>Descriptive statistics.</li><li>Mean, median, variance, and standard deviation.</li><li>Histograms and distributions.</li><li>Outlier detection.</li><li>Confidence intervals.</li><li>Sampling bias.</li><li>Statistical assumptions.</li><li>Multiple comparisons.</li><li>Appropriate group-comparison methods.</li><li>Effect sizes.</li><li>Uncertainty reporting.</li></ul>
+<p>Explain why individual cells from the same biological sample must not automatically be treated as independent biological replicates.</p>
+<p>11. Experimental design</p>
+<p>Investigate:</p>
+<ul><li>Biological and technical replicates.</li><li>Experimental groups.</li><li>Control groups.</li><li>Batch effects.</li><li>Confounding variables.</li><li>Sampling strategies.</li><li>Image-selection bias.</li><li>Reproducibility.</li><li>Pseudoreplication.</li><li>Appropriate experimental metadata.</li></ul>
+<p>12. Scientific reproducibility and provenance</p>
+<p>Research:</p>
+<ul><li>Analysis configuration capture.</li><li>Parameter versioning.</li><li>Processing history.</li><li>Algorithm versions.</li><li>Original-image preservation.</li><li>Dataset provenance.</li><li>Reproducible exports.</li><li>Audit trails.</li><li>Deterministic processing.</li><li>Reanalysis of previous experiments.</li></ul>
+<p>13. OpenCV.js implementation research</p>
+<p>Read official OpenCV documentation and investigate:</p>
+<ul><li>Loading OpenCV.js.</li><li>Runtime readiness.</li><li>Supported APIs and limitations.</li><li>cv.imread.</li><li>cv.cvtColor.</li><li>cv.GaussianBlur.</li><li>cv.medianBlur.</li><li>cv.createCLAHE.</li><li>cv.threshold.</li><li>cv.adaptiveThreshold.</li><li>cv.morphologyEx.</li><li>cv.connectedComponentsWithStats.</li><li>cv.findContours.</li><li>cv.distanceTransform.</li><li>cv.watershed, including actual JavaScript build availability.</li><li>cv.moments.</li><li>cv.boundingRect.</li><li>cv.contourArea.</li><li>cv.arcLength.</li><li>cv.drawContours.</li><li>cv.imshow.</li></ul>
+<p>Verify the actual availability of every required function in the selected OpenCV.js build. Do not assume that every native OpenCV function is exposed in JavaScript.</p>
+<p>14. WebAssembly architecture and optimization</p>
+<p>Research:</p>
+<ul><li>WebAssembly compilation and instantiation.</li><li>Linear memory.</li><li>JavaScript interoperability.</li><li>Memory growth.</li><li>WebAssembly performance.</li><li>Web Workers.</li><li>Worker initialization.</li><li>Transferable objects.</li><li>OffscreenCanvas where appropriate.</li><li>Processing cancellation.</li><li>Worker recovery.</li><li>Memory profiling.</li><li>Resource cleanup.</li><li>Browser concurrency limitations.</li></ul>
+<p>15. Browser architecture and large-image processing</p>
+<p>Investigate:</p>
+<ul><li>File API.</li><li>Blob and ImageBitmap.</li><li>Canvas and OffscreenCanvas.</li><li>Image decoding.</li><li>Image dimension limits.</li><li>Memory budgets.</li><li>Tiled processing.</li><li>Downsampling.</li><li>Progressive rendering.</li><li>Browser compatibility.</li><li>Main-thread responsiveness.</li><li>Accessibility.</li></ul>
+<p>16. IndexedDB and research data management</p>
+<p>Research:</p>
+<ul><li>Database creation and versioning.</li><li>Object stores and indexes.</li><li>Transactions.</li><li>Blob persistence.</li><li>Schema migration.</li><li>Blocked upgrades.</li><li>Storage quotas.</li><li>Persistent storage requests.</li><li>Data integrity.</li><li>Backup and export.</li><li>Database deletion.</li><li>Recovery and reset functionality.</li></ul>
+<p>17. Netlify deployment and static hosting</p>
+<p>Investigate:</p>
+<ul><li>Static-site deployment.</li><li>Repository integration.</li><li>WebAssembly asset delivery.</li><li>Correct MIME types.</li><li>Caching headers.</li><li>Large asset handling.</li><li>Compression.</li><li>Relative paths.</li><li>Worker script loading.</li><li>Cross-origin isolation requirements if any optional threaded implementation is considered.</li><li>Security headers.</li><li>Deployment previews.</li><li>Rollbacks.</li></ul>
+<p>18. Research ethics, privacy, and scientific limitations</p>
+<p>Investigate:</p>
+<ul><li>Public dataset licensing.</li><li>Image ownership.</li><li>Research data privacy.</li><li>Sensitive metadata.</li><li>Re-identification risks.</li><li>Responsible use of machine learning.</li><li>Model bias.</li><li>Algorithmic bias.</li><li>Reproducibility.</li><li>Misleading visualizations.</li><li>Scientific overinterpretation.</li><li>Appropriate disclosure of limitations.</li></ul>
+<p>C. Mandatory comparative research</p>
+<p>In addition to the 18 domains, produce:</p>
+<p>1. A literature review of at least 25 relevant peer-reviewed research publications, with verified bibliographic information.</p>
+<p>2. A comparison of at least 10 segmentation and image-processing approaches.</p>
+<p>3. An algorithm decision matrix explaining which methods are suitable for different microscopy conditions.</p>
+<p>4. A comparison of classical computer vision and optional machine-learning approaches.</p>
+<p>5. An evaluation of at least three appropriate public microscopy datasets, including licensing and annotation availability.</p>
+<p>6. A mathematical reference covering the principal segmentation, morphology, and validation metrics.</p>
+<p>7. A complete scientific validation protocol.</p>
+<p>8. A performance-testing protocol for large images.</p>
+<p>9. A threat and failure analysis for the browser-only architecture.</p>
+<p>10. A documented list of unresolved research questions.</p>
+<p>Do not fabricate minimum publication counts by including irrelevant papers. If fewer than 25 highly relevant papers can be verified for a particular narrow subtopic, explain the limitation and broaden the review transparently.</p>
+<p>D. Official documentation</p>
+<p>Start with these authoritative resources:</p>
+<p>OpenCV: https://docs.opencv.org/4.13.0/d5/d10/tutorial_js_root.html https://docs.opencv.org/4.13.0/</p>
+<p>WebAssembly: https://webassembly.org/ https://developer.mozilla.org/en-US/docs/WebAssembly</p>
+<p>Browser technologies: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API</p>
+<p>Chrome: https://developer.chrome.com/docs/devtools/storage/indexeddb</p>
+<p>Claude Code: https://code.claude.com/docs/en/sub-agents https://code.claude.com/docs/en/skills</p>
+<p>Netlify: https://docs.netlify.com/</p>
+<p>Scientific research and datasets: Investigate relevant primary literature, BioImage Archive, Image Data Resource, Broad Bioimage Benchmark Collection, Cell Image Library, and other suitable repositories. Verify availability, provenance, licensing, and annotation quality before recommending a dataset.</p>
+<p>E. Deliverables</p>
+<p>Create a comprehensive docs/ research library with an index.</p>
+<p>Suggested structure:</p>
+<ul><li>00-research-overview.md</li><li>01-microscopy-fundamentals.md</li><li>02-digital-image-formation.md</li><li>03-noise-and-image-degradation.md</li><li>04-preprocessing-and-enhancement.md</li><li>05-segmentation-methods.md</li><li>06-instance-separation.md</li><li>07-cellular-morphometry.md</li><li>08-image-quality-assessment.md</li><li>09-ground-truth-and-validation.md</li><li>10-statistics-and-quantitative-analysis.md</li><li>11-experimental-design.md</li><li>12-reproducibility-and-provenance.md</li><li>13-opencvjs-reference.md</li><li>14-webassembly-and-workers.md</li><li>15-browser-performance.md</li><li>16-indexeddb-research-archive.md</li><li>17-netlify-deployment.md</li><li>18-research-ethics-and-limitations.md</li><li>19-literature-review.md</li><li>20-dataset-catalog.md</li><li>21-algorithm-comparison.md</li><li>22-mathematical-reference.md</li><li>23-validation-protocol.md</li><li>24-risk-register.md</li><li>25-open-research-questions.md</li></ul>
+<p>Every document must contain source links, meaningful technical content, and citations.</p>
+<p>Include tables, equations, comparative analysis, implementation implications, and explicit unresolved questions wherever relevant.</p>
+<p>Conclude with a research-backed architecture recommendation and a phased implementation plan.</p>
+<p>Save everything in the repository. Check that all sources are real and links work. Commit and push the research to the main branch.</p>
+<p>Do not begin application development yet. This research will become the foundation of the expert team.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-5" class="step"><span class="num">5</span>Design the multidisciplinary expert team</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/expert-roster.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>We are building MicroScope Research Lab, a browser-only computational microscopy and quantitative cellular image-analysis platform.</p>
+<p>This is a serious interdisciplinary scientific computing project. Design the complete specialist-agent organization required to research, architect, implement, validate, test, document, and deploy it.</p>
+<p>Four agents are mandatory:</p>
+<p>1. OpenCV.js expert.</p>
+<p>2. WebAssembly and browser-computation expert.</p>
+<p>3. IndexedDB and research-data-management expert.</p>
+<p>4. Orchestrator responsible for coordinating the entire team.</p>
+<p>Also include:</p>
+<ul><li>A meta-agent responsible for agent architecture, quality standards, and knowledge coordination.</li><li>An Apple-style UI designer using ui-designer-apple-liquid-glass, persona Sable.</li><li>An Apple-style UX designer using ux-designer-apple-hig, persona Wren.</li></ul>
+<p>Beyond these roles, identify the additional specialists genuinely needed for this project.</p>
+<p>Consider the following responsibilities:</p>
+<ul><li>Computational microscopy and image formation.</li><li>Classical computer vision and segmentation.</li><li>Mathematical morphology and geometric feature extraction.</li><li>Scientific machine learning and model evaluation.</li><li>Scientific statistics and experimental design.</li><li>Dataset curation and research provenance.</li><li>Scientific visualization and data communication.</li><li>Frontend engineering and browser architecture.</li><li>Performance engineering and memory profiling.</li><li>Quality assurance and browser automation.</li><li>Scientific validation and benchmarking.</li><li>Accessibility and usability.</li><li>Technical documentation and research communication.</li><li>Netlify deployment and static-site engineering.</li></ul>
+<p>Do not blindly create one agent per bullet. Combine related responsibilities where sensible, but do not dilute specialist expertise.</p>
+<p>The team must remain appropriate for a static, browser-only application. Do not introduce unnecessary backend developers, database administrators, cloud infrastructure engineers, or server operations roles.</p>
+<p>Required deliverables</p>
+<p>A. Complete expert roster</p>
+<p>For every agent, provide:</p>
+<ul><li>Agent identifier.</li><li>First name.</li><li>Job description.</li><li>Core responsibilities.</li><li>Specialized knowledge.</li><li>Skills.</li><li>Required research sources.</li><li>Expected deliverables.</li><li>Agents it collaborates with.</li><li>Agents responsible for reviewing its work.</li></ul>
+<p>B. Shared skill architecture</p>
+<p>Define reusable skills and map them to agents.</p>
+<p>Include skills such as:</p>
+<ul><li>OpenCV.js.</li><li>Microscopy image analysis.</li><li>Segmentation algorithms.</li><li>Mathematical morphology.</li><li>Image preprocessing.</li><li>Cellular morphometry.</li><li>Scientific statistics.</li><li>Experimental design.</li><li>Segmentation validation.</li><li>Dataset management.</li><li>Scientific reproducibility.</li><li>WebAssembly.</li><li>Web Workers.</li><li>Browser performance.</li><li>IndexedDB.</li><li>Scientific visualization.</li><li>Frontend architecture.</li><li>UI design.</li><li>UX and accessibility.</li><li>Browser testing.</li><li>Netlify deployment.</li><li>Technical documentation.</li></ul>
+<p>C. Responsibility and review matrix</p>
+<p>Show who owns each subsystem, who contributes, and who independently reviews it.</p>
+<p>D. Collaboration protocol</p>
+<p>The orchestrator is the only agent the user communicates with.</p>
+<p>The orchestrator must:</p>
+<ul><li>Delegate independent work in parallel.</li><li>Pass research findings between specialists.</li><li>Identify conflicting recommendations.</li><li>Request independent peer reviews.</li><li>Resolve disagreements using evidence.</li><li>Prevent duplicate or contradictory implementations.</li><li>Maintain a central decision log.</li><li>Require acceptance criteria before approving deliverables.</li></ul>
+<p>E. Research standards</p>
+<p>Every agent must distinguish:</p>
+<ul><li>Verified evidence.</li><li>Established scientific consensus.</li><li>Engineering recommendations.</li><li>Experimental hypotheses.</li><li>Uncertain or unsupported claims.</li></ul>
+<p>Save the complete roster to docs/expert-roster.md, a responsibility matrix to docs/responsibility-matrix.md, and the collaboration protocol to docs/team-protocol.md.</p>
+<p>Push everything to main.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-6" class="step"><span class="num">6</span>Build all agents and their skills</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/responsibility-matrix.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>Read the official Claude Code documentation before implementing the agent system:</p>
+<p>https://code.claude.com/docs/en/sub-agents</p>
+<p>https://code.claude.com/docs/en/skills</p>
+<p>Use docs/expert-roster.md, docs/responsibility-matrix.md, and docs/team-protocol.md as the authoritative team specifications.</p>
+<p>Create every agent as a project subagent in:</p>
+<p>.claude/agents/</p>
+<p>Create every shared skill as a project skill in:</p>
+<p>.claude/skills/&lt;skill-name&gt;/SKILL.md</p>
+<p>Ensure every agent is correctly connected to its assigned skills using the supported Claude Code agent configuration.</p>
+<p>Requirements</p>
+<p>1. Every agent must have a clearly defined scope.</p>
+<p>2. No agent should have vague or overlapping ownership without an explicit collaboration agreement.</p>
+<p>3. Every agent must have clear deliverables.</p>
+<p>4. Every agent must know which other agents review its work.</p>
+<p>5. Every agent must follow the scientific evidence and citation standards.</p>
+<p>6. Every agent must understand that the application is browser-only.</p>
+<p>7. Every agent must respect the OpenCV.js, WebAssembly, Web Worker, and IndexedDB architecture.</p>
+<p>8. No agent may silently introduce a server dependency or external API.</p>
+<p>9. Agents must communicate through the orchestrator.</p>
+<p>10. Independent tasks and peer reviews should run in parallel when their dependencies permit.</p>
+<p>Shared skills</p>
+<p>Each skill must contain:</p>
+<ul><li>A clear description.</li><li>When to use the skill.</li><li>Technical procedures.</li><li>Relevant mathematical definitions.</li><li>Scientific considerations.</li><li>Implementation standards.</li><li>Common mistakes.</li><li>Verification requirements.</li><li>Source references.</li><li>Examples where useful.</li></ul>
+<p>Do not create empty or generic skills just to satisfy a directory count.</p>
+<p>Project instructions</p>
+<p>Create a comprehensive CLAUDE.md explaining:</p>
+<ul><li>The project objective.</li><li>The browser-only architecture.</li><li>The scientific limitations.</li><li>The agent organization.</li><li>How agents are invoked.</li><li>How the orchestrator coordinates work.</li><li>How peer reviews work.</li><li>Coding standards.</li><li>Testing requirements.</li><li>Citation requirements.</li><li>Data privacy requirements.</li><li>Deployment requirements.</li><li>Git and branch policies.</li></ul>
+<p>The orchestrator must be responsible for final integration and acceptance.</p>
+<p>Verify that the project agents and skills are correctly configured according to the current Claude Code documentation.</p>
+<p>Commit and push all changes to main.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-7" class="step"><span class="num">7</span>Give every agent a comprehensive knowledge library</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/knowledge/README.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>Now build a substantial research and technical knowledge library for every agent defined in .claude/agents/.</p>
+<p>Create:</p>
+<p>knowledge/&lt;agent-name&gt;/docs/</p>
+<p>knowledge/&lt;agent-name&gt;/examples/</p>
+<p>Every agent must receive a knowledge library relevant to its actual responsibilities.</p>
+<p>This must not be a collection of superficial summaries. It must become a reusable technical reference library.</p>
+<p>OpenCV.js and computer vision agents</p>
+<p>Include:</p>
+<ul><li>Official OpenCV.js documentation.</li><li>Image-processing fundamentals.</li><li>Filtering and enhancement.</li><li>Thresholding.</li><li>Mathematical morphology.</li><li>Connected components.</li><li>Contours and moments.</li><li>Distance transforms.</li><li>Watershed segmentation.</li><li>Object separation.</li><li>Geometric feature extraction.</li><li>Image-quality assessment.</li><li>Memory management.</li><li>JavaScript API compatibility.</li><li>Scientific image-processing limitations.</li></ul>
+<p>Provide worked examples covering:</p>
+<p>1. Image loading, conversion, preprocessing, and cleanup.</p>
+<p>2. Segmentation using multiple approaches.</p>
+<p>3. Connected-component analysis and object measurements.</p>
+<p>4. Touching-object separation where supported.</p>
+<p>5. Segmentation-mask generation and visualization.</p>
+<p>6. Quantitative metric extraction.</p>
+<p>WebAssembly expert</p>
+<p>Include:</p>
+<ul><li>WebAssembly fundamentals.</li><li>Linear memory.</li><li>Module loading.</li><li>Initialization.</li><li>JavaScript interoperability.</li><li>Web Workers.</li><li>Transferable objects.</li><li>ImageBitmap.</li><li>OffscreenCanvas.</li><li>Memory profiling.</li><li>Worker lifecycle.</li><li>Cancellation and recovery.</li><li>Large-image processing.</li></ul>
+<p>Provide working examples of:</p>
+<p>1. A persistent OpenCV.js worker.</p>
+<p>2. Message-based image processing.</p>
+<p>3. Progress and error reporting.</p>
+<p>4. Worker termination and recovery.</p>
+<p>5. Memory-safe image-processing workflows.</p>
+<p>IndexedDB expert</p>
+<p>Include:</p>
+<ul><li>IndexedDB fundamentals.</li><li>Database versioning.</li><li>Object stores.</li><li>Indexes.</li><li>Transactions.</li><li>Blobs.</li><li>Metadata.</li><li>Schema migrations.</li><li>Blocked upgrades.</li><li>Quotas.</li><li>Persistent storage.</li><li>Backup and restoration.</li><li>Data integrity.</li><li>Reset and recovery.</li></ul>
+<p>Provide examples of:</p>
+<p>1. A versioned research database.</p>
+<p>2. Saving original images and segmentation masks.</p>
+<p>3. Saving measurements and experimental metadata.</p>
+<p>4. Migrating database versions.</p>
+<p>5. Exporting and restoring a research project.</p>
+<p>6. Resetting the application safely.</p>
+<p>Scientific research and validation agents</p>
+<p>Include:</p>
+<ul><li>Peer-reviewed methodological research.</li><li>Segmentation evaluation.</li><li>Ground-truth annotation.</li><li>Statistical validation.</li><li>Experimental design.</li><li>Reproducibility.</li><li>Dataset provenance.</li><li>Biological replication.</li><li>Quantitative morphometry.</li><li>Scientific interpretation limitations.</li></ul>
+<p>Provide worked examples with transparent assumptions and appropriately labeled synthetic data.</p>
+<p>UI and UX designers</p>
+<p>Include:</p>
+<ul><li>Apple Human Interface Guidelines.</li><li>Scientific application usability.</li><li>Data visualization principles.</li><li>Accessibility.</li><li>Keyboard navigation.</li><li>Color and contrast.</li><li>Complex-workflow design.</li><li>Error prevention.</li><li>Progressive disclosure.</li><li>Scientific annotation interfaces.</li></ul>
+<p>All remaining agents</p>
+<p>Research their relevant official documentation, established standards, peer-reviewed studies, and practical engineering references.</p>
+<p>Mandatory knowledge standards</p>
+<p>For every agent:</p>
+<ul><li>Every research note must contain source links.</li><li>Distinguish official documentation from peer-reviewed research.</li><li>Include publication details where applicable.</li><li>Explain technical implications.</li><li>Identify outdated information.</li><li>Include implementation examples.</li><li>Document limitations.</li><li>Verify code examples whenever executable testing is possible.</li><li>Do not claim that untested code has been tested.</li></ul>
+<p>Each agent must have two to three substantial worked examples at minimum, with additional examples for technically complex responsibilities.</p>
+<p>Add a Before you answer section to every agent file stating:</p>
+<p>“Read every relevant file in your knowledge folder before answering or implementing work. Prefer verified project knowledge over memory. If information is missing or contradictory, investigate the authoritative source and report the uncertainty.”</p>
+<p>Create an index at knowledge/README.md.</p>
+<p>Create a source registry at knowledge/SOURCES.md.</p>
+<p>Cross-check the knowledge libraries against the original research in docs/.</p>
+<p>Push everything to main.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-8" class="step"><span class="num">8</span>Assign every agent a model, name, and personality</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/agent-brains.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>Now assign every agent a model, first name, and professional personality.</p>
+<p>Use the following model-selection principles:</p>
+<p>Opus</p>
+<p>Use for difficult scientific reasoning, architecture, complex computer vision, algorithm selection, mathematical reasoning, WebAssembly memory architecture, and orchestration.</p>
+<p>Sonnet</p>
+<p>Use for substantial engineering, scientific analysis, interface design, testing, data management, documentation, and implementation.</p>
+<p>Haiku</p>
+<p>Use only for clearly bounded, relatively straightforward tasks such as simple documentation maintenance, routine configuration checks, and narrowly defined support tasks.</p>
+<p>Do not assign a weaker model to a responsibility merely to save cost when the task requires advanced reasoning or scientific rigor.</p>
+<p>Requirements</p>
+<p>For every agent:</p>
+<p>1. Assign an appropriate model using the supported model: configuration.</p>
+<p>2. Give the agent a distinct first name.</p>
+<p>3. Define its personality and professional working style.</p>
+<p>4. Explain why its model is appropriate.</p>
+<p>5. Identify the complexity and risk of its responsibilities.</p>
+<p>6. Define its expected research depth.</p>
+<p>7. Define how it evaluates evidence.</p>
+<p>8. Identify its knowledge folder.</p>
+<p>9. Verify that the agent configuration matches the roster.</p>
+<p>Give special consideration to:</p>
+<ul><li>The orchestrator.</li><li>The OpenCV.js expert.</li><li>The microscopy and segmentation expert.</li><li>The mathematical morphology expert.</li><li>The scientific validation expert.</li><li>The WebAssembly expert.</li><li>The statistical research expert.</li></ul>
+<p>These responsibilities require especially strong reasoning and evidence evaluation.</p>
+<p>Create docs/agent-brains.md with:</p>
+<div class="scroll"><table><thead><tr><th>Agent</th><th>Name</th><th>Model</th><th>Why this model</th><th>Personality</th><th>Knowledge folder</th></tr></thead><tbody></tbody></table></div>
+<p>Also include a brief explanation of the model allocation strategy.</p>
+<p>Do not invent model capabilities or claim that a model guarantees correctness.</p>
+<p>Commit and push everything to main.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-9" class="step"><span class="num">9</span>Give the orchestrator the complete assignment</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/step-09-build-summary.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>@agent-orchestrator</p>
+<p>Build MicroScope Research Lab, an advanced browser-based computational microscopy and quantitative cellular image-analysis research platform.</p>
+<p>You are the only agent I communicate with.</p>
+<p>You are responsible for leading the complete project from research and architecture through implementation, scientific validation, testing, documentation, and Netlify deployment.</p>
+<p>This is not a minimum viable demonstration. The goal is a polished, comprehensive, scientifically responsible research platform.</p>
+<p>A. Team coordination</p>
+<p>Read the entire project specification, research documents, expert roster, agent files, shared skills, and knowledge libraries before planning.</p>
+<p>Delegate independent tasks to all relevant experts in parallel.</p>
+<p>Do not launch dependent tasks prematurely.</p>
+<p>Pass completed work between experts through yourself.</p>
+<p>Require independent peer reviews, particularly for:</p>
+<ul><li>Scientific methodology.</li><li>Segmentation algorithms.</li><li>Mathematical calculations.</li><li>Statistical analysis.</li><li>WebAssembly memory handling.</li><li>IndexedDB integrity.</li><li>Scientific validation.</li><li>Performance.</li><li>Security and privacy.</li><li>User experience.</li></ul>
+<p>Maintain a detailed handoff log.</p>
+<p>Resolve disagreements using authoritative sources, scientific evidence, measurable results, and documented trade-offs.</p>
+<p>B. Core application</p>
+<p>Build eight integrated research modules.</p>
+<p>1. Image Acquisition and Research Library</p>
+<ul><li>Upload microscopy images.</li><li>Support suitable browser-readable image formats.</li><li>Inspect dimensions, channels, and bit depth where available.</li><li>Preserve original images.</li><li>Record image metadata.</li><li>Organize research projects and image collections.</li><li>Provide sample microscopy datasets with proper attribution and licensing.</li></ul>
+<p>2. Image Preprocessing Laboratory</p>
+<p>Implement appropriate supported operations:</p>
+<ul><li>Grayscale and color-space conversion.</li><li>Gaussian and median filtering.</li><li>Contrast enhancement.</li><li>Histogram equalization.</li><li>CLAHE.</li><li>Morphological operations.</li><li>Noise reduction.</li><li>Background and illumination correction where feasible.</li></ul>
+<p>Provide before-and-after comparisons and parameter controls.</p>
+<p>3. Segmentation Laboratory</p>
+<p>Implement and compare appropriate algorithms:</p>
+<ul><li>Global thresholding.</li><li>Otsu thresholding.</li><li>Adaptive thresholding.</li><li>Morphological segmentation.</li><li>Connected components.</li><li>Contour-based analysis.</li><li>Distance transforms.</li><li>Watershed segmentation where supported.</li></ul>
+<p>Display segmentation overlays and allow users to inspect algorithm outputs.</p>
+<p>Do not claim that every algorithm works for every microscopy modality.</p>
+<p>4. Cellular Morphometry Laboratory</p>
+<p>Extract and display:</p>
+<ul><li>Cell and nucleus counts.</li><li>Area.</li><li>Perimeter.</li><li>Equivalent diameter.</li><li>Circularity.</li><li>Aspect ratio.</li><li>Solidity.</li><li>Bounding boxes.</li><li>Other defensible geometric measurements.</li></ul>
+<p>Explain formulas and units.</p>
+<p>Do not present pixel measurements as physical measurements unless a valid spatial calibration is available.</p>
+<p>5. Image Quality Laboratory</p>
+<p>Implement appropriate quality indicators:</p>
+<ul><li>Blur.</li><li>Contrast.</li><li>Brightness.</li><li>Saturation.</li><li>Noise estimates.</li><li>Signal-to-noise indicators where defensible.</li><li>Image artifacts.</li><li>Quality warnings.</li></ul>
+<p>Show limitations and avoid presenting heuristic scores as universally validated scientific measurements.</p>
+<p>6. Quantitative Analysis Laboratory</p>
+<p>Include:</p>
+<ul><li>Descriptive statistics.</li><li>Histograms.</li><li>Distribution plots.</li><li>Group comparisons.</li><li>Experimental metadata.</li><li>Replicate-aware organization.</li><li>Confidence intervals where appropriate.</li><li>Clear reporting of sample sizes and assumptions.</li></ul>
+<p>Do not treat thousands of cells from one specimen as thousands of independent biological replicates.</p>
+<p>7. Annotation and Validation Laboratory</p>
+<p>Allow manual annotation and corrections.</p>
+<p>Support suitable reference masks.</p>
+<p>Calculate:</p>
+<ul><li>Dice coefficient.</li><li>Intersection over Union.</li><li>Precision.</li><li>Recall.</li><li>F1 score.</li><li>Object-level detection metrics.</li></ul>
+<p>Make reference data and algorithm outputs visually distinguishable.</p>
+<p>8. Reproducibility and Research Archive</p>
+<p>Save:</p>
+<ul><li>Original images.</li><li>Processed images.</li><li>Segmentation masks.</li><li>Parameters.</li><li>Algorithm names and versions.</li><li>Measurements.</li><li>Annotations.</li><li>Metadata.</li><li>Analysis history.</li><li>Validation results.</li></ul>
+<p>Provide export and import of research projects.</p>
+<p>Make saved analyses reproducible using their recorded settings.</p>
+<p>C. Scientific and computational requirements</p>
+<p>Use OpenCV.js for the core computer vision pipeline.</p>
+<p>Verify actual API availability in the selected build.</p>
+<p>Use WebAssembly and Web Workers for computationally intensive tasks.</p>
+<p>Load OpenCV.js once per worker instance and manage initialization carefully.</p>
+<p>Every cv.Mat must be released, including on exceptions.</p>
+<p>Use sensible image-size limits, memory budgets, cancellation, progress reporting, and worker recovery.</p>
+<p>Use IndexedDB for persistent research storage.</p>
+<p>Implement schema versioning, migrations, blocked-upgrade handling, data integrity checks, and reset functionality.</p>
+<p>Preserve original source images and never overwrite them with processed versions.</p>
+<p>D. Optional advanced machine learning</p>
+<p>Investigate whether an optional browser-compatible segmentation model would materially improve the platform.</p>
+<p>Consider ONNX Runtime Web or another suitable local inference technology.</p>
+<p>Do not introduce a model unless:</p>
+<ul><li>Its research justification is documented.</li><li>Its licensing is appropriate.</li><li>Its browser compatibility is verified.</li><li>Its memory and performance costs are measured.</li><li>It can be evaluated against reference annotations.</li><li>It works without a remote inference API.</li></ul>
+<p>The classical OpenCV.js pipeline must remain functional independently.</p>
+<p>E. Interface and experience</p>
+<p>Wren must design the user experience and workflows.</p>
+<p>Sable must develop the Apple-inspired visual design.</p>
+<p>Build a polished scientific application with:</p>
+<ul><li>A research-project dashboard.</li><li>An image library.</li><li>An image-analysis workspace.</li><li>An interactive segmentation editor.</li><li>An algorithm comparison interface.</li><li>A quantitative results dashboard.</li><li>An annotation and validation workspace.</li><li>A reproducibility and experiment-history interface.</li></ul>
+<p>Include appropriate states:</p>
+<ul><li>Loading.</li><li>Initializing OpenCV.</li><li>Ready.</li><li>Processing.</li><li>Completed.</li><li>Cancelled.</li><li>Error.</li><li>Storage warning.</li><li>Recovery.</li></ul>
+<p>Provide accessible controls, clear scientific terminology, helpful tooltips, and meaningful empty states.</p>
+<p>F. Scientific documentation</p>
+<p>Create these sections inside the application:</p>
+<p>1. About MicroScope Research Lab.</p>
+<p>2. How the science works.</p>
+<p>3. Microscopy fundamentals.</p>
+<p>4. Image-processing methods.</p>
+<p>5. Segmentation algorithms.</p>
+<p>6. Morphometry and mathematical definitions.</p>
+<p>7. Validation methodology.</p>
+<p>8. Statistical methodology.</p>
+<p>9. Reproducibility.</p>
+<p>10. Limitations and responsible interpretation.</p>
+<p>11. Resources and references.</p>
+<p>The Resources page must link to the actual official sources, scientific publications, datasets, GitHub repository, and original project guide.</p>
+<p>G. Testing and validation</p>
+<p>The QA and scientific validation experts must work together.</p>
+<p>Include at least:</p>
+<ul><li>Multiple microscopy modalities where suitable.</li><li>Images with different illumination conditions.</li><li>Images with different noise levels.</li><li>Images with touching and overlapping objects.</li><li>Images with different cell densities.</li><li>Suitable reference annotations.</li><li>Synthetic images with known ground truth.</li></ul>
+<p>Test segmentation accuracy, object counting, feature calculations, and failure cases.</p>
+<p>Measure performance at multiple image resolutions.</p>
+<p>Verify:</p>
+<ul><li>Main-thread responsiveness.</li><li>Worker recovery.</li><li>Memory cleanup.</li><li>IndexedDB persistence.</li><li>Database migrations.</li><li>Data export and import.</li><li>Reproducibility.</li><li>Error handling.</li><li>Browser compatibility.</li></ul>
+<p>Never fabricate benchmark results or scientific validation results.</p>
+<p>H. Deliverables</p>
+<p>Create:</p>
+<ul><li>The complete application.</li><li>docs/ research library.</li><li>.claude/agents/.</li><li>.claude/skills/.</li><li>knowledge/ for every agent.</li><li>samples/ containing properly licensed or original test images.</li><li>tests/ with automated tests and fixtures.</li><li>benchmarks/ with reproducible performance tests.</li><li>netlify.toml.</li><li>CLAUDE.md.</li><li>A comprehensive README.md.</li><li>docs/architecture.md.</li><li>docs/algorithm-decisions.md.</li><li>docs/validation-report.md.</li><li>docs/limitations.md.</li><li>docs/handoff-log.md.</li></ul>
+<p>I. Deployment</p>
+<p>Deploy as a static site on Netlify.</p>
+<p>No backend, server, paid API, or remote image-processing dependency.</p>
+<p>Configure WebAssembly asset delivery, MIME types, caching, worker paths, and required headers.</p>
+<p>Run the application locally and verify the production build.</p>
+<p>J. Final acceptance</p>
+<p>Do not declare completion merely because the interface renders.</p>
+<p>Require the experts to review the completed implementation.</p>
+<p>Provide:</p>
+<p>1. A description of each agent’s contribution.</p>
+<p>2. A complete handoff history.</p>
+<p>3. A scientific-methodology summary.</p>
+<p>4. An algorithm comparison.</p>
+<p>5. Measured segmentation-validation results.</p>
+<p>6. Performance benchmarks.</p>
+<p>7. Memory and resource-management evidence.</p>
+<p>8. Browser-testing results.</p>
+<p>9. Known limitations.</p>
+<p>10. Deployment instructions.</p>
+<p>11. Live Netlify URL.</p>
+<p>12. GitHub repository URL.</p>
+<p>Push all completed work to the main branch.</p>
+<p>Do not claim that an untested feature works. Explicitly identify incomplete functionality and unresolved scientific questions.</p>
+<p>Your final response must be a comprehensive project report explaining what was built, what was tested, what the experts accomplished, where they collaborated, and what remains limited.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-10" class="step"><span class="num">10</span>Deploy the research platform on Netlify</h2>
+<p class="st st-ready">Prepared — not deployed · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/step-10-deployment-readiness.md">evidence in repo</a></p>
+<p>Deployment assignment</p>
+<p>Import the GitHub repository into Netlify.</p>
+<p>Use:</p>
+<ul><li>Build command: empty if the project is genuinely static and requires no build.</li><li>Publish directory: the project’s configured static publication directory.</li><li>Environment variables: none unless a documented static-build requirement exists.</li></ul>
+<p>Verify:</p>
+<ul><li>The main application loads.</li><li>OpenCV.js loads successfully.</li><li>WebAssembly assets are served correctly.</li><li>Workers initialize.</li><li>Image processing functions work.</li><li>IndexedDB initializes.</li><li>The application does not rely on localhost paths.</li><li>No external API keys or backend services are required.</li><li>The application works after a production deployment.</li></ul>
+<p>Require the deployment expert to inspect the Netlify deployment log and browser Console.</p>
+<p>Do not consider a successful deployment status sufficient evidence that the application works.</p>
+<p>⸻</p>
+<h2 id="step-11" class="step"><span class="num">11</span>Conduct a full scientific and technical test</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/test-results.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>@agent-orchestrator</p>
+<p>Conduct a complete post-deployment audit of MicroScope Research Lab.</p>
+<p>This is a scientific validation and engineering acceptance exercise, not merely a visual inspection.</p>
+<p>Coordinate the QA, OpenCV.js, WebAssembly, IndexedDB, scientific validation, statistical research, UX, and frontend experts.</p>
+<p>Test the live Netlify application in Chrome.</p>
+<p>Required test categories</p>
+<p>1. Image ingestion</p>
+<ul><li>Valid image uploads.</li><li>Invalid file uploads.</li><li>Large images.</li><li>Different image dimensions.</li><li>Different color channels.</li><li>Unsupported file formats.</li><li>Metadata preservation.</li></ul>
+<p>2. Preprocessing</p>
+<ul><li>Verify each implemented algorithm against known test cases.</li><li>Compare output with expected results.</li><li>Test extreme parameter values.</li><li>Detect artifacts and unintended changes.</li></ul>
+<p>3. Segmentation</p>
+<ul><li>Test low-density images.</li><li>Test high-density images.</li><li>Test uneven illumination.</li><li>Test noisy images.</li><li>Test touching objects.</li><li>Test overlapping structures.</li><li>Compare outputs with reference masks.</li></ul>
+<p>4. Morphometry</p>
+<ul><li>Test geometric formulas using synthetic shapes with known dimensions.</li><li>Verify area, perimeter, circularity, aspect ratio, and equivalent diameter.</li><li>Check calibration and units.</li><li>Test edge cases and zero-area objects.</li></ul>
+<p>5. Scientific validation</p>
+<ul><li>Calculate Dice and IoU against reference masks.</li><li>Report precision and recall.</li><li>Evaluate object-level detection.</li><li>Report false positives and false negatives.</li><li>Explain annotation uncertainty.</li><li>Report dataset composition and sample sizes.</li></ul>
+<p>6. Statistical analysis</p>
+<ul><li>Verify statistical formulas.</li><li>Test missing values.</li><li>Test outliers.</li><li>Check sample sizes.</li><li>Distinguish technical and biological replicates.</li><li>Verify uncertainty reporting.</li><li>Avoid unsupported significance claims.</li></ul>
+<p>7. WebAssembly and browser performance</p>
+<ul><li>Verify worker initialization.</li><li>Verify the user interface remains responsive.</li><li>Test large-image processing.</li><li>Test cancellation.</li><li>Test worker crashes and recovery.</li><li>Inspect memory growth.</li><li>Check all cv.Mat cleanup paths.</li></ul>
+<p>8. IndexedDB</p>
+<ul><li>Save and retrieve images.</li><li>Save and retrieve masks.</li><li>Save measurements and metadata.</li><li>Reload the page.</li><li>Migrate a previous database version.</li><li>Test blocked upgrades.</li><li>Test storage limitations.</li><li>Export and restore a research project.</li><li>Reset application data.</li></ul>
+<p>9. Reproducibility</p>
+<ul><li>Repeat analyses with identical inputs and settings.</li><li>Compare outputs.</li><li>Verify saved configurations.</li><li>Verify processing history.</li><li>Check whether algorithm versions are recorded.</li></ul>
+<p>10. User experience and accessibility</p>
+<ul><li>Test keyboard navigation.</li><li>Test controls and dialogs.</li><li>Test loading and error states.</li><li>Test image comparison workflows.</li><li>Test responsive layouts.</li><li>Verify accessible labeling and contrast.</li></ul>
+<p>Required deliverables</p>
+<p>Produce:</p>
+<ul><li>docs/test-plan.md</li><li>docs/test-results.md</li><li>docs/validation-report.md</li><li>docs/performance-report.md</li><li>docs/known-issues.md</li></ul>
+<p>For every failed test, identify the root cause, responsible agent, fix, and retest result.</p>
+<p>Never substitute synthetic results for real experimental validation without explicitly labeling them.</p>
+<p>Push the final reports and fixes to main.</p>
+<p>⸻</p>
+</div></div>
+<h2 id="step-12" class="step"><span class="num">12</span>Troubleshooting and recovery</h2>
+<p class="st st-done">Done in repo · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/step-12-troubleshooting-summary.md">evidence in repo</a></p>
+<p>Revised assignment</p>
+<p>Build a complete troubleshooting and recovery system for MicroScope Research Lab.</p>
+<p>Document and test the following failure categories:</p>
+<p>1. OpenCV.js fails to load.</p>
+<p>2. WebAssembly initialization fails.</p>
+<p>3. Worker crashes or becomes unresponsive.</p>
+<p>4. Image decoding fails.</p>
+<p>5. Images exceed available memory.</p>
+<p>6. Processing takes too long.</p>
+<p>7. cv.Mat objects are not released.</p>
+<p>8. Segmentation produces empty or incorrect masks.</p>
+<p>9. Database upgrades become blocked.</p>
+<p>10. IndexedDB transactions abort.</p>
+<p>11. Storage quota is exceeded.</p>
+<p>12. Research projects become corrupted or incomplete.</p>
+<p>13. Export or import fails.</p>
+<p>14. Cached application assets become outdated.</p>
+<p>15. Netlify deployment fails.</p>
+<p>16. Incorrect image calibration produces misleading physical measurements.</p>
+<p>17. Statistical results become invalid because of inappropriate replication.</p>
+<p>18. Unsupported image formats produce unexpected behavior.</p>
+<p>For each problem, document:</p>
+<ul><li>Observable symptoms.</li><li>Likely causes.</li><li>How to reproduce it safely.</li><li>How to inspect it in Chrome DevTools.</li><li>Which agent is responsible.</li><li>Immediate recovery steps.</li><li>Permanent prevention measures.</li><li>How to verify the fix.</li></ul>
+<p>Include detailed instructions for:</p>
+<ul><li>Chrome DevTools Console.</li><li>Application panel.</li><li>IndexedDB inspection.</li><li>Storage inspection.</li><li>Network inspection.</li><li>Worker debugging.</li><li>Memory profiling.</li><li>Clearing site data.</li><li>Reloading and restoring the application.</li></ul>
+<p>Implement an in-app recovery interface.</p>
+<p>Provide:</p>
+<ul><li>Reset processing worker.</li><li>Cancel current operation.</li><li>Clear temporary processing resources.</li><li>Export research data before destructive resets.</li><li>Reset IndexedDB with explicit confirmation.</li><li>Recover from interrupted analysis where possible.</li></ul>
+<p>Never automatically delete original research images or user annotations without explicit consent.</p>
+<p>Save the results in docs/troubleshooting.md and link to it from the application.</p>
+<p>⸻</p>
+<h2 id="step-13" class="step"><span class="num">13</span>Final examination and submission</h2>
+<p class="st st-active">In progress · <a href="https://github.com/powermath801722/CVFinalExam/blob/main/docs/notes/step-13-assignment.md">evidence in repo</a></p>
+<div class="prompt"><div class="ph"><span>Paste this into Claude Code</span><button type="button" class="copy">Copy prompt</button></div><div class="pb">
+<p>@agent-orchestrator</p>
+<p>Prepare MicroScope Research Lab for final academic and technical submission.</p>
+<p>Conduct an independent final audit of the complete project.</p>
+<p>Do not assume that earlier claims of successful testing establish that all requirements have been met.</p>
+<p>A. Application requirements</p>
+<ul><li>The Netlify application opens successfully in Chrome.</li><li>The interface is polished and accessible.</li><li>Microscopy images can be uploaded.</li><li>Original images are preserved.</li><li>Image preprocessing works.</li><li>At least three scientifically appropriate segmentation approaches are implemented and compared.</li><li>Cellular morphometry works.</li><li>Image-quality analysis works.</li><li>Results are visualized.</li><li>Annotations and reference masks can be used for validation.</li><li>Segmentation metrics are calculated correctly.</li><li>Quantitative statistics are documented.</li><li>Experimental metadata is preserved.</li><li>Analysis settings can be saved and reproduced.</li><li>Results persist after refresh.</li><li>Research projects can be exported.</li><li>Reset and recovery functionality works.</li></ul>
+<p>B. Computer vision requirements</p>
+<ul><li>OpenCV.js performs genuine computer vision.</li><li>Actual API availability has been verified.</li><li>The algorithms have documented mathematical foundations.</li><li>Image processing has been tested using known inputs.</li><li>Segmentation results are compared against reference data.</li><li>Failure cases and limitations are documented.</li><li>Every cv.Mat is correctly released.</li></ul>
+<p>C. WebAssembly requirements</p>
+<ul><li>OpenCV.js loads correctly.</li><li>Heavy work runs in a Web Worker.</li><li>The interface remains responsive.</li><li>Memory usage is monitored.</li><li>Worker failures are handled.</li><li>Cancellation and recovery work.</li></ul>
+<p>D. IndexedDB requirements</p>
+<ul><li>Research images persist.</li><li>Masks persist.</li><li>Measurements persist.</li><li>Metadata persists.</li><li>Analysis configurations persist.</li><li>Database versioning and migrations work.</li><li>Blocked upgrades are handled.</li><li>Export and restoration work.</li><li>Reset functionality works safely.</li></ul>
+<p>E. Scientific research requirements</p>
+<ul><li>The research library contains substantial technical documentation.</li><li>Peer-reviewed literature is properly referenced.</li><li>Dataset sources and licenses are documented.</li><li>Segmentation algorithms are compared.</li><li>Mathematical definitions are provided.</li><li>Validation methodology is documented.</li><li>Statistical assumptions are explained.</li><li>Biological and technical replication are distinguished.</li><li>Scientific limitations and uncertainties are disclosed.</li><li>No unsupported biological or clinical claims are made.</li></ul>
+<p>F. Agent-system requirements</p>
+<ul><li>Every required expert exists.</li><li>Every agent has an appropriate model.</li><li>Every agent has a distinct name and personality.</li><li>Every agent has relevant skills.</li><li>Every agent has a knowledge folder.</li><li>Every knowledge folder contains source-linked documentation and examples.</li><li>Every agent reads its knowledge before answering.</li><li>The orchestrator coordinates the team.</li><li>Peer reviews are documented.</li><li>The handoff log accurately records work performed.</li></ul>
+<p>G. Repository requirements</p>
+<p>The GitHub repository must contain:</p>
+<ul><li>docs/</li><li>.claude/agents/</li><li>.claude/skills/</li><li>knowledge/</li><li>samples/</li><li>tests/</li><li>benchmarks/</li><li>The complete application.</li><li>netlify.toml.</li><li>CLAUDE.md.</li><li>README.md.</li><li>Scientific validation reports.</li><li>Performance reports.</li><li>Handoff documentation.</li></ul>
+<p>Everything must be pushed to main.</p>
+<p>H. Final submission package</p>
+<p>Prepare a final academic-style project report containing:</p>
+<p>1. Executive summary.</p>
+<p>2. Research question and objectives.</p>
+<p>3. Scientific background.</p>
+<p>4. Literature review.</p>
+<p>5. Research methodology.</p>
+<p>6. System architecture.</p>
+<p>7. Computer vision algorithms.</p>
+<p>8. Mathematical foundations.</p>
+<p>9. Implementation methodology.</p>
+<p>10. Scientific validation.</p>
+<p>11. Statistical analysis.</p>
+<p>12. Performance benchmarks.</p>
+<p>13. Browser and usability testing.</p>
+<p>14. Results and discussion.</p>
+<p>15. Limitations.</p>
+<p>16. Future research directions.</p>
+<p>17. Ethical considerations.</p>
+<p>18. References.</p>
+<p>19. Agent collaboration and handoffs.</p>
+<p>20. Deployment instructions.</p>
+<p>Provide the live Netlify URL and GitHub repository URL.</p>
+<p>Create a final submission checklist and a clear distinction between:</p>
+<ul><li>Fully implemented and tested.</li><li>Implemented but not scientifically validated.</li><li>Partially implemented.</li><li>Proposed future work.</li></ul>
+<p>Do not fabricate experimental results, citations, test evidence, or functionality.</p>
+<p>Only declare the project complete when the actual acceptance criteria have been satisfied.</p>
+<p>6. I would also substantially increase the grading rubric</p>
+<p>The original guide allocates most of its marks to whether the application works, whether the four technologies are connected, and whether agents were created. That does not adequately reward scientific depth.</p>
+<p>I recommend this revised 100-point rubric.</p>
+<div class="scroll"><table><thead><tr><th>Assessment category</th><th>Points</th></tr></thead><tbody><tr><td>Scientific literature review and research depth</td><td>15</td></tr><tr><td>Microscopy and image-processing theory</td><td>8</td></tr><tr><td>Computer vision algorithms and implementation</td><td>12</td></tr><tr><td>Mathematical correctness and cellular morphometry</td><td>8</td></tr><tr><td>Scientific validation and ground-truth evaluation</td><td>12</td></tr><tr><td>Statistical methodology and experimental design</td><td>8</td></tr><tr><td>WebAssembly, workers, and memory optimization</td><td>7</td></tr><tr><td>IndexedDB and research reproducibility</td><td>6</td></tr><tr><td>Application design, UI, UX, and accessibility</td><td>5</td></tr><tr><td>Testing, benchmarking, and troubleshooting</td><td>7</td></tr><tr><td>Expert-agent architecture and collaboration</td><td>5</td></tr><tr><td>Knowledge libraries and technical documentation</td><td>4</td></tr><tr><td>Netlify deployment and final presentation</td><td>3</td></tr><tr><td>Total</td><td>100</td></tr></tbody></table></div>
+<p>I would make scientific validation and research depth particularly important. A beautiful interface with unreliable segmentation should not receive an excellent scientific grade.</p>
+<p>7. The additional requirements I would add to the website itself</p>
+<p>The prompts above are the main changes. However, several instructions surrounding the prompts should also change.</p>
+<p>Steps 1–3: Setup</p>
+<ul><li>Step 1: Replace the scanner-specific explanation with the MicroScope Research Lab architecture and explain the difference between image processing, segmentation, measurement, and scientific validation.</li><li>Step 2: Name the repository MicroScopeResearchLab.</li><li>Step 3: Keep the GitHub connector and Claude Code setup, but use the strongest suitable research model and verify its current availability rather than relying on a particular model version indefinitely.</li></ul>
+<p>Steps 4–9: Research and team development</p>
+<p>These are the most important changes. They transform the original assignment from a small application-building exercise into an interdisciplinary research project.</p>
+<p>I would also make step 7 particularly demanding: an agent’s knowledge folder should become a curated technical reference library, not merely a folder containing a few generated summaries.</p>
+<p>Steps 10–13: Actual scientific acceptance</p>
+<p>These steps should no longer ask simply whether an image can be processed.</p>
+<p>They should establish whether:</p>
+<ul><li>The algorithm performs correctly.</li><li>Its output can be validated.</li><li>Its measurements are mathematically correct.</li><li>Its statistical interpretation is defensible.</li><li>Its results can be reproduced.</li><li>Its resource consumption is acceptable.</li><li>Its limitations are understood.</li></ul>
+<p>8. Additional advanced features worth considering</p>
+<p>These would be optional extensions, rather than requirements that must all be completed before the project can be submitted.</p>
+<p>Multi-channel microscopy analysis</p>
+<p>Investigate fluorescence channels, channel separation, colocalization measurements, and channel-specific processing.</p>
+<p>Time-lapse microscopy</p>
+<p>Track segmented objects across image sequences and investigate motion, object association, and tracking errors.</p>
+<p>Classical versus machine-learning segmentation</p>
+<p>Compare conventional OpenCV methods with a locally executed, browser-compatible segmentation model.</p>
+<p>Spatial cellular analysis</p>
+<p>Explore spatial distributions, nearest-neighbor distances, density maps, and spatial relationships.</p>
+<p>Uncertainty analysis</p>
+<p>Investigate how segmentation parameters, image quality, and annotation differences affect measurements.</p>
+<p>Reproducible research packages</p>
+<p>Export an entire experiment, including source images, processing parameters, masks, measurements, and provenance.</p>
+<p>9. One important architectural decision</p>
+<p>There is one thing I would explicitly protect throughout the assignment.</p>
+<p>Do not confuse the ambition of the research with the capabilities of the browser.</p>
+<p>For example:</p>
+<ul><li>A browser can perform substantial classical image processing, but extremely large microscopy datasets can exceed practical memory limits.</li><li>OpenCV.js does not automatically expose every native OpenCV algorithm.</li><li>Watershed and other advanced functions must be verified in the actual build.</li><li>IndexedDB is persistent browser storage, not a guaranteed permanent scientific archive.</li><li>A segmentation score does not establish biological validity.</li><li>WebAssembly improves execution efficiency but does not eliminate computational complexity.</li></ul>
+<p>The project should investigate these constraints and demonstrate how it handles them. It should not promise capabilities that have not been implemented or validated.</p>
+<p>10. My final recommendation</p>
+<p>I would make MicroScope Research Lab the flagship assignment, with the following identity:</p>
+<p>MicroScope Research Lab</p>
+<p>An Advanced Browser-Based Computational Microscopy and Quantitative Image Analysis Platform</p>
+<p>Core technologies</p>
+<p>OpenCV.js</p>
+<p>Required</p>
+<p>WebAssembly and Web Workers</p>
+<p>Required</p>
+<p>IndexedDB</p>
+<p>Required</p>
+<p>Netlify static deployment</p>
+<p>Required</p>
+<p>Optional local ML inference</p>
+<p>Research extension</p>
+<p>Research expectations</p>
+<ul><li>18 core research domains.</li><li>25 peer-reviewed publications as a literature-review target.</li><li>10 or more algorithm comparisons.</li><li>Three or more segmentation approaches in the application.</li><li>Public datasets with verified licensing.</li><li>Ground-truth-based validation.</li><li>Mathematical and statistical verification.</li><li>Reproducibility and performance studies.</li><li>A multidisciplinary AI-agent team.</li><li>A complete scientific project report. Final deliverables</li><li>Live Netlify application.</li><li>GitHub repository.</li><li>Scientific research library.</li><li>Agent and skill ecosystem.</li><li>Individual agent knowledge libraries.</li><li>Validated computer vision implementation.</li><li>Benchmark and testing reports.</li><li>Academic-style final report.</li></ul>
+<p>My strongest recommendation: Make the scientific research, algorithm comparisons, validation, and reproducibility mandatory. Make machine learning, time-lapse tracking, and multi-channel analysis advanced extensions.</p>
+<p>That gives you an assignment that is significantly deeper than the original scanner while remaining technically achievable with a carefully scoped browser-only architecture.</p>
+<p>The most important difference is that the final project will have to demonstrate not just that it can analyze microscopy images, but why its algorithms are appropriate, how accurate their results are, what their limitations are, and whether another researcher can reproduce the same analysis.</p>
+<p>That is what turns a computer vision demonstration into a genuinely substantial research and engineering project.</p>
+</div></div>
+</main>
+<footer class="band foot">Prompt text is the owner's revised assignment, reproduced as written. Original guide: cvfinal-doc-scanner.netlify.app/guide. Masterclass: Dr. Ernesto Lee, CAI 2840, "The Browser Is the Computer". Research and education only, not a diagnostic tool.</footer>
+<script>
+{document.querySelectorAll('.prompt').forEach(box=>{const b=box.querySelector('.copy');const body=box.querySelector('.pb');b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(body.innerText);b.textContent='Copied'}catch(e){const r=document.createRange();r.selectNodeContents(body);const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected — press Ctrl+C'}setTimeout(()=>b.textContent='Copy prompt',2200)})})}
+</script>
