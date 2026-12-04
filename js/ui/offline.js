@@ -12,7 +12,7 @@ const swSupported = () => typeof navigator !== 'undefined' && 'serviceWorker' in
 export function createConnectivity(ctx, { pill, status }) {
   const listeners = new Set();
   const state = { supported: swSupported(), registered: false, registerError: null, waiting: false, online: navigator.onLine !== false };
-  let banner = null, regRef = null, swMod = null;
+  let banner = null, regRef = null, swMod = null, lastFocus = null;
 
   const notify = () => { for (const f of [...listeners]) { try { f(state); } catch (e) { console.error(e); } } };
 
@@ -27,15 +27,22 @@ export function createConnectivity(ctx, { pill, status }) {
   renderOnline();
 
   // ------------------------------------------------------------------------------------------ update banner
-  function hideBanner() { if (banner) { banner.remove(); banner = null; } }
+  function hideBanner() {
+    if (!banner) return;
+    const had = banner.contains(document.activeElement);
+    banner.remove(); banner = null;
+    if (had) { const t = (lastFocus && lastFocus.isConnected ? lastFocus : null) || document.getElementById('main'); if (t) t.focus({ preventScroll: true }); }   // SC 2.4.3: focus never drops to <body>
+  }
   function showBanner(reg) {
     state.waiting = true; notify();
     if (banner) return;
+    lastFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     const reload = h('button', { type: 'button', class: 'btn btn--primary btn--sm update-banner__action', text: 'Reload', on: { click: () => applyUpdate(reg) } });
     banner = h('div', { class: 'update-banner', role: 'status', 'data-testid': 'update-banner' },
-      h('span', { class: 'update-banner__icon', 'aria-hidden': 'true' }), h('span', { class: 'update-banner__text', text: 'Update available — Reload' }), reload,
-      h('button', { type: 'button', class: 'btn btn--ghost btn--sm update-banner__later', text: 'Later', on: { click: () => { hideBanner(); status.announce('Update postponed. It will apply the next time you reload.'); } } }));
-    document.body.append(banner);
+      h('span', { class: 'update-banner__icon', 'aria-hidden': 'true' }), h('span', { class: 'update-banner__text', text: 'Update available — Reload' }), h('span', { class: 'text-small', text: 'Reload applies it; unsaved settings on this page are lost.' }), reload,
+      h('button', { type: 'button', class: 'btn btn--ghost btn--sm update-banner__later', text: 'Later', on: { click: () => { hideBanner(); status.announce('Update postponed. Archive > Offline readiness has a Reload button, or reload the page later.'); } } }));
+    // Early in the DOM (right after the skip link) so keyboard users reach it quickly; it stays fixed at the bottom visually (CSS).
+    const skip = document.getElementById('skip-link'); if (skip) skip.after(banner); else document.body.append(banner);
     status.announce('Update available. Use Reload to switch to the new version.');
   }
   function applyUpdate(reg) {

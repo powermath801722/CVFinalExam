@@ -148,7 +148,8 @@ export class StatusController {
       integrity: [`${raw} Run Verify archive to see which records are affected.`, ['verify', 'copy']],
       named: [raw, ['copy', 'dismiss']],
     };
-    const [message, actions] = T[code] || T.named;
+    let [message, actions] = T[code] || T.named;
+    if (code === 'worker' && ctx && typeof ctx.retry === 'function') actions = ['retry', ...actions];   // a view that can re-run offers Retry (Wren B1)
     return { code, message, stage: v.stage ?? null, actions, ctx, vars: v, time: new Date().toISOString() };
   }
 

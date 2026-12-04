@@ -173,7 +173,7 @@ export async function mount(ctx, route, root) {
       h('ul', { class: 'list-plain' }, h('li', { 'data-testid': 'offline-sw', text: swLine }), h('li', { 'data-testid': 'offline-cache', text: cacheLine }),
         h('li', { text: `Connection now: ${yn(r.online, 'online', 'offline (working from the cached copy)')}.` })),
       r.assets.length ? dataTable({ caption: 'Key files in the cache', label: 'Cached key files', columns: [{ key: 'path', label: 'File' }, { key: 'cached', label: 'In cache', fmt: v => (v ? 'Yes' : 'No') }], rows: r.assets }).el : null,
-      r.waiting ? h('p', { class: 'text-small', text: 'An update is waiting. Use Reload in the banner to switch to it.' }) : null,
+      r.waiting ? h('div', { class: 'stack stack--sm', 'data-testid': 'offline-update' }, h('p', { class: 'text-small', text: 'An update is waiting. Reload applies it; unsaved settings on a page such as the Edge Lab are lost.' }), actionButton('Reload to update', () => ctx.offline.applyUpdate(), 'btn btn--primary')) : null,
       h('div', { class: 'cluster' }, actionButton('Check again', async () => { offMsg.textContent = 'Checking…'; await loadOffline(); offMsg.textContent = 'Checked.'; })), offMsg);
   }
   disposers.push(ctx.offline.onChange(() => { loadOffline(); }));

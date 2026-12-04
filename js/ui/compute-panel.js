@@ -17,6 +17,7 @@ const count = v => (Array.isArray(v) ? v.length : finite(v) !== null ? v : null)
 function apiDisclosure(info) {
   const api = info && info.api;
   if (!api) return h('p', { class: 'how__note', 'data-testid': 'how-api', text: 'OpenCV.js functions this app uses: not reported yet (the engine is still starting, or this build does not report it).' });
+  if (!(count(api.checked) > 0)) return h('p', { class: 'how__note', 'data-testid': 'how-api', text: 'OpenCV.js functions this app uses: not reported yet.' });
   const checked = names(api.checked), avail = names(api.available), miss = names(api.missing);
   const nChecked = count(api.checked) ?? avail.length + miss.length, nMiss = count(api.missing) ?? 0, nAvail = count(api.available) ?? nChecked - nMiss;
   const list = checked.length ? checked : [...avail, ...miss];
