@@ -530,6 +530,10 @@ const edgeReady = () => page.waitForFunction(() => { const st = document.querySe
 const edgeSave = async () => {   // click Save and wait until the save (incl. the refreshed list) has resolved
   const prev = await page.locator('#edge-save-why').getAttribute('data-saved');
   await page.getByRole('button', { name: 'Save experiment' }).click();
+  // identical settings already saved on this image -> "Save another copy?" confirmation (Wren N5); accept it
+  const dlg = page.getByRole('dialog');
+  await Promise.race([dlg.waitFor({ timeout: 30000 }).then(() => dlg.getByRole('button', { name: 'Save another copy' }).click()).catch(() => {}),
+    page.waitForFunction(p => { const e = document.getElementById('edge-save-why'); return e && e.dataset.saved && e.dataset.saved !== p; }, prev, { timeout: 30000 })]);
   await page.waitForFunction(p => { const e = document.getElementById('edge-save-why'); return e && e.dataset.saved && e.dataset.saved !== p; }, prev, { timeout: 30000 });
 };
 const setSlider = (id, v) => page.evaluate(([i, val]) => { const el = document.getElementById(i); el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); }, [id, v]);
@@ -613,6 +617,14 @@ await scenario('mission 2/4: reload, saved list (newest first), reopen, compare 
   for (const k of ['Edge pixels', 'Low', 'High', 'cv.Canny', 'Total']) assert(ctext.includes(k), `compare shows ${k}`);
   assert((await page.locator('[data-testid="exp-compare"] canvas').count()) === 4, 'compare shows input and edges canvases for both');
   assert(/percentage points/.test(await page.locator('[data-testid="exp-delta"]').innerText()), 'delta sentence');
+  assert(/Downscale/.test(ctext) && /Input size/.test(ctext), 'compare shows the stored scale / input size');
+  await page.locator('[data-testid="exp-compare-close"]').click();
+  assert(await page.locator('[data-testid="exp-compare"]').isHidden(), 'Close comparison hides the comparison');
+  await page.locator('[data-testid="exp-compare-btn"]').click(); await page.locator('[data-testid="exp-compare"]:not([hidden])').waitFor();
+  await page.locator('.exp-item .exp-item__pick').nth(0).uncheck();
+  assert(await page.locator('[data-testid="exp-compare"]').isHidden(), 'changing the selection hides the stale comparison');
+  await page.locator('.exp-item .exp-item__pick').nth(0).check();
+  await page.locator('[data-testid="exp-compare-btn"]').click(); await page.locator('[data-testid="exp-compare"]:not([hidden])').waitFor();
   // delete needs a confirm; cancel keeps it, confirm removes it
   await page.locator('.exp-item').nth(0).getByRole('button', { name: /^Delete/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();

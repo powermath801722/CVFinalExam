@@ -103,7 +103,7 @@ What the tables say:
 ### 1.4 Blur size: justification
 
 * [D] With σ = 0, OpenCV derives σ from the kernel size. Measured in the vendored build, `GaussianBlur(k, 0)` matches an explicit
-  σ = 0.3·((k−1)/2 − 1) + 0.8 within ≤ 3 grey levels (k 3: σ 0.8; k 5: 1.1; k 7: 1.4; k 9: 1.7). The difference comes from
+  σ = 0.3·((k−1)/2 − 1) + 0.8 within ≤ 3 grey levels on the synthetic samples (on pure noise up to 6 levels for k 3 and 4 for k 5 — Iris, docs/22 §1 table) (k 3: σ 0.8; k 5: 1.1; k 7: 1.4; k 9: 1.7). The difference comes from
   OpenCV's fixed small-kernel tables. So "blur 5" means σ ≈ 1.1 px.
 * [R] Blur sets the **scale** of the edges you ask for. Edges finer than about σ disappear, and noise at the pixel scale disappears
   with them. The synthetic nuclei have semi-axes of 8 to 15 px with gaps of 3 px or more (MANIFEST.json), so σ up to 1.7 does not

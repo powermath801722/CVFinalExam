@@ -142,6 +142,7 @@ function appOn(page) {
     await route('#/archive');
     await page.getByRole('button', { name: `Export project ${name}` }).click();
     const dlg = page.getByRole('dialog'); await dlg.waitFor();
+    state.lastExportDialog = await dlg.innerText();
     const file = await download(() => dlg.getByRole('button', { name: 'Export', exact: true }).click());
     await page.keyboard.press('Escape').catch(() => {});
     return file;
@@ -696,6 +697,130 @@ check('A12b', 'Statistics are replicate-aware: refused with 1 biological replica
   assert((await pageA.locator('#view').innerText()).includes('Exploratory'), 'multi-feature run is labelled exploratory');
   return `Control {C1,C2} vs Treated {T1,T2} on SYNTHETIC samples: n=1/group refused (${cellN} objects do not count as replicates); n=2: replicate medians ${grpC.map(x => x.toFixed(1))} vs ${grpT.map(x => x.toFixed(1))}; UI Welch "${welchLine}" == independent t=${wi.t.toFixed(2)} df=${wi.df.toFixed(1)} p=${wi.p.toFixed(3)}; Hedges g ${hg.toFixed(2)}; MW floor 0.33; SuperPlot SVG; Holm-adjusted multi-feature table labelled exploratory`;
 }, { needs: ['A13', 'A7', 'A9'] });
+
+
+/** A complete, order-independent fingerprint of everything persisted for the app's projects (blobs by SHA-256 of their bytes). */
+const SNAPSHOT = async () => {
+  const db = await import('/js/db.js');
+  const sha = async b => { const d = await crypto.subtle.digest('SHA-256', await b.arrayBuffer()); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+  const out = { projects: [], images: [], analyses: [], annotations: [], validations: [], experiments: [] };
+  for (const p of (await db.listProjects()).sort((a, b) => a.id.localeCompare(b.id))) {
+    out.projects.push({ id: p.id, name: p.name });
+    for (const i of await db.listImages(p.id)) out.images.push({ id: i.id, name: i.name, sha: await sha(i.blob), stored: i.sha256, meta: JSON.stringify(i.metadata) });
+    for (const a of await db.listAnalyses({ projectId: p.id })) out.analyses.push({ id: a.id, configHash: a.configHash, outputHash: a.outputHash, labels: await sha(a.labelsBlob), count: a.count, objects: JSON.stringify(a.objects).length, config: JSON.stringify(a.config) });
+    for (const i of await db.listImages(p.id)) for (const n of await db.listAnnotations(i.id)) out.annotations.push({ id: n.id, labels: await sha(n.labelsBlob) });
+    for (const v of await db.listValidations({ projectId: p.id })) out.validations.push({ id: v.id, dice: v.metrics.dice, objF1: v.metrics.objF1 });
+    for (const e of await db.listExperiments({ projectId: p.id })) out.experiments.push({ id: e.id, createdAt: e.createdAt, thresholds: JSON.stringify(e.thresholds), image: await sha(e.imageBlob), edges: await sha(e.edgesBlob) });
+  }
+  for (const k of Object.keys(out)) out[k].sort((a, b) => a.id.localeCompare(b.id));
+  return out;
+};
+
+check('A14', 'Analysis settings can be saved and reproduced (non-default config -> save -> Reproduce -> bit-identical; also after reload and by an independent worker run)', async () => {
+  const noisy = state['id:noisy_s1.png'];
+  await A.route(`#/analyze/${noisy}`); await A.waitReady();
+  await pageA.getByLabel('Method preset', { exact: true }).selectOption({ label: 'Global threshold + Connected components' });
+  await pageA.getByLabel('Threshold value (grey level 0–255)', { exact: true }).fill('90');
+  const count = await A.runAnalysis();
+  await saveAnalysisUI();
+  const rec = await A.dbCall(async id => { const db = await import('/js/db.js'), P = await import('/js/provenance.js'), L = await import('/js/labels.js'); const l = await db.listAnalyses({ imageId: id }); const a = l[l.length - 1]; const labels = (await L.pngBlobToLabels(a.labelsBlob, { mode: 'rgb24' })).labels; return { id: a.id, config: a.config, configHash: a.configHash, outputHash: a.outputHash, recomputedConfigHash: await P.sha256Hex(P.canonicalJSON(a.config)), recomputedOutput: await P.sha256Hex(labels), count: a.count, versions: a.versions, previous: l.length > 1 ? { configHash: l[l.length - 2].configHash, outputHash: l[l.length - 2].outputHash } : null }; }, noisy);
+  assert(rec.config.threshold.method === 'global' && rec.config.threshold.value === 90 && rec.config.instance.method === 'cc', `the non-default settings were stored: threshold ${JSON.stringify(rec.config.threshold)}, instance ${rec.config.instance.method}`);
+  assert(rec.configHash === rec.recomputedConfigHash && /^[0-9a-f]{64}$/.test(rec.configHash), 'configHash == SHA-256(canonical JSON of the stored config)');
+  assert(rec.outputHash === rec.recomputedOutput, 'outputHash == SHA-256 of the stored label array (recomputed from the stored PNG)');
+  assert(rec.versions && rec.versions.opencv === '4.12.0' && rec.versions.pipeline, `versions recorded: ${JSON.stringify(rec.versions)}`);
+  assert(rec.previous && rec.previous.configHash !== rec.configHash && rec.previous.outputHash !== rec.outputHash, 'a different configuration gives a different config hash and output hash (hashes are not constant)');
+  // UI Reproduce
+  await pageA.getByRole('tab', { name: 'History' }).click();
+  const li = pageA.locator('[aria-label="Saved analyses"] li').first();
+  await li.getByRole('button', { name: 'Reproduce' }).click();
+  await pageA.locator('#view').getByText(/Reproduced: bit-identical/).waitFor({ timeout: 90000 });
+  const msg = await pageA.locator('#view').getByText(/Reproduced: bit-identical/).first().innerText();
+  assert(msg.includes(rec.outputHash.slice(0, 8)), `UI message "${msg}" quotes the recorded output hash ${rec.outputHash.slice(0, 8)}`);
+  // after a full reload the history still offers Load and Reproduce, and Load restores the settings into the controls
+  await pageA.reload(); await pageA.waitForSelector('#view:not([aria-busy="true"])'); await A.route(`#/analyze/${noisy}`); await A.waitReady();
+  await pageA.getByRole('tab', { name: 'History' }).click();
+  const li2 = pageA.locator('[aria-label="Saved analyses"] li').filter({ hasText: rec.configHash.slice(0, 8) });
+  await li2.getByRole('button', { name: 'Load' }).click();
+  await pageA.getByText(/^Run analysis$/).first().waitFor();
+  const ctl = await pageA.evaluate(() => ({ thr: document.querySelector('input[type=number][id^="num"]') ? null : null, preset: document.querySelector('select[id^="preset"]').selectedOptions[0].textContent, vals: [...document.querySelectorAll('#view label')].filter(l => /^Threshold value/.test(l.textContent) && l.control).map(l => l.control.value) }));
+  assert(/Global threshold \+ Connected components/.test(ctl.preset) && ctl.vals.includes('90'), `Load restores the saved settings into the controls: ${JSON.stringify(ctl)}`);
+  await li2.getByRole('button', { name: 'Reproduce' }).click();
+  await pageA.locator('#view').getByText(/Reproduced: bit-identical/).first().waitFor({ timeout: 90000 });
+  // independent: a brand-new worker run from the stored config on the stored original must give the stored output hash
+  const ind = await A.dbCall(async id => { const db = await import('/js/db.js'), { VisionClient } = await import('/js/worker-client.js'), P = await import('/js/provenance.js'); const img = await db.getImage(id); const l = await db.listAnalyses({ imageId: id }); const a = l[l.length - 1]; const c = new VisionClient({ url: '/workers/vision.worker.js' }); try { await c.init(); const r = await c.analyze(img.blob, a.config); return { hash: await P.sha256Hex(r.labels), stored: a.outputHash, count: r.count }; } finally { c.dispose(); } }, noisy);
+  assert(ind.hash === ind.stored, `independent re-run hash ${ind.hash.slice(0, 12)} == stored ${ind.stored.slice(0, 12)}`);
+  return `SYNTHETIC noisy_s1.png, settings global threshold 90 + connected components: ${count} objects; config hash ${rec.configHash.slice(0, 12)} == SHA-256(canonical JSON); output hash ${rec.outputHash.slice(0, 12)} == SHA-256(stored labels); versions ${JSON.stringify(rec.versions)}; UI "${msg}"; after reload Load restores the controls and Reproduce is bit-identical again; a separate fresh worker run reproduces the stored hash`;
+}, { needs: ['A12b'] });
+
+check('A15', 'Results persist after refresh (projects, images, analyses, masks, validations, experiments identical by content hash; visible in the UI)', async () => {
+  // make sure every result type exists: a saved validation and a saved Edge Lab experiment, created through the UI
+  const bimg = state['id:baseline_s1.png'];
+  await A.route(`#/validate/${bimg}`); await A.waitReady();
+  await pageA.locator('table:has(caption:has-text("Metrics:"))').waitFor({ timeout: 30000 });
+  const refOpt = await pageA.locator('#val-ref option').evaluateAll(os => os.map(o => ({ v: o.value, t: o.textContent })));
+  const gtOpt = refOpt.find(o => /Synthetic ground truth/.test(o.t)); assert(gtOpt, 'synthetic ground-truth reference is listed');
+  await pageA.locator('#val-ref').selectOption(gtOpt.v);
+  await pageA.getByRole('button', { name: 'Save this validation' }).click();
+  await pageA.locator('#view').getByText('Validation saved to the archive.').waitFor();
+  await A.route(`#/edges/${bimg}`); await pageA.waitForFunction(() => { const e = document.querySelector('[data-testid=edge-state]'); return e && e.dataset.run === 'done'; });
+  await pageA.locator('[data-testid="edge-save"]').click();
+  await pageA.waitForFunction(() => document.querySelector('#edge-save-why') && document.querySelector('#edge-save-why').dataset.saved);
+  const before = await A.dbCall(SNAPSHOT);
+  const n = k => before[k].length;
+  assert(n('projects') >= 1 && n('images') >= 11 && n('analyses') >= 6 && n('annotations') >= 12 && n('validations') >= 1 && n('experiments') >= 1, `data to persist: ${Object.keys(before).map(k => `${k} ${n(k)}`).join(', ')}`);
+  await pageA.reload(); await pageA.waitForSelector('#view:not([aria-busy="true"])');
+  const after = await A.dbCall(SNAPSHOT);
+  assert(JSON.stringify(before) === JSON.stringify(after), 'content snapshot (counts, ids, SHA-256 of every image/mask/edge blob, configs, hashes, metadata) identical after reload');
+  // visible again in the UI after the refresh
+  await A.route('#/'); assert((await pageA.locator('#view').innerText()).includes('Acceptance A'), 'project listed on the Projects page after reload');
+  await A.route(`#/analyze/${state['id:noisy_s1.png']}`); await pageA.getByRole('tab', { name: 'History' }).click();
+  assert((await pageA.locator('[aria-label="Saved analyses"] li').count()) >= 2, 'saved analyses listed in the History tab after reload');
+  await A.route(`#/validate/${bimg}`); await pageA.locator('table:has(caption:has-text("Saved validations"))').waitFor(); 
+  await A.route(`#/edges/${bimg}`); await pageA.waitForFunction(() => document.querySelector('[data-testid=exp-count]') && Number(document.querySelector('[data-testid=exp-count]').textContent) >= 1);
+  state.snapshot = after;
+  return `${Object.keys(after).map(k => `${k} ${after[k].length}`).join(', ')}: fingerprint (ids, SHA-256 of every image/mask/edge blob, config + output hashes, metadata, validation scores, experiment thresholds) identical before and after page.reload(); project, saved analyses, saved validation and saved experiment are listed again in the UI`;
+}, { needs: ['A14'] });
+
+check('A16', 'Research projects can be exported (Archive UI -> .msrl.json with originals, masks, analyses, validations, experiments, metadata, history; every hash re-verified outside the app)', async () => {
+  const file = await A.exportProjectViaUI('Acceptance A');
+  state.exportFile = file;
+  assert(/metadata/i.test(state.lastExportDialog), 'the export dialog warns that exports contain metadata');
+  assert(/\.msrl\.json$/.test(file), `file name ${path.basename(file)}`);
+  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert(pkg.format === 'msrl' && pkg.schemaVersion === 4 && /^\d+\.\d+\.\d+/.test(pkg.appVersion) && pkg.exported, `package header: ${pkg.format} v${pkg.schemaVersion} app ${pkg.appVersion}`);
+  const b64 = o => Buffer.from(o.base64, 'base64');
+  let bytesChecked = 0;
+  for (const im of pkg.images) { const b = b64(im.original); assert(sha256Buf(b) === im.sha256, `original ${im.name}: SHA-256 of exported bytes == recorded`); bytesChecked += b.length; const disk = path.join(SAMPLES, im.name); if (fs.existsSync(disk)) assert(sha256File(disk) === im.sha256, `original ${im.name} == bundled file on disk`); }
+  const P = await import(path.join(ROOT, 'js', 'provenance.js'));
+  for (const a of pkg.analyses) { assert(sha256Buf(b64(a.labels)) === a.labelsSha256, `analysis ${a.id.slice(0, 8)} labels hash`); assert((await P.sha256Hex(P.canonicalJSON(a.config))) === a.configHash, `analysis ${a.id.slice(0, 8)} configHash recomputed in Node`); }
+  for (const a of pkg.annotations) assert(sha256Buf(b64(a.labels)) === a.labelsSha256, `annotation ${a.id.slice(0, 8)} labels hash`);
+  for (const e of pkg.experiments) { assert(sha256Buf(b64(e.image)) === e.imageSha256 && sha256Buf(b64(e.edges)) === e.edgesSha256, `experiment ${e.id.slice(0, 8)} blobs`); assert(e.thresholds && Number.isFinite(e.thresholds.low) && Number.isFinite(e.thresholds.high) && e.createdAt, 'experiment fields'); }
+  assert(pkg.images.length >= 11 && pkg.analyses.length >= 6 && pkg.annotations.length >= 12 && pkg.validations.length >= 1 && pkg.experiments.length >= 1 && pkg.history.length >= 10, `contents: ${pkg.images.length} images, ${pkg.analyses.length} analyses, ${pkg.annotations.length} masks, ${pkg.validations.length} validations, ${pkg.experiments.length} experiments, ${pkg.history.length} history entries`);
+  assert(pkg.images.every(i => i.metadata && 'group' in i.metadata), 'every image carries its metadata object');
+  return `${path.basename(file)} ${(fs.statSync(file).size / 1048576).toFixed(2)} MiB: ${pkg.images.length} originals (${(bytesChecked / 1024).toFixed(0)} KiB base64-decoded, every SHA-256 re-verified in Node, sample files == bundled files), ${pkg.analyses.length} analyses (labels + configHash re-verified), ${pkg.annotations.length} masks, ${pkg.validations.length} validations, ${pkg.experiments.length} experiments (both blobs re-verified), ${pkg.history.length} history entries; export dialog warns that metadata is included`;
+}, { needs: ['A15'] });
+
+check('A4', 'Original images are preserved (stored SHA-256 == SHA-256 of the file on disk, unchanged after analysis, export and import; no API can overwrite an original)', async () => {
+  const disk = {}; for (const f of fs.readdirSync(SAMPLES)) if (/_s1\.(png|jpg)$/.test(f)) disk[f] = sha256File(path.join(SAMPLES, f));
+  disk['disc_r20.png'] = sha256File(path.join(TMP, 'disc_r20.png'));
+  const rows = await A.dbCall(async pid => { const db = await import('/js/db.js'); const out = []; for (const i of await db.listImages(pid)) { const d = await crypto.subtle.digest('SHA-256', await i.blob.arrayBuffer()); out.push({ name: i.name, stored: i.sha256, actual: [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('') }); } return out; }, state.pid);
+  let n = 0;
+  for (const r of rows) { assert(r.stored === r.actual, `${r.name}: stored sha256 field == hash of stored bytes`); if (disk[r.name]) { assert(r.actual === disk[r.name], `${r.name}: stored bytes == file on disk`); n++; } }
+  assert(n >= 11, `${n} stored originals compared with the files on disk (after ${state.pid ? 'analysis, metadata edits, validation, export' : ''})`);
+  // no exported API can replace an original; metadata edits cannot touch bytes or the hash
+  const api = await A.dbCall(async id => { const db = await import('/js/db.js'); const names = Object.keys(db).filter(k => typeof db[k] === 'function' && /image/i.test(k)); let err = null; try { await db.updateImageMetadata(id, { sha256: '0'.repeat(64), blob: new Blob(['evil']), name: 'evil', size: 1 }); } catch (e) { err = e.message; } const i = await db.getImage(id); return { names, err, sha: i.sha256, size: i.size, name: i.name }; }, state['id:baseline_s1.png']);
+  assert(JSON.stringify(api.names.sort()) === JSON.stringify(['addImage', 'deleteImage', 'getImage', 'listImages', 'updateImageMetadata']), `image API surface has no byte-replacing function: ${api.names.join(', ')}`);
+  assert(api.sha === disk['baseline_s1.png'] && api.name === 'baseline_s1.png' && api.size === fs.statSync(path.join(SAMPLES, 'baseline_s1.png')).size, `attempted overwrite through updateImageMetadata changed nothing (error: ${api.err})`);
+  // import of the export package: the restored originals are byte-identical too
+  await A.route('#/archive');
+  await pageA.locator('input[type=file]').first().setInputFiles(state.exportFile);
+  await pageA.locator('#view').getByText(/All hashes verified\./).waitFor({ timeout: 90000 });
+  const imp = await A.dbCall(async orig => { const db = await import('/js/db.js'); const ps = await db.listProjects(); const out = []; for (const p of ps) if (p.id !== orig) for (const i of await db.listImages(p.id)) { const d = await crypto.subtle.digest('SHA-256', await i.blob.arrayBuffer()); out.push({ name: i.name, sha: [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''), stored: i.sha256 }); } return out; }, state.pid);
+  assert(imp.length >= 11 && imp.every(r => r.sha === r.stored && (!disk[r.name] || r.sha === disk[r.name])), `imported copy: ${imp.length} originals byte-identical to the files on disk`);
+  await pageA.getByRole('button', { name: 'Verify archive' }).click();
+  await pageA.locator('#view').getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 90000 });
+  return `${n} originals (PNG + JPEG, incl. the 4 analysed ones and a hand-made disc) hash-equal the files on disk after analysis, metadata edits, validation and export; db.js exposes no function that replaces image bytes (${api.names.join('/')}) and a hostile updateImageMetadata({blob, sha256}) changed nothing; importing the export gives ${imp.length} byte-identical originals; "Verify archive" reports every hash matching`;
+}, { needs: ['A16'] });
 
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 

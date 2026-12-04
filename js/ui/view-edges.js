@@ -15,6 +15,7 @@ import { computePanel, recordJob } from './compute-panel.js';
 export const EDGE_PROJECT = 'Edge Lab';
 export const DEFAULTS = Object.freeze({ low: 50, high: 150, blurKsize: 5, blurSigma: 0, L2gradient: false });
 const MAX_SIDE = 2048;
+const EXTRA_TIMINGS = [['resize', 'Resize (INTER_AREA)'], ['thumbnails', 'Step thumbnails']];   // counted in Total (slide 5: the listed parts add up)
 const STEPS = [
   { key: 'read', fn: 'cv.imread', desc: 'read pixels into a Mat' },
   { key: 'cvtColor', fn: 'cv.cvtColor', desc: 'RGBA to grayscale' },
@@ -135,21 +136,21 @@ function quickPickControl(ctx, { onNote }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ saved experiments + compare
-function experimentsPanel(ctx, { imageId = null, onOpen, disposers }) {
+function experimentsPanel(ctx, { imageId = null, onOpen, onDeleted = () => {}, disposers }) {
   const st = ctx.status, id = uid('exp-h'), cmpId = uid('cmp-h');
   const badge = h('span', { class: 'badge badge--info', 'data-testid': 'exp-count', text: '0' });
   const listHost = h('div'), msg = h('p', { class: 'text-small', role: 'status', 'data-testid': 'exp-msg' });
   const names = new Map();
-  let scopeAll = !imageId, picked = [], rows = [], alive = true;
+  let scopeAll = !imageId, picked = [], rows = [], alive = true, focusAfter = null;
   const filterId = uid('exp-f');
   const filter = imageId ? h('div', { class: 'field cluster' }, h('label', { class: 'field__label', for: filterId, text: 'Show' }),
-    h('select', { class: 'select', id: filterId, on: { change: ev => { scopeAll = ev.target.value === 'all'; picked = []; compareEl.hidden = true; load(); } } },
+    h('select', { class: 'select', id: filterId, on: { change: ev => { scopeAll = ev.target.value === 'all'; picked = []; closeCompare(false); load(); } } },
       h('option', { value: 'image', text: 'This image' }), h('option', { value: 'all', text: 'All images' }))) : null;
   const cmpBtn = h('button', { type: 'button', class: 'btn btn--primary', text: 'Compare', 'aria-disabled': 'true', 'data-testid': 'exp-compare-btn', on: { click: () => compare() } });
   const cmpHint = h('p', { class: 'field__hint', text: 'Tick two saved experiments to compare them side by side.' });
   const compareEl = h('section', { class: 'exp-compare', 'aria-labelledby': cmpId, hidden: true, 'data-testid': 'exp-compare' });
   const el = h('section', { class: 'card', 'aria-labelledby': id, 'data-testid': 'exp-panel' },
-    h('header', { class: 'card__header' }, h('h2', { class: 'card__title', id, text: 'Saved experiments' }), badge),
+    h('header', { class: 'card__header' }, h('h2', { class: 'card__title', id, tabindex: '-1', text: 'Saved experiments' }), badge),
     h('div', { class: 'card__body stack stack--sm' }, filter, listHost, h('div', { class: 'cluster' }, cmpBtn), cmpHint, msg));
 
   const imageName = async iid => {
@@ -191,20 +192,23 @@ function experimentsPanel(ctx, { imageId = null, onOpen, disposers }) {
       cb.addEventListener('change', () => {
         if (cb.checked) { picked.push(e.id); if (picked.length > 2) picked.shift(); } else picked = picked.filter(x => x !== e.id);
         for (const row of ul.querySelectorAll('.exp-item')) { const on = picked.includes(row.dataset.expId); row.classList.toggle('is-selected', on); row.querySelector('.exp-item__pick').checked = on; }
-        syncCompare();
+        syncCompare(); closeCompare(false);   // a stale A/B pair is never left on screen (Wren N3)
       });
       if (e.edgesBlob) paintBlob(thumb, e.edgesBlob, `${label(e)} edges`, 64);
       imageName(e.imageId).then(n => { const s = li.querySelector('[data-name]'); if (s) s.replaceChildren(userText(n, 40)); });
       ul.append(li);
     }
     listHost.replaceChildren(ul);
+    if (focusAfter !== null) { const fa = focusAfter; focusAfter = null; const items = ul.querySelectorAll('.exp-item'); const t = items[Math.min(fa, items.length - 1)]; (t ? t.querySelector('.exp-item__actions button') : el.querySelector('h2')).focus(); }
   }
+  function closeCompare(focus) { if (compareEl.hidden) return; compareEl.hidden = true; compareEl.replaceChildren(); if (focus) cmpBtn.focus(); }
 
   async function del(e, opener) {
     const ok = await confirmDialog({ title: `Delete ${label(e)}?`, destructive: true, opener, confirmLabel: 'Delete experiment',
       text: 'This removes the saved edge image and the stored copy of the input from this experiment, in this browser. The original image in its project is not touched. Export the project first if you need a backup.' });
     if (!ok) return;
-    try { await db.deleteExperiment(e.id); picked = picked.filter(x => x !== e.id); compareEl.hidden = true; msg.textContent = `Deleted ${label(e)}.`; st.announce(msg.textContent); ctx.refreshStorage(); await load(); }
+    const at = rows.findIndex(r => r.id === e.id);
+    try { await db.deleteExperiment(e.id); picked = picked.filter(x => x !== e.id); closeCompare(false); focusAfter = at < 0 ? 0 : at; onDeleted(); msg.textContent = `Deleted ${label(e)}.`; st.announce(msg.textContent); ctx.refreshStorage(); await load(); }
     catch (er) { st.failFrom(er, { verb: 'delete' }); }
   }
 
@@ -220,8 +224,9 @@ function experimentsPanel(ctx, { imageId = null, onOpen, disposers }) {
       return h('figure', { class: 'exp-compare__pane', dataset: { pane: tag } },
         h('figcaption', { class: 'exp-compare__label' }, `${tag} · ${label(e)} · `, userText(await imageName(e.imageId), 40), ` · ${fmt.date(e.createdAt)}`),
         h('div', { class: 'exp-compare__stage' }, inC), h('div', { class: 'exp-compare__stage' }, edC),
-        dl([['Low', t.low], ['High', t.high], ['Blur kernel', t.blurKsize], ['Blur σ', t.blurSigma === 0 ? 'auto' : t.blurSigma], ['L2 gradient', t.L2gradient ? 'on' : 'off'], ['Edge pixels', pctText(e.edgeFraction)]]),
-        dl([...STEPS.map(s => [s.fn, msText(tm[s.key])]), ['Total', msText(tm.total)]]));
+        dl([['Low', t.low], ['High', t.high], ['Blur kernel', t.blurKsize], ['Blur σ', t.blurSigma === 0 ? 'auto' : t.blurSigma], ['L2 gradient', t.L2gradient ? 'on' : 'off'], ['Edge pixels', pctText(e.edgeFraction)],
+          ['Input size', finite(e.inputWidth) ? `${e.inputWidth} × ${e.inputHeight} px` : 'not stored'], ['Downscale', finite(e.scale) ? (e.scale > 1 ? `÷ ${e.scale.toFixed(2)}` : 'none') : 'not stored'], ['maxSide', finite(e.maxSide) ? e.maxSide : 'not stored']]),
+        dl([...STEPS.map(s => [s.fn, msText(tm[s.key])]), ...EXTRA_TIMINGS.filter(([k]) => finite(tm[k])).map(([k, l]) => [l, msText(tm[k])]), ['Total', msText(tm.total)]]));
     };
     const [pa, pb] = [await pane(a, 'A'), await pane(b, 'B')];
     const ta = a.thresholds || {}, tb = b.thresholds || {};
@@ -229,8 +234,10 @@ function experimentsPanel(ctx, { imageId = null, onOpen, disposers }) {
     const dEdge = finite(a.edgeFraction) && finite(b.edgeFraction) ? (b.edgeFraction - a.edgeFraction) * 100 : null;
     const same = a.imageId === b.imageId;
     const delta = `Edge pixels differ by ${dEdge === null ? '—' : Math.abs(dEdge).toFixed(2)} percentage points (A ${pctText(a.edgeFraction)}, B ${pctText(b.edgeFraction)}). B minus A: low ${d(ta.low, tb.low)}, high ${d(ta.high, tb.high)}, blur kernel ${d(ta.blurKsize, tb.blurKsize)}. `
+      + `${finite(a.scale) && finite(b.scale) && a.scale !== b.scale ? `The downscale differs (A ÷ ${a.scale.toFixed(2)}, B ÷ ${b.scale.toFixed(2)}), so the same blur kernel acts differently on the original pixels. ` : ''}`
       + `${same ? 'Both use the same image, so differences come from the settings.' : 'The experiments use different images, so the difference mixes settings with image content.'} Timings vary from run to run on this device and are not a quality comparison.`;
-    compareEl.replaceChildren(h('h2', { class: 'exp-compare__title', id: cmpId, tabindex: '-1', text: 'Compare experiments' }), h('div', { class: 'exp-compare__grid' }, pa, pb), h('p', { class: 'exp-compare__delta', 'data-testid': 'exp-delta', text: delta }));
+    compareEl.replaceChildren(h('h2', { class: 'exp-compare__title', id: cmpId, tabindex: '-1', text: 'Compare experiments' }), h('div', { class: 'exp-compare__grid' }, pa, pb), h('p', { class: 'exp-compare__delta', 'data-testid': 'exp-delta', text: delta }),
+      h('div', { class: 'cluster' }, h('button', { type: 'button', class: 'btn', text: 'Close comparison', 'data-testid': 'exp-compare-close', on: { click: () => closeCompare(true) } })));
     compareEl.hidden = false;
     compareEl.querySelector('h2').focus({ preventScroll: false });
     st.announce('Comparison ready.');
@@ -238,7 +245,8 @@ function experimentsPanel(ctx, { imageId = null, onOpen, disposers }) {
 
   load();
   disposers.push(() => { alive = false; });
-  return { el, compareEl, reload: load, setMessage: t => { msg.textContent = t; } };
+  const sameSettings = (img, t) => rows.find(r => r.imageId === img && r.thresholds && ['low', 'high', 'blurKsize', 'blurSigma', 'L2gradient'].every(k => r.thresholds[k] === t[k])) || null;
+  return { el, compareEl, reload: load, sameSettings, setMessage: t => { msg.textContent = t; } };
 }
 
 // ------------------------------------------------------------------------------------------------------------ entry
@@ -297,7 +305,7 @@ function openElsewhere(ctx, e) { ctx.edgesHandoff = { experiment: e }; ctx.navig
 
 async function mountLab(ctx, root, image, { detached, experiment }) {
   const st = ctx.status, disposers = [];
-  let alive = true, running = false, dirty = false, cur = null, lastPoint = null;
+  let alive = true, running = false, dirty = false, cur = null, lastPoint = null, announcePrefix = '';
   const params = { ...DEFAULTS };
   const name = cleanText(image.name, 60);
 
@@ -326,8 +334,12 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   const stat = (label, testid) => { const v = h('span', { class: 'edge-result__stat-value', 'data-testid': testid, text: '—' }); return { v, el: h('span', { class: 'edge-result__stat' }, h('span', { class: 'edge-result__stat-label', text: label }), v) }; };
   const sFrac = stat('Edge pixels', 'edge-fraction'), sTh = stat('Thresholds', 'edge-thresholds'), sSize = stat('Size', 'edge-size');
   const figure = h('figure', { class: 'edge-result' }, h('div', { class: 'edge-result__stage' }, resCanvas), h('figcaption', { class: 'edge-result__caption' }, sFrac.el, sTh.el, sSize.el));
-  const plateau = h('p', { class: 'text-small', role: 'status', 'data-testid': 'edge-plateau', text: 'Find the plateau: raise high until the edge fraction stops falling quickly. Edges on the steep part are mostly noise.' });
-  const runState = h('p', { class: 'text-small', role: 'status', 'data-testid': 'edge-state', text: 'Waiting for the image engine…' });
+  const plateau = h('p', { class: 'text-small', 'data-testid': 'edge-plateau', text: 'Find the plateau: raise high until the edge fraction stops falling quickly. Edges on the steep part are mostly noise.' });
+  const runState = h('p', { class: 'text-small', 'data-testid': 'edge-state', text: 'Waiting for the image engine…' });   // no live region: one announcement per run goes through the status controller (Wren N1)
+  const noteBox = h('p', { class: 'callout callout--warning', hidden: true, 'data-testid': 'edge-notes' });
+  const extraMs = h('p', { class: 'text-small tabular', 'data-testid': 'edge-extra-ms' });
+
+  let timer = null, inflight = null;
 
   // ---- controls
   const sLow = sliderField({ id: 'edge-low', label: 'Low threshold', min: 0, max: 500, step: 1, value: params.low, hint: 'Gradient strength needed to continue an edge. Keep it at about ½ to ⅓ of high (a ratio of 1:2 to 1:3).' });
@@ -337,22 +349,24 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   const scaleHint = h('p', { class: 'edge-scale__hint' });
   const scale = h('div', { class: 'edge-scale', role: 'group', 'aria-label': 'Detail versus noise' }, h('div', { class: 'edge-scale__bar' }, scaleMarker),
     h('div', { class: 'edge-scale__ends' }, h('span', { class: 'edge-scale__end edge-scale__end--start', text: 'Fewer edges, less noise' }), h('span', { class: 'edge-scale__end edge-scale__end--end', text: 'More detail, more noise' })), scaleHint);
-  const warn = h('p', { class: 'field__hint', role: 'status' });
+  const warn = h('p', { class: 'field__hint', 'data-testid': 'edge-order-note' });
   function syncScale() {
     const mean = (sLow.get() + sHigh.get()) / 2, pos = Math.max(0, Math.min(100, 100 * (1 - mean / 300) - (sBlur.get() - 1) * 0.8));
     scale.style.setProperty('--pos', `${pos.toFixed(0)}%`);
     scaleHint.textContent = `${pos < 34 ? 'High thresholds and/or strong blur: only strong boundaries remain, fine detail is lost.' : pos > 66 ? 'Low thresholds and little blur: much fine detail, but also noise and texture become edges.' : 'A middle setting: moderate detail and noise.'} A rule of thumb from your settings, not a measured quality.`;
-    warn.textContent = sLow.get() > sHigh.get() ? 'Low is above high: the engine will swap them (smaller value = low).' : '';
   }
+  const syncOrder = () => { warn.textContent = sLow.get() > sHigh.get() ? `Note: low (${sLow.get()}) is above high (${sHigh.get()}). The engine treats the smaller value as low.` : ''; };   // on change, not on every input (Wren N9)
   const readParams = () => { params.low = sLow.get(); params.high = sHigh.get(); params.blurKsize = sBlur.get(); };
-  for (const s of [sLow, sHigh, sBlur]) s.input.addEventListener('input', () => { syncScale(); readParams(); updateSaveGate(); schedule(); });
+  for (const s of [sLow, sHigh, sBlur]) { s.input.addEventListener('input', () => { syncScale(); readParams(); clearSaved(); updateSaveGate(); schedule(); }); s.input.addEventListener('change', syncOrder); }
   syncScale();
-  const applyPreset = p => { sLow.set(p.low); sHigh.set(p.high); sBlur.set(p.blurKsize); params.blurSigma = 0; params.L2gradient = false; syncScale(); readParams(); lastPoint = null; run(); st.announce(`Preset ${p.label}: ${p.hint}.`); };
+  const applyPreset = p => { sLow.set(p.low); sHigh.set(p.high); sBlur.set(p.blurKsize); params.blurSigma = 0; params.L2gradient = false; syncScale(); readParams(); lastPoint = null; syncOrder(); clearSaved(); announcePrefix = `Preset ${p.label}, ${p.hint}. `; run(); };
   const presetBar = h('div', { class: 'cluster', role: 'group', 'aria-label': 'Presets' }, PRESETS.map(p => h('button', { type: 'button', class: 'btn btn--sm', text: p.label, title: p.hint, 'data-testid': `preset-${p.id}`, on: { click: () => applyPreset(p) } })));
   const controls = h('fieldset', { class: 'fieldset edge-controls' }, h('legend', { text: 'Thresholds' }), sLow.el, sHigh.el, sBlur.el, warn, scale, presetBar);
 
-  const saveBtn = h('button', { type: 'button', class: 'btn btn--primary', text: 'Save experiment', 'data-testid': 'edge-save', 'aria-describedby': 'edge-save-why', on: { click: () => save() } });
-  const saveWhy = h('p', { class: 'field__hint', id: 'edge-save-why', 'aria-live': 'polite' });
+  const saveBtn = h('button', { type: 'button', class: 'btn btn--primary', text: 'Save experiment', 'data-testid': 'edge-save', 'aria-describedby': 'edge-save-hint', on: { click: () => save() } });
+  const saveHint = h('p', { class: 'field__hint', id: 'edge-save-hint', 'data-testid': 'edge-save-hint' });   // visible reason Save is unavailable (Wren N4)
+  const saveWhy = h('p', { class: 'field__hint', id: 'edge-save-why', 'data-testid': 'edge-save-why' });   // result of the last save; announced through the status controller
+  function clearSaved() { saveWhy.textContent = ''; }
   const runBtn = actionButton('Run again', () => { readParams(); run(); }, 'btn');
   const actions = h('div', { class: 'cluster edge-actions' }, saveBtn, runBtn);
   function saveReason() {
@@ -360,17 +374,18 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     if (detached) return 'The original image is no longer in the archive, so a new experiment cannot be saved from this copy.';
     if (!cur) return 'Run the pipeline first.';
     if (cur.fromSaved) return 'This is a saved experiment shown as stored. Change a threshold to compute a new one.';
-    if (running) return 'Computing…';
+    if (running || timer) return 'Computing; the experiment is saved when the run has finished.';
     return '';
   }
-  function updateSaveGate() { const r = saveReason(); saveBtn.setAttribute('aria-disabled', r ? 'true' : 'false'); saveBtn.title = r; }
+  function updateSaveGate() { const r = saveReason(); saveBtn.setAttribute('aria-disabled', r ? 'true' : 'false'); saveBtn.removeAttribute('title'); saveHint.textContent = r; }
 
-  const exps = experimentsPanel(ctx, { imageId: detached ? null : image.id, onOpen: e => (e.imageId === image.id ? applySaved(e) : openElsewhere(ctx, e)), disposers });
+  const exps = experimentsPanel(ctx, { imageId: detached ? null : image.id, onOpen: e => (e.imageId === image.id ? applySaved(e) : openElsewhere(ctx, e)), onDeleted: () => clearSaved(), disposers });
   const how = computePanel(ctx); disposers.push(() => how.dispose());
 
   root.append(ph.el, qp.input, note, h('section', { class: 'edge-lab' },
-    h('div', { class: 'edge-lab__main stack' }, pipeline, runState, figure, plateau, checklistCallout()),
-    h('div', { class: 'edge-lab__side stack' }, controls, actions, saveWhy, exps.el)), exps.compareEl, how.el);
+    // Source order = reading order on a phone: result, then the controls that change it, then the explanations (Wren N6).
+    h('div', { class: 'edge-lab__main stack' }, runState, figure, noteBox, plateau, controls, actions, saveHint, saveWhy, pipeline, extraMs, checklistCallout()),
+    h('div', { class: 'edge-lab__side stack' }, exps.el)), exps.compareEl, how.el);
   updateSaveGate();
 
   // ---- thumbnail of step 1: what cv.imread reads
@@ -381,7 +396,6 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   // Deterministic scheduling: slider input -> one debounced run; run() never overlaps (a request during a run sets `dirty` and the loop
   // runs once more with the latest sliders); settle() flushes a pending debounce and waits for the loop, so Save always saves the
   // result of the CURRENT slider values. runState[data-run] = pending | running | done | error (used by the e2e tests).
-  let timer = null, inflight = null;
   function schedule() { runState.dataset.run = 'pending'; clearTimeout(timer); timer = setTimeout(() => { timer = null; run(); }, 220); }
   function run() {
     if (!alive) return Promise.resolve();
@@ -406,7 +420,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     runState.dataset.run = 'running';
     const opts = { blurKsize: params.blurKsize, blurSigma: params.blurSigma, low: params.low, high: params.high, L2gradient: params.L2gradient, maxSide: MAX_SIDE };
     for (const e of stepEls) setStep(e, '', '—');
-    runState.textContent = 'Computing the five steps in the engine…';
+    runState.textContent = 'Computing the five steps in the engine…'; noteBox.hidden = true; extraMs.textContent = '';
     const order = STEPS.map(s => s.key);
     try {
       const res = await ctx.vc.edges(image.blob, opts, { onProgress: p => {
@@ -421,7 +435,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
       else {
         const active = stepEls.find(x => x.li.classList.contains('is-active')); if (active) setStep(active, 'error', 'failed');
         runState.dataset.run = 'error';
-        runState.textContent = `The edge job failed: ${cleanText(e && e.message ? e.message : String(e), 160)}. Your images and saved experiments are unchanged.`;
+        runState.textContent = `The edge job failed: ${cleanText(e && e.message ? e.message : String(e), 160)}. Your images and saved experiments are unchanged. Press Run again to retry.`;
         st.failFrom(e, { name: 'Edge Lab', stage: e && e.stage }, { retry: () => run() });
       }
     }
@@ -441,28 +455,35 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     const steps = res.steps || res.stepPreviews || res.thumbs || {};
     paint(stepEls[1].canvas, steps.cvtColor || steps.gray || steps.grey, 'Step 2, cv.cvtColor: grayscale');
     paint(stepEls[2].canvas, steps.blur || steps.blurred || steps.gaussianBlur, 'Step 3, cv.GaussianBlur: blurred');
-    paint(stepEls[3].canvas, edgesCanvas, 'Step 4, cv.Canny: edge mask');
+    if (steps.imread) paint(stepEls[0].canvas, steps.imread, `Step 1, cv.imread: input image ${name}`);   // the engine's own thumbnails (Lumen NB5)
+    paint(stepEls[3].canvas, steps.canny || edgesCanvas, 'Step 4, cv.Canny: edge mask (thin edges thickened for display)');
     paint(stepEls[4].canvas, main, 'Step 5, cv.imshow: canvas preview');
     for (const k of ['read', 'cvtColor', 'blur', 'canny', 'show']) { const e = stepEls[order(k)]; setStep(e, 'done', msText(t[k])); }
     total.textContent = msText(t.total);
     sFrac.v.textContent = pctText(res.edgeFraction); setThresholdsText(thresholds);
-    sSize.v.textContent = `${w} × ${hh} px${res.scale && res.scale < 1 ? ` (scaled ${res.scale.toFixed(2)})` : ''}`;
-    cur = { edges: res.edges, width: w, height: hh, scale: res.scale, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
+    sSize.v.textContent = `${w} × ${hh} px${res.scale && res.scale > 1 ? ` (downscaled ÷ ${res.scale.toFixed(2)} from ${res.inputWidth || '?'} × ${res.inputHeight || '?'})` : ''}`;   // scale = input px per edge-map px, so > 1 means downscaled
+    const sum = ['read', 'cvtColor', 'blur', 'canny', 'show'].reduce((a, k) => a + (finite(t[k]) ? t[k] : 0), 0);
+    extraMs.textContent = `Also counted in Total: ${EXTRA_TIMINGS.filter(([k]) => finite(t[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(t[k])}`).join(' · ') || 'nothing else'}. The five steps add up to ${msText(sum)}.`;
+    cur = { edges: res.edges, width: w, height: hh, scale: res.scale, maxSide: MAX_SIDE, inputWidth: res.inputWidth, inputHeight: res.inputHeight, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
     if (res.preview !== main) closeIf(res.preview); else closeIf(res.preview);
     // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blurKsize (only blur is
     // checked, not the low:high ratio); the 15 % "still falling" cut-off is per slider move, so it depends on the step size
     const fr = res.edgeFraction;
     if (lastPoint && lastPoint.blur === thresholds.blurKsize && lastPoint.high !== thresholds.high && lastPoint.frac > 0) {
-      const drop = (lastPoint.frac - fr) / lastPoint.frac, dir = thresholds.high > lastPoint.high ? 'raised' : 'lowered';
-      plateau.textContent = `high ${dir} ${lastPoint.high} to ${thresholds.high}: edge pixels went from ${pctText(lastPoint.frac)} to ${pctText(fr)} (${drop >= 0 ? '' : '+'}${(-drop * 100).toFixed(0)} % change). `
-        + (thresholds.high > lastPoint.high ? (drop > 0.15 ? 'Still falling quickly: you are probably on the steep part, where most edges are noise. Keep raising high.' : 'The fall has flattened: this may be the plateau. Check that real boundaries are still there (they can vanish if high is too large).')
+      const dh = thresholds.high - lastPoint.high, change = Math.round(((fr - lastPoint.frac) / lastPoint.frac) * 100) || 0, drop = -change / 100;
+      const head = `high ${dh > 0 ? 'raised' : 'lowered'} ${lastPoint.high} to ${thresholds.high}: edge pixels went from ${pctText(lastPoint.frac)} to ${pctText(fr)} (${change > 0 ? '+' : ''}${change} % change). `;
+      plateau.textContent = Math.abs(dh) < Math.max(10, 0.1 * lastPoint.high) ? `${head}Change is too small to judge a plateau; move high further.`
+        : head + (dh > 0 ? (drop > 0.15 ? 'Still falling quickly: you are probably on the steep part, where most edges are noise. Keep raising high.' : 'The fall has flattened: this may be the plateau. Check that real boundaries are still there (they can vanish if high is too large).')
           : 'Lowering high adds edges; watch whether they are boundaries or noise.') + ' Rule of thumb [R], not a test.';
     }
     lastPoint = { high: thresholds.high, blur: thresholds.blurKsize, frac: fr };
     recordJob(ctx, 'edges', res); how.refresh();
-    const notes = Array.isArray(res.notes) && res.notes.length ? ` ${res.notes.map(n => cleanText(n, 160)).join(' ')}` : '';
-    runState.textContent = `Done: ${pctText(res.edgeFraction)} of pixels are edge pixels · ${msText(t.total)} compute${finite(res.transferMs) ? ` · ${msText(res.transferMs)} transfer` : ''}.${notes}`;
-    if (!dirty) st.announce(`Edges computed: ${pctText(res.edgeFraction)} edge pixels.`);
+    const noteList = Array.isArray(res.notes) ? res.notes.map(n => cleanText(n, 240)) : [];
+    if (res.dominantChannel && !noteList.some(n => /channel/i.test(n))) noteList.push(`Most signal is in the ${res.dominantChannel} channel; grey conversion weights it low, so edges may be missing.`);
+    noteBox.replaceChildren(h('span', { class: 'callout__icon', 'aria-hidden': 'true' }), h('span', { class: 'callout__body', text: `Note: ${noteList.join(' ')}` })); noteBox.hidden = !noteList.length;
+    runState.textContent = `Done: ${pctText(res.edgeFraction)} of pixels are edge pixels · ${msText(t.total)} compute${finite(res.transferMs) ? ` · ${msText(res.transferMs)} transfer` : ''}.`;
+    if (st.error && st.error.vars && st.error.vars.name === 'Edge Lab') st.clearError();   // a later success clears the recovered error (Wren B1)
+    if (!dirty) { st.announce(`${announcePrefix}Edges computed: ${pctText(res.edgeFraction)} edge pixels.${noteList.length ? ` Note: ${noteList[0]}` : ''}`); announcePrefix = ''; }   // one announcement per run (Wren N1)
     runState.dataset.run = 'done'; updateSaveGate();
   }
   const order = k => STEPS.findIndex(s => s.key === k);
@@ -472,12 +493,18 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     await settle();   // a pending debounce or a running job finishes first: we save what the sliders show
     const why = saveReason();
     if (why) { saveWhy.textContent = why; st.announce(why); return; }
+    const dup = exps.sameSettings(image.id, cur.thresholds);
+    if (dup) {
+      const ok = await confirmDialog({ title: 'Save another copy?', opener: saveBtn, confirmLabel: 'Save another copy', text: `Experiment ${short8(String(dup.id))} already has these settings (low ${cur.thresholds.low}, high ${cur.thresholds.high}, blur ${cur.thresholds.blurKsize}) on this image. Saving again stores an identical copy.` });
+      if (!ok) { saveWhy.textContent = 'Not saved: same settings as an existing experiment.'; return; }
+    }
     saveBtn.setAttribute('aria-busy', 'true');
     try {
       const edgesBlob = await canvasBlob(canvasFromGrey(cur.edges, cur.width, cur.height));
       const info = (ctx.vc && ctx.vc.info) || {};
       const rec = await db.saveExperiment({ projectId: image.projectId, imageId: image.id, imageBlob: image.blob, edgesBlob, thresholds: cur.thresholds, edgeFraction: cur.edgeFraction, timings: cur.timings,
-        pipelineVersion: info.pipelineVersion, opencv: info.opencv });
+        pipelineVersion: info.pipelineVersion, opencv: info.opencv,
+        ...(finite(cur.scale) && cur.scale >= 1 ? { scale: cur.scale, maxSide: cur.maxSide } : {}), ...(Number.isInteger(cur.inputWidth) && Number.isInteger(cur.inputHeight) ? { inputWidth: cur.inputWidth, inputHeight: cur.inputHeight } : {}) });
       const text = `Saved experiment ${short8(String(rec && rec.id !== undefined ? rec.id : rec))} (low ${cur.thresholds.low}, high ${cur.thresholds.high}, blur ${cur.thresholds.blurKsize}) to this browser. Export the project to keep a backup.`;
       saveWhy.textContent = text; st.announce(text); ctx.markHasData(); ctx.refreshStorage();
       await exps.reload();
@@ -492,7 +519,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     sLow.set(t.low ?? DEFAULTS.low); sHigh.set(t.high ?? DEFAULTS.high); sBlur.set(t.blurKsize ?? DEFAULTS.blurKsize); params.blurSigma = t.blurSigma ?? 0; params.L2gradient = !!t.L2gradient; syncScale(); readParams();
     const tm = e.timings || {};
     for (const s of stepEls) setStep(s, 'done', msText(tm[s.s.key]));
-    total.textContent = msText(tm.total);
+    total.textContent = msText(tm.total); clearSaved(); noteBox.hidden = true; extraMs.textContent = EXTRA_TIMINGS.filter(([k]) => finite(tm[k])).length ? `Also counted in Total: ${EXTRA_TIMINGS.filter(([k]) => finite(tm[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(tm[k])}`).join(' · ')}.` : '';
     try {
       const bmp = await createImageBitmap(e.edgesBlob);
       resCanvas.width = bmp.width; resCanvas.height = bmp.height; resCanvas.getContext('2d').drawImage(bmp, 0, 0);
@@ -505,7 +532,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     runState.dataset.run = 'saved';
     cur = { fromSaved: e.id, thresholds: t, edgeFraction: e.edgeFraction, timings: tm };
     runState.textContent = `Showing saved experiment ${short8(String(e.id))} from ${fmt.date(e.createdAt)}, as stored (not recomputed). Move a threshold to compute again.`;
-    st.announce(`Opened saved experiment ${short8(String(e.id))}.`);
+    st.announce(`Opened saved experiment ${short8(String(e.id))}.`);   // (single announcement)
     updateSaveGate();
     resCanvas.scrollIntoView({ block: 'nearest' });
   }
