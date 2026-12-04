@@ -16,7 +16,7 @@ import { pngBlobToLabels } from './labels.js';
 
 export const DB_NAME = 'microscope-lab';
 export const DB_VERSION = 4;
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 export const PACKAGE_FORMAT = 'msrl';
 
 export const DEFAULT_METADATA = Object.freeze({

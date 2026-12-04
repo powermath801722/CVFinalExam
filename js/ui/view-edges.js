@@ -345,8 +345,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     warn.textContent = sLow.get() > sHigh.get() ? 'Low is above high: the engine will swap them (smaller value = low).' : '';
   }
   const readParams = () => { params.low = sLow.get(); params.high = sHigh.get(); params.blurKsize = sBlur.get(); };
-  const live = debounce(() => { readParams(); run(); }, 220);
-  for (const s of [sLow, sHigh, sBlur]) s.input.addEventListener('input', () => { syncScale(); readParams(); updateSaveGate(); live(); });
+  for (const s of [sLow, sHigh, sBlur]) s.input.addEventListener('input', () => { syncScale(); readParams(); updateSaveGate(); schedule(); });
   syncScale();
   const applyPreset = p => { sLow.set(p.low); sHigh.set(p.high); sBlur.set(p.blurKsize); params.blurSigma = 0; params.L2gradient = false; syncScale(); readParams(); lastPoint = null; run(); st.announce(`Preset ${p.label}: ${p.hint}.`); };
   const presetBar = h('div', { class: 'cluster', role: 'group', 'aria-label': 'Presets' }, PRESETS.map(p => h('button', { type: 'button', class: 'btn btn--sm', text: p.label, title: p.hint, 'data-testid': `preset-${p.id}`, on: { click: () => applyPreset(p) } })));
@@ -379,13 +378,32 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
 
   // ---- running
   function setThresholdsText(t) { sTh.v.textContent = `low ${t.low} · high ${t.high} · blur ${t.blurKsize}${t.blurSigma ? ` · σ ${t.blurSigma}` : ''}`; }
-  async function run() {
+  // Deterministic scheduling: slider input -> one debounced run; run() never overlaps (a request during a run sets `dirty` and the loop
+  // runs once more with the latest sliders); settle() flushes a pending debounce and waits for the loop, so Save always saves the
+  // result of the CURRENT slider values. runState[data-run] = pending | running | done | error (used by the e2e tests).
+  let timer = null, inflight = null;
+  function schedule() { runState.dataset.run = 'pending'; clearTimeout(timer); timer = setTimeout(() => { timer = null; run(); }, 220); }
+  function run() {
+    if (!alive) return Promise.resolve();
+    if (timer) { clearTimeout(timer); timer = null; }
+    runState.dataset.run = 'pending';
+    if (inflight) { dirty = true; return inflight; }
+    inflight = (async () => {
+      running = true; updateSaveGate();
+      try { do { dirty = false; readParams(); await runOnce(); } while (dirty && alive); }
+      finally { running = false; inflight = null; updateSaveGate(); }
+    })();
+    return inflight;
+  }
+  async function settle() { if (timer) run(); while (inflight) await inflight; }
+  disposers.push(() => { clearTimeout(timer); timer = null; });
+
+  async function runOnce() {
     if (!alive) return;
     if (typeof ctx.vc.edges !== 'function') {
-      runState.textContent = 'This build of the image engine has no edge-detection job yet (VisionClient.edges is missing). The five steps will run here as soon as it is available.'; resetSteps(); return;
+      runState.textContent = 'This build of the image engine has no edge-detection job yet (VisionClient.edges is missing). The five steps will run here as soon as it is available.'; resetSteps(); runState.dataset.run = 'error'; return;
     }
-    if (running) { dirty = true; return; }
-    running = true; dirty = false; updateSaveGate();
+    runState.dataset.run = 'running';
     const opts = { blurKsize: params.blurKsize, blurSigma: params.blurSigma, low: params.low, high: params.high, L2gradient: params.L2gradient, maxSide: MAX_SIDE };
     for (const e of stepEls) setStep(e, '', '—');
     runState.textContent = 'Computing the five steps in the engine…';
@@ -402,12 +420,10 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
       if (e && (e.reason === 'cancel' || e.reason === 'restart' || e.reason === 'dispose')) { runState.textContent = 'Cancelled.'; resetSteps(); }
       else {
         const active = stepEls.find(x => x.li.classList.contains('is-active')); if (active) setStep(active, 'error', 'failed');
+        runState.dataset.run = 'error';
         runState.textContent = `The edge job failed: ${cleanText(e && e.message ? e.message : String(e), 160)}. Your images and saved experiments are unchanged.`;
         st.failFrom(e, { name: 'Edge Lab', stage: e && e.stage }, { retry: () => run() });
       }
-    } finally {
-      running = false; updateSaveGate();
-      if (dirty && alive) { readParams(); run(); }
     }
   }
 
@@ -446,12 +462,13 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     const notes = Array.isArray(res.notes) && res.notes.length ? ` ${res.notes.map(n => cleanText(n, 160)).join(' ')}` : '';
     runState.textContent = `Done: ${pctText(res.edgeFraction)} of pixels are edge pixels · ${msText(t.total)} compute${finite(res.transferMs) ? ` · ${msText(res.transferMs)} transfer` : ''}.${notes}`;
     if (!dirty) st.announce(`Edges computed: ${pctText(res.edgeFraction)} edge pixels.`);
-    updateSaveGate();
+    runState.dataset.run = 'done'; updateSaveGate();
   }
   const order = k => STEPS.findIndex(s => s.key === k);
 
   // ---- saving
   async function save() {
+    await settle();   // a pending debounce or a running job finishes first: we save what the sliders show
     const why = saveReason();
     if (why) { saveWhy.textContent = why; st.announce(why); return; }
     saveBtn.setAttribute('aria-busy', 'true');
@@ -463,6 +480,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
       const text = `Saved experiment ${short8(String(rec && rec.id !== undefined ? rec.id : rec))} (low ${cur.thresholds.low}, high ${cur.thresholds.high}, blur ${cur.thresholds.blurKsize}) to this browser. Export the project to keep a backup.`;
       saveWhy.textContent = text; st.announce(text); ctx.markHasData(); ctx.refreshStorage();
       await exps.reload();
+      saveWhy.dataset.saved = String(rec.id);   // set last: the saved list is already refreshed
     } catch (e) { st.failFrom(e, { verb: 'save' }); }
     finally { saveBtn.removeAttribute('aria-busy'); updateSaveGate(); }
   }
@@ -483,6 +501,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     paint(stepEls[1].canvas, null, 'Step 2, cv.cvtColor: not stored with the experiment'); paint(stepEls[2].canvas, null, 'Step 3, cv.GaussianBlur: not stored with the experiment');
     resCanvas.setAttribute('aria-label', `Saved Canny edge result, experiment ${short8(String(e.id))}`);
     sFrac.v.textContent = pctText(e.edgeFraction); setThresholdsText({ low: t.low, high: t.high, blurKsize: t.blurKsize, blurSigma: t.blurSigma });
+    runState.dataset.run = 'saved';
     cur = { fromSaved: e.id, thresholds: t, edgeFraction: e.edgeFraction, timings: tm };
     runState.textContent = `Showing saved experiment ${short8(String(e.id))} from ${fmt.date(e.createdAt)}, as stored (not recomputed). Move a threshold to compute again.`;
     st.announce(`Opened saved experiment ${short8(String(e.id))}.`);
