@@ -90,7 +90,7 @@ function checklistCallout() {
       h('p', { class: 'text-small', 'data-testid': 'edges-limits', text: 'Edges change with blur, thresholds, image size and compression. Touching objects often have no edge between them. Not a segmentation and not a measurement of the specimen.' }),
       h('details', { class: 'disclosure', 'data-testid': 'edges-checklist' }, h('summary', { text: 'Question these edges' }),
         h('ol', { class: 'list-plain', 'aria-label': 'Question these edges' }, QUESTION_THE_EDGES.map(([lead, text]) => h('li', null, h('strong', { text: lead }), ` ${text}`)))),
-      h('p', { class: 'text-small' }, 'Read more: ', h('a', { href: '#/learn/segmentation', text: 'Science notes' }), '. Research and education only, not a diagnostic tool. Analysis is 8-bit and in pixels (not calibrated).')));
+      h('p', { class: 'text-small' }, 'Read more: ', h('a', { href: '#/learn/edges', text: 'Science notes: Edges' }), '. Research and education only, not a diagnostic tool. Analysis is 8-bit and in pixels (not calibrated).')));
 }
 
 function sliderField({ id, label, min, max, step, value, hint, fmtOut = v => String(v) }) {
@@ -348,12 +348,12 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   const live = debounce(() => { readParams(); run(); }, 220);
   for (const s of [sLow, sHigh, sBlur]) s.input.addEventListener('input', () => { syncScale(); readParams(); updateSaveGate(); live(); });
   syncScale();
+  const applyPreset = p => { sLow.set(p.low); sHigh.set(p.high); sBlur.set(p.blurKsize); params.blurSigma = 0; params.L2gradient = false; syncScale(); readParams(); lastPoint = null; run(); st.announce(`Preset ${p.label}: ${p.hint}.`); };
+  const presetBar = h('div', { class: 'cluster', role: 'group', 'aria-label': 'Presets' }, PRESETS.map(p => h('button', { type: 'button', class: 'btn btn--sm', text: p.label, title: p.hint, 'data-testid': `preset-${p.id}`, on: { click: () => applyPreset(p) } })));
   const controls = h('fieldset', { class: 'fieldset edge-controls' }, h('legend', { text: 'Thresholds' }), sLow.el, sHigh.el, sBlur.el, warn, scale, presetBar);
 
   const saveBtn = h('button', { type: 'button', class: 'btn btn--primary', text: 'Save experiment', 'data-testid': 'edge-save', 'aria-describedby': 'edge-save-why', on: { click: () => save() } });
   const saveWhy = h('p', { class: 'field__hint', id: 'edge-save-why', 'aria-live': 'polite' });
-  const applyPreset = p => { sLow.set(p.low); sHigh.set(p.high); sBlur.set(p.blurKsize); params.blurSigma = 0; params.L2gradient = false; syncScale(); readParams(); lastPoint = null; run(); st.announce(`Preset ${p.label}: ${p.hint}.`); };
-  const presetBar = h('div', { class: 'cluster', role: 'group', 'aria-label': 'Presets' }, PRESETS.map(p => h('button', { type: 'button', class: 'btn btn--sm', text: p.label, title: p.hint, 'data-testid': `preset-${p.id}`, on: { click: () => applyPreset(p) } })));
   const runBtn = actionButton('Run again', () => { readParams(); run(); }, 'btn');
   const actions = h('div', { class: 'cluster edge-actions' }, saveBtn, runBtn);
   function saveReason() {
@@ -364,7 +364,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     if (running) return 'Computing…';
     return '';
   }
-  function updateSaveGate() { const r = saveReason(); saveBtn.setAttribute('aria-disabled', r ? 'true' : 'false'); saveWhy.textContent = ''; saveBtn.title = r; }
+  function updateSaveGate() { const r = saveReason(); saveBtn.setAttribute('aria-disabled', r ? 'true' : 'false'); saveBtn.title = r; }
 
   const exps = experimentsPanel(ctx, { imageId: detached ? null : image.id, onOpen: e => (e.imageId === image.id ? applySaved(e) : openElsewhere(ctx, e)), disposers });
   const how = computePanel(ctx); disposers.push(() => how.dispose());

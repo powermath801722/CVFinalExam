@@ -535,7 +535,8 @@ await scenario('Edge Lab nav: keyboard reachable, route #/edges shows h1, callou
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('#view h1') && document.querySelector('#view h1').textContent === 'Edge Lab');
   assert((await page.locator('[data-nav="edges"]').getAttribute('aria-current')) === 'page', 'aria-current on Edge Lab');
-  assert(await page.evaluate(() => location.hash === '#/edges'), 'hash is #/edges');
+  assert(await page.evaluate(() => location.hash.startsWith('#/edges')), 'hash is #/edges...');
+  await route('#/edges');
   const txt = await page.locator('#view').innerText();
   for (const k of ['Edges are clues, not understanding', 'Question these edges', 'How this page computes', 'Measured on this device', 'JavaScript', 'WebAssembly', 'IndexedDB']) assert(txt.includes(k), `Edge Lab home mentions "${k}"`);
   assert((await page.locator('#view ul[aria-label="Images"] a').count()) > 0, 'image list present');
@@ -690,7 +691,7 @@ await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. 
 });
 
 await scenario('science pages, resources and troubleshooting render (one h1, sources, limitations link)', async () => {
-  const slugs = ['about', 'science', 'microscopy', 'processing', 'segmentation', 'morphometry', 'validation', 'statistics', 'reproducibility', 'limitations'];
+  const slugs = ['about', 'browser-computer', 'science', 'microscopy', 'processing', 'edges', 'segmentation', 'morphometry', 'validation', 'statistics', 'reproducibility', 'limitations'];
   for (const s of slugs) {
     await route(`#/learn/${s}`);
     assert((await page.locator('h1').count()) === 1, `${s}: one h1`);

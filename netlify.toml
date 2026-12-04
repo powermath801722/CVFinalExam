@@ -114,3 +114,9 @@
   for = "/*.md"
   [headers.values]
     Content-Type = "text/markdown; charset=utf-8"
+
+# Service worker script (D24): never cached by HTTP so browsers always see a new release.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

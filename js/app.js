@@ -33,7 +33,7 @@ const VIEWS = {
   notfound: () => import('./ui/view-learn.js').then(m => m.mountNotFound),
 };
 const NAV_OF = { projects: 'projects', project: 'projects', analyze: 'analyze', compare: 'compare', edges: 'edges', morphometry: 'morphometry', qc: 'qc', quant: 'quant', validate: 'validate', archive: 'archive', learn: 'learn', resources: 'resources', troubleshooting: 'resources' };
-const SCIENCE_OF = { analyze: 'segmentation', compare: 'segmentation', edges: 'segmentation', morphometry: 'morphometry', qc: 'microscopy', quant: 'statistics', validate: 'validation', archive: 'reproducibility' };
+const SCIENCE_OF = { analyze: 'segmentation', compare: 'segmentation', edges: 'edges', morphometry: 'morphometry', qc: 'microscopy', quant: 'statistics', validate: 'validation', archive: 'reproducibility' };
 
 // ------------------------------------------------------------------------------------------------ context shared with views
 const ctx = {
