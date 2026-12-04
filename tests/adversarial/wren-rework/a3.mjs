@@ -1,6 +1,8 @@
+import { fileURLToPath as __f } from 'node:url'; import { resolve as __r, join as __j } from 'node:path'; import { tmpdir as __t } from 'node:os';
+const __ROOT = __r(__f(new URL('.', import.meta.url)), '../../..');
 import { createRequire } from 'node:module'; import { spawn } from 'node:child_process'; import fs from 'node:fs';
-const { chromium } = createRequire('/home/user/CVFinalExam/package.json')('playwright');
-const SITE = '/tmp/claude-0/s/128380596128/scratchpad/wren-rework/site2';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const SITE = __j(__t(),'wren-rework-site2');
 const server = spawn(process.execPath, [SITE + '/tools/serve.mjs', '--port', '0', '--quiet'], { cwd: SITE, stdio: ['ignore', 'pipe', 'pipe'] });
 const base = await new Promise((res, rej) => { let b = ''; const on = d => { b += d; const m = /Serving .* at (http:\/\/[^\s]+)/.exec(b); if (m) res(m[1].replace(/\/$/, '')); }; server.stdout.on('data', on); server.stderr.on('data', on); setTimeout(() => rej(new Error(b)), 10000); });
 const log = (...a) => console.log(...a);

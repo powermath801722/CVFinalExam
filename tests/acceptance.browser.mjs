@@ -609,11 +609,12 @@ const medianOf = x => { const s = [...x].sort((p, q) => p - q), m = s.length >> 
 check('A12', 'Quantitative statistics are documented (in-app page + docs; assumptions, replicates, tests) AND js/stats.js reproduces independent known values', async () => {
   const doc = fs.readFileSync(path.join(ROOT, 'docs', '10-statistics-and-quantitative-analysis.md'), 'utf8');
   for (const k of ['pseudoreplication', 'Welch', 'Mann', 'Holm', 'Hedges', 'replicate']) assert(new RegExp(k, 'i').test(doc), `docs/10 mentions ${k}`);
+  assert(/\| Situation \| Method \(implemented\) \| Assumptions \|/.test(doc) && /independen/i.test(doc), 'docs/10 section 4 tabulates method + assumptions');
   assert(fs.existsSync(path.join(ROOT, 'docs', '11-experimental-design.md')) && fs.existsSync(path.join(ROOT, 'docs', '22-mathematical-reference.md')), 'docs/11 and docs/22 exist');
   await ensureMain();
   await A.route('#/learn/statistics');
   const txt = await pageA.locator('#view').innerText();
-  for (const [k, re] of [['unit of analysis / biological replicate', /biological replicate/i], ['pseudoreplication', /pseudoreplication/i], ['Welch', /Welch/], ['Mann-Whitney', /Mann.Whitney/], ['multiple comparisons', /Holm/], ['assumptions', /assumption/i], ['segmentation uncertainty excluded', /segmentation uncertainty/i], ['effect size / CI', /Hedges|effect size/i], ['sources', /doi\.org|Lazic|Lord/]]) assert(re.test(txt) || re.test(await pageA.locator('#view').innerHTML()), `in-app Statistics page covers: ${k}`);
+  for (const [k, re] of [['unit of analysis / biological replicate', /biological replicate/i], ['pseudoreplication', /pseudoreplication/i], ['Welch', /Welch/], ['Mann-Whitney', /Mann.Whitney/], ['multiple comparisons', /Holm/], ['segmentation uncertainty excluded', /segmentation uncertainty/i], ['effect size / CI', /Hedges|effect size/i], ['sources', /doi\.org|Lazic|Lord/]]) assert(re.test(txt) || re.test(await pageA.locator('#view').innerHTML()), `in-app Statistics page covers: ${k}`);
   // js/stats.js against hand-verifiable values and independent implementations (Node import: the module is pure ESM)
   const S = await import(path.join(ROOT, 'js', 'stats.js'));
   const near = (x, y, tol, w) => assert(Math.abs(x - y) <= tol, `${w}: ${x} vs expected ${y}`);
@@ -626,7 +627,7 @@ check('A12', 'Quantitative statistics are documented (in-app page + docs; assump
   near(S.hedgesG(A2, B2).g, hedgesIndep(A2, B2), 1e-12, 'Hedges g (unequal n)');
   near(S.mannWhitney(A2, B2).p, mwExactIndep(A2, B2), 1e-12, 'exact Mann-Whitney p vs brute-force enumeration of 462 splits');
   const hol = S.holm([0.01, 0.04, 0.03]); [0.03, 0.06, 0.06].forEach((e, i) => near(hol[i], e, 1e-12, `Holm adjusted p[${i}]`));
-  return `docs/10 (6 sections) + docs/11 + docs/22 present; in-app Learn > Statistics covers replicates, pseudoreplication, Welch, Mann-Whitney, Holm, effect size, assumptions, segmentation-uncertainty exclusion, sources. js/stats.js: Welch t=${w1.t.toFixed(4)} df=${w1.df} p=${w1.p.toFixed(5)} (== numeric integration), Hedges g=-2.4, exact MW p=0.1, MW(5v6) == enumeration of 462 splits (p=${S.mannWhitney(A2, B2).p.toFixed(5)}), Holm [0.03,0.06,0.06]`;
+  return `docs/10 (6 sections) + docs/11 + docs/22 present; in-app Learn > Statistics covers replicates, pseudoreplication (with a seeded synthetic simulation), Welch, Mann-Whitney, Holm, effect size, segmentation-uncertainty exclusion, sources; docs/10 section 4 tabulates each method's assumptions (observation for section E: the in-app page itself never uses the word \"assumptions\"). js/stats.js: Welch t=${w1.t.toFixed(4)} df=${w1.df} p=${w1.p.toFixed(5)} (== numeric integration), Hedges g=-2.4, exact MW p=0.1, MW(5v6) == enumeration of 462 splits (p=${S.mannWhitney(A2, B2).p.toFixed(5)}), Holm [0.03,0.06,0.06]`;
 });
 
 check('A13', 'Experimental metadata is preserved (edited through the UI; persists across reload AND appears in the export JSON)', async () => {
@@ -693,7 +694,7 @@ check('A12b', 'Statistics are replicate-aware: refused with 1 biological replica
   await pageA.getByText(/Holm-adjusted/).first().waitFor();
   assert((await pageA.locator('#view').innerText()).includes('Exploratory'), 'multi-feature run is labelled exploratory');
   return `Control {C1,C2} vs Treated {T1,T2} on SYNTHETIC samples: n=1/group refused (${cellN} objects do not count as replicates); n=2: replicate medians ${grpC.map(x => x.toFixed(1))} vs ${grpT.map(x => x.toFixed(1))}; UI Welch "${welchLine}" == independent t=${wi.t.toFixed(2)} df=${wi.df.toFixed(1)} p=${wi.p.toFixed(3)}; Hedges g ${hg.toFixed(2)}; MW floor 0.33; SuperPlot SVG; Holm-adjusted multi-feature table labelled exploratory`;
-}, { needs: ['A13'] });
+}, { needs: ['A13', 'A7', 'A9'] });
 
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 

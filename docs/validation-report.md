@@ -1,7 +1,9 @@
-# Validation report — pipeline 1.1.0 (SYNTHETIC data only)
+# Validation report — pipeline 1.1.0, re-confirmed unchanged in 1.2.0 (SYNTHETIC data only)
 
 **Owner:** Verity (validation-expert). **Protocol:** docs/23 Part A. **Status:** frozen test-set run of pipeline 1.1.0 as
-shipped (D11–D18, decision log), configurations frozen in `benchmarks/configs.json` before any test image was generated.
+shipped (D11–D18, decision log), configurations frozen in `benchmarks/configs.json` before any test image was generated;
+**re-confirmed unchanged in pipeline 1.2.0** (1.2.0 adds the Edge Lab, D22, and does not change segmentation): every one of the
+420 runs and 135 α-sweep runs is identical (§1.1). All numbers below therefore hold for 1.1.0 and 1.2.0.
 **Every number in this report is [measured, synthetic]**: it describes how the frozen pipelines behave on simplified
 SIMCEP-style images (Lehmussola et al. 2007 [E], docs/19 [36]) produced by `tests/fixtures/generate.py`. It is evidence about
 the algorithms in the simulator's world, **not** about real microscopy and **not** about biology. Research/education tool,
@@ -17,9 +19,9 @@ not a diagnostic device.
 | tuning split | seeds 21, 22, 23 × 13 conditions (used only in §2) |
 | pipelines | 10 frozen configs (5 thresholds × {CC, DT-watershed}); brightfield-like additionally with `invert: true` (`+inv`, pre-declared in configs.json) |
 | command | `node benchmarks/run-validation.mjs` (≈ 90 s, 420 runs + 135 α-sweep runs) |
-| output | `benchmarks/results/validation-1.1.0.json`, file SHA-256 `0d8c7c734cf85af855e21b7abcae69d4636963e0b03cf90624d7c3080634c86c` |
+| output | `benchmarks/results/validation-1.1.0.json`, file SHA-256 `0d8c7c734cf85af855e21b7abcae69d4636963e0b03cf90624d7c3080634c86c`; 1.2.0: `benchmarks/results/validation-1.2.0.json` (§1.1) |
 | determinism | second run to another path: byte-identical (same SHA-256); `tests/validation-run.test.mjs` checks this on a subset |
-| environment | Node v22.23.5, linux x64, OpenCV.js 4.12.0 (vendored, single-threaded Wasm), `js/vision/pipeline.js` 1.1.0, `js/validation.js` 1.0.0 |
+| environment | Node v22.23.5, linux x64, OpenCV.js 4.12.0 (vendored, single-threaded Wasm), `js/vision/pipeline.js` 1.1.0 (SHA-256 `0194ac9f…3ec1`) and 1.2.0 (§1.1), `js/validation.js` 1.0.0 |
 | config hashes | each `configSha256` recomputed with `js/provenance.js` (canonical JSON → SHA-256) and checked before running |
 | JPEG decoding | Node and the vendored OpenCV.js have no JPEG decoder (imgcodecs disabled); `jpeg-artifact` is decoded with python3 cv2 5.1.0 `IMREAD_GRAYSCALE`. Browsers decode with their own libjpeg: pixels may differ slightly [U] |
 | tables | `node benchmarks/validation-tables.mjs` (pure formatting of the results file; §5 below is its verbatim output) |
@@ -34,6 +36,37 @@ in per-condition cells (n = 3) it equals [min, max] of the 3 seeds and is labell
 95% CIs are given, one treating the 39 images as exchangeable across conditions (stored in the results file) and one
 stratified by condition (computed by `benchmarks/validation-tables.mjs` from the same per-image rows).
 
+### 1.1 Re-confirmation in pipeline 1.2.0
+
+Pipeline 1.2.0 adds `edgeDetect` (Edge Lab, D22) and leaves `analyze()` unchanged. Re-run on 2026-12-04 (Node v22.23.5, linux
+x64, OpenCV.js 4.12.0 from `vendor/opencv-4.12.0/`): `node benchmarks/run-validation.mjs --quiet --out <tmp>/val-1.2.0-rerun.json`
+(420 runs + 135 α-sweep runs). Field-by-field comparison of the 24 top-level fields [measured, synthetic]:
+
+| field | re-run vs committed 1.1.0 file | re-run vs 1.2.0 file as first committed (`db2dc96`) |
+|---|---|---|
+| `perImage` (420 rows: labels hash, objF1, DSB, Dice, counts, …) | 420 / 420 rows identical | 420 / 420 identical |
+| `alphaSweepPerImage` (135 rows) | 135 / 135 identical | 135 / 135 identical |
+| `summary`, `overall`, `alphaSweep` | identical | identical |
+| `images`, `configs`, `configsSha256`, `manifestSha256`, `generator`, `validationSha256`, `environment`, `bootstrap`, `rules` | identical | identical |
+| `pipelineVersion` | 1.1.0 → 1.2.0 | identical |
+| `pipelineSha256` | differs (expected) | differs: the first 1.2.0 file recorded `1cb2e900…768b`, but `pipeline.js` was edited afterwards (step thumbnails, then the OpenCV function list and comments), so that hash was stale (audit N3) |
+
+**Regenerated file.** `benchmarks/results/validation-1.2.0.json` was rewritten from the re-run. `js/vision/pipeline.js` changed
+again *while* this check was running: `6913df6f…be6c` (thumbnails) → `57411070…09fe` → `3fb552db…ab06` (in-progress edits by
+other experts: OpenCV function list, Edge Lab comments). Runs at `6913df6f` (test split) and `3fb552db` (test split), and the
+tuning split at `57411070`, gave the same metrics in every row. The committed file was written from the working tree at
+**`pipelineSha256` = `3fb552dbce7c3871e3d7a980fe0bf59623db3e2843efa5737ffe6a013ce1ab06`**; file SHA-256
+`b1eb68229be944cc456462d3ab72ced8e68fc3951d09ee4efe6a6be980b90926`. Any later edit to `pipeline.js` makes that hash stale
+again. Fix: re-run the command above with `--out benchmarks/results/validation-1.2.0.json` and check that only
+`pipelineSha256` changed. `tests/validation-run.test.mjs` prints a NOTE when the hashes differ.
+
+**Regression test.** `node --test tests/validation-run.test.mjs` regenerates seed 11 × {baseline, touching} into a temp dir,
+runs otsu+dtws and otsu+cc, and compares every row with `benchmarks/results/validation-<pipelineVersion>.json` (now 1.2.0).
+The comparison covers label hash, objF1, DSB, Dice, IoU, merges, splits and counts. It is keyed on `pipelineVersion`, not on
+`pipelineSha256`, so an additive edit cannot silently disable it, as the earlier hash-keyed check would have done. The test
+asserts that the file exists and that no row was skipped. Output: `# compared 4 rows with benchmarks/results/validation-1.2.0.json`,
+`ok 1`, `# skipped 0`.
+
 ## 2. Tuning-set decisions (seeds 21–23; test seeds not touched)
 
 Two open questions from the 1.1.0 review: (a) D18 (top-hat opening estimated on a Gaussian σ2 copy) on or off; (b) D13
@@ -46,13 +79,20 @@ preprocessing octagon pattern `alternate` (shipped) or `regular`. 2 × 2 factori
 `js/vision/pipeline.js` (B: the `cv.GaussianBlur(src, bg, …TOPHAT_EST_SIGMA…)` line → `src.copyTo(bg);`; C: `octagonOpenInPlace(cv,
 bg, r, 'alternate', kc, kr)` → `'regular'`; D: both; A: none), writes them to `os.tmpdir()/msrl-tuning-variants/pipeline_X.cjs`
 and checks each SHA-256 against the `pipelineSha256` recorded in `tuning_X.json` (base `0194ac9f…3ec1`, B `8f5c3c2a…cff8`,
-C `eb03c00d…9614`, D `2f33f00c…f564`); it stops if `pipeline.js` has changed since phase 1.
+C `eb03c00d…9614`, D `2f33f00c…f564`). **Base file:** phase 1 ran on pipeline 1.1.0, which is `js/vision/pipeline.js` at commit
+`b47b27daf8ae669e2c7a764152c2eed65807e548`. The file is unchanged from there until `268e145` and differs in 1.2.0. The script
+therefore reads the base from git by default (`git show b47b27d:js/vision/pipeline.js`; needs full history, not a shallow
+clone). With that base, the recorded hashes and the committed files reproduce byte-for-byte. `--base working` derives the
+variants from the working-tree file instead. The same substitutions still apply exactly once, but the hashes differ, so the
+script stops unless `--allow-drift` is given. Measured 2026-12-04: with `--base working --allow-drift --run` (working tree
+`57411070…`, pipeline 1.2.0), all four outputs differ from the committed files **only** in `pipelineVersion` and
+`pipelineSha256`. Every metric is identical, so the phase-1 decision also holds for 1.2.0 [measured, synthetic, tuning].
 
 | step | command |
 |---|---|
 | data | `python3 tests/fixtures/generate.py --validation` (tuning seeds 21–23 are in `benchmarks/data/`) |
 | derive + check hashes | `node benchmarks/tuning-variants.mjs` |
-| run + compare | `node benchmarks/tuning-variants.mjs --run` (≈ 4 min), which calls, per variant, `node benchmarks/run-validation.mjs --split tuning --pipeline <tmp copy> --pipeline-desc "<repo-relative description>" --label variant-X --no-alpha-sweep --bootstrap 2000 --out <tmp>/tuning_X.json` and compares the output byte-for-byte with the committed file |
+| run + compare | `node benchmarks/tuning-variants.mjs --run` (≈ 4 min; 2026-12-04: A–D byte-identical, exit 0), which calls, per variant, `node benchmarks/run-validation.mjs --split tuning --pipeline <tmp copy> --pipeline-desc "<repo-relative description>" --label variant-X --no-alpha-sweep --bootstrap 2000 --out <tmp>/tuning_X.json` and compares the output byte-for-byte with the committed file |
 
 `--pipeline` is refused on the test split (default split), so a variant can never be scored on test seeds.
 `--pipeline-desc` stores a repo-relative description in `pipelineFile` instead of the temp path (audit M12). The committed files
@@ -94,7 +134,7 @@ Not decisive under the rule, but material for the non-default configs (per-condi
   1.000 with and without D18 (DSB 0.953 vs 0.945); touching objF1 0.815 (D18) vs 0.834 (no D18), the same direction as the
   touching_s1 observation but within seed-to-seed SD (0.031–0.040).
 
-## 3. Headline results (test split, pipeline 1.1.0 as shipped)
+## 3. Headline results (test split, pipeline 1.1.0 as shipped; identical in 1.2.0)
 
 * **docs/23 acceptance (baseline condition): met.** Best pipeline objF1 1.000 and count error 0 (|error| ≤ 5 % required) —
   otsu+cc and otsu+dtws tie at objF1 1.000, DSB 1.000 on all 3 seeds. DSB = 1 means every matched IoU > 0.95; on
