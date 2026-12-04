@@ -72,6 +72,18 @@ async function analyzeAndSave(name) {
   return { img, count };
 }
 
+// SYNTHETIC 4096 x 4096 image (400 deterministic discs) used to make jobs slow enough to interrupt / to grow the Wasm heap.
+const addBig4096 = (pid, name) => dbCall(async a => {
+  const db = await import('/js/db.js');
+  const c = document.createElement('canvas'); c.width = c.height = 4096; const g = c.getContext('2d');
+  g.fillStyle = '#141414'; g.fillRect(0, 0, 4096, 4096); g.fillStyle = '#dcdcdc';
+  let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 400; i++) { g.beginPath(); g.arc(60 + rnd() * 3976, 60 + rnd() * 3976, 14 + rnd() * 10, 0, 6.2832); g.fill(); }
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return (await db.addImage({ projectId: a.pid, blob, name: a.name, width: 4096, height: 4096, metadata: { modality: 'Fluorescence', polarity: 'Bright objects on dark', notes: 'SYNTHETIC 4096 x 4096 e2e image', synthetic: true } })).id;
+}, { pid, name });
+const setMaxSide4096 = () => page.locator('#view select').evaluateAll(sels => { const s = sels.find(x => [...x.options].some(o => o.value === '4096')); s.value = '4096'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+
 // ----------------------------------------------------------------------------------------------- scenarios
 await scenario('app loads: shell, landmarks, single h1, limitations notice, no console errors or CSP violations', async () => {
   await goto('#/');
@@ -326,6 +338,157 @@ await scenario('archive: no literal "null", anchors focus their h2, history filt
   assert(rec.includes('Cancel current job') && rec.includes('Restart image engine') && rec.includes('Last engine restart'), 'recovery section');
   await page.getByLabel('Filter by action').selectOption('analyse');
   assert((await page.locator('#history button:has-text("Reproduce")').count()) > 0, 'analysis rows offer Reproduce');
+});
+
+await scenario('recovery: Clear temporary processing resources reports heap before/after, restarts the worker, leaves every project intact', async () => {
+  const snap = () => dbCall(async () => { const db = await import('/js/db.js'); const o = { projects: 0, images: 0, analyses: 0, annotations: 0, shas: [] }; for (const p of await db.listProjects()) { o.projects++; o.analyses += (await db.listAnalyses({ projectId: p.id })).length; for (const i of await db.listImages(p.id)) { o.images++; o.shas.push(i.sha256); o.annotations += (await db.listAnnotations(i.id)).length; } } o.shas.sort(); return o; });
+  const big = await addBig4096(projectId, 'e2e-heap-4096.png');
+  await route(`#/analyze/${big}`); await waitReady(); await setMaxSide4096();   // a 4096 px job grows the Wasm heap
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 120000 });
+  const before = await snap();
+  await route('#/archive'); await waitReady();
+  const heapLine = await page.locator('#recovery').innerText();
+  assert(/Engine memory \(Wasm heap\): \d+ MB/.test(heapLine), `heap shown before clearing: ${heapLine.slice(0, 160)}`);
+  const btn = page.getByRole('button', { name: 'Clear temporary processing resources' });
+  assert((await btn.count()) === 1, 'Clear temporary processing resources button present in Archive > Recovery');
+  await btn.click();
+  const out = page.locator('[data-testid="clear-resources-result"]');
+  await page.waitForFunction(() => /Wasm heap\): \d+ MB before, \d+ MB after/.test(document.querySelector('[data-testid="clear-resources-result"]').textContent), null, { timeout: 60000 });
+  const m = /(\d+) MB before, (\d+) MB after/.exec(await out.innerText());
+  assert(Number(m[2]) < Number(m[1]) && Number(m[2]) > 0, `heap after (${m[2]} MB) is reported and smaller than before (${m[1]} MB)`);
+  console.log(`      Wasm heap: ${m[1]} MB before, ${m[2]} MB after clearing (measured in this run)`);
+  await waitReady();
+  assert(/Ready|Storage/.test(await page.locator('#status-pill').innerText()), 'worker ready after clearing');
+  assert(/Last engine restart: .*temporary resources cleared by you/.test(await page.locator('#recovery').innerText()), 'restart recorded with its reason');
+  const after = await snap();
+  assert(JSON.stringify(before) === JSON.stringify(after), `IndexedDB untouched (projects/images/analyses/annotations/SHA-256): ${JSON.stringify({ ...before, shas: before.shas.length })} vs ${JSON.stringify({ ...after, shas: after.shas.length })}`);
+  // the engine works again
+  const img = await imageByName('baseline_s1.png');
+  await route(`#/analyze/${img.id}`); await waitReady();
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 90000 });
+  assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'analysis runs after the worker was restarted');
+  await dbCall(async id => { const db = await import('/js/db.js'); await db.deleteImage(id); }, big);   // test clean-up of the synthetic image
+});
+
+await scenario('recovery: reload mid-job shows "interrupted" banner; Re-run restores the configuration and completes; Discard clears it', async () => {
+  const big = await addBig4096(projectId, 'e2e-big-4096.png');
+  await route(`#/analyze/${big}`); await waitReady();
+  // full resolution (maxSide 4096) so the job is slow enough to be interrupted
+  await setMaxSide4096();
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await page.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'processing' || document.getElementById('status-pill').dataset.state === 'stalled', null, { timeout: 30000 });
+  const desc = await page.evaluate(() => JSON.parse(localStorage.getItem('msrl.activeJob') || 'null'));
+  assert(desc && desc.imageId === big && desc.config.maxSide === 4096 && /^[0-9a-f]{64}$/.test(desc.configHash) && desc.startedAt, `job descriptor persisted while running: ${JSON.stringify(desc && { imageId: desc.imageId, maxSide: desc.config.maxSide, hash: String(desc.configHash).slice(0, 8) })}`);
+  assert(JSON.stringify(desc).length < 20000, `descriptor is small (${JSON.stringify(desc).length} bytes)`);
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 15000 });
+  const banner = page.locator('[data-banner="job-interrupted"]');
+  await banner.waitFor({ timeout: 15000 });
+  const bt = await banner.innerText();
+  assert(/analysis of .e2e-big-4096\.png. was interrupted/i.test(bt) && /Re-run/.test(bt) && /Discard/.test(bt), `banner text: ${bt.replace(/\s+/g, ' ')}`);
+  assert(/Troubleshooting guide/.test(bt), 'banner links to the troubleshooting guide');
+  assert((await dbCall(async () => { const db = await import('/js/db.js'); let n = 0; for (const p of await db.listProjects()) for (const i of await db.listImages(p.id)) if (i.name === 'e2e-big-4096.png') n++; return n; })) === 1, 'original image still stored after the interruption');
+  await banner.getByRole('button', { name: 'Re-run' }).click();
+  await page.waitForFunction(id => location.hash === `#/analyze/${id}`, big, { timeout: 10000 });
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 175000 });
+  const restored = await page.locator('#view select').evaluateAll(sels => { const s = sels.find(x => [...x.options].some(o => o.value === '4096')); return s ? s.value : null; });
+  assert(restored === '4096', `Re-run restored maxSide 4096 (select value ${restored})`);
+  assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'Re-run completed with objects (SYNTHETIC image)');
+  assert((await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null, 'descriptor cleared on success');
+  assert((await page.locator('[data-banner="job-interrupted"]').count()) === 0, 'banner gone after Re-run');
+  // Discard path (a stale descriptor, as left by a closed tab)
+  await page.evaluate(id => localStorage.setItem('msrl.activeJob', JSON.stringify({ v: 1, runId: 'x', tab: 'other-tab', imageId: id, imageName: 'e2e-big-4096.png', config: { maxSide: 1024 }, configHash: null, startedAt: new Date().toISOString(), heartbeat: 0 })), big);
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 15000 });
+  await page.locator('[data-banner="job-interrupted"]').waitFor({ timeout: 15000 });
+  await page.locator('[data-banner="job-interrupted"]').getByRole('button', { name: 'Discard' }).click();
+  assert((await page.locator('[data-banner="job-interrupted"]').count()) === 0 && (await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null, 'Discard removes the banner and the descriptor');
+  // a live descriptor of another tab (fresh heartbeat) is not reported as interrupted
+  await page.evaluate(id => localStorage.setItem('msrl.activeJob', JSON.stringify({ v: 1, runId: 'y', tab: 'other-tab', imageId: id, imageName: 'x', config: { maxSide: 1024 }, heartbeat: Date.now() })), big);
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 15000 });
+  assert((await page.locator('[data-banner="job-interrupted"]').count()) === 0, 'another tab\'s running job is not shown as interrupted');
+  await page.evaluate(() => localStorage.removeItem('msrl.activeJob'));
+  await dbCall(async id => { const db = await import('/js/db.js'); await db.deleteImage(id); }, big);   // test clean-up of the synthetic image
+});
+
+await scenario('recovery: delete image / delete project / reset all offer "Export first" and never delete without confirmation', async () => {
+  const img = await imageByName('sparse_s1.png');
+  await route(`#/project/${projectId}`);
+  // image with dependents (it has analyses and a reference mask): confirm dialog with Export first; Cancel deletes nothing
+  await page.getByRole('button', { name: 'More actions for sparse_s1.png' }).click();
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  const dlg = page.getByRole('dialog', { name: /^Delete “sparse_s1\.png”\?/ }); await dlg.waitFor();
+  assert(/also deletes \d+ analys[ie]s?, \d+ annotations? and \d+ validations?/.test(await dlg.innerText()), 'dialog lists the dependents that go with the image');
+  assert((await dlg.getByRole('button', { name: 'Export first' }).count()) === 1, 'delete-image dialog offers Export first');
+  assert(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'destructive dialog focuses Cancel');
+  const [dl1] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Export first' }).click()]);
+  assert(/\.msrl\.json$/.test(dl1.suggestedFilename()), `delete-image Export first downloads a package (${dl1.suggestedFilename()})`);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  assert((await imageByName('sparse_s1.png')) && (await imageByName('sparse_s1.png')).id === img.id, 'cancelling the dialog deleted nothing');
+  // an image without dependents is confirmed too (no deferred "undo" deletion of originals)
+  await dbCall(async pid => { const db = await import('/js/db.js'); const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d').fillRect(0, 0, 8, 8); const blob = await new Promise(r => c.toBlob(r, 'image/png')); await db.addImage({ projectId: pid, blob, name: 'e2e-lonely.png', width: 16, height: 16, metadata: { synthetic: true } }); }, projectId);
+  await route('#/'); await route(`#/project/${projectId}`);
+  await page.getByRole('button', { name: 'More actions for e2e-lonely.png' }).click();
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  const d2 = page.getByRole('dialog', { name: /^Delete “e2e-lonely\.png”\?/ }); await d2.waitFor();
+  assert((await imageByName('e2e-lonely.png')) !== undefined, 'image still stored while the confirmation is open');
+  await d2.getByRole('button', { name: 'Cancel' }).click();
+  assert((await imageByName('e2e-lonely.png')) !== undefined, 'Cancel keeps the image');
+  await page.getByRole('button', { name: 'More actions for e2e-lonely.png' }).click();
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  await page.getByRole('dialog', { name: /^Delete “e2e-lonely\.png”\?/ }).getByRole('button', { name: 'Delete Image' }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-image-id]') || ![...document.querySelectorAll('[data-image-id] a')].some(a => a.textContent === 'e2e-lonely.png'));
+  assert((await imageByName('e2e-lonely.png')) === undefined, 'confirmed delete removed the image');
+  // project: Export first
+  await page.getByRole('button', { name: 'More actions for E2E demo' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const pd = page.getByRole('dialog', { name: /^Delete “E2E demo”\?/ }); await pd.waitFor();
+  assert((await pd.getByRole('button', { name: 'Export first' }).count()) === 1, 'delete-project dialog offers Export first');
+  const [dl2] = await Promise.all([page.waitForEvent('download'), pd.getByRole('button', { name: 'Export first' }).click()]);
+  assert(/\.msrl\.json$/.test(dl2.suggestedFilename()), `delete-project Export first downloads a package (${dl2.suggestedFilename()})`);
+  await pd.getByRole('button', { name: 'Cancel' }).click();
+  assert((await imageByName('sparse_s1.png')) !== undefined, 'cancelled project delete kept the data');
+  // Reset dialog: Export all projects downloads one package per project
+  await route('#/archive');
+  await page.getByRole('button', { name: 'Reset database…' }).click();
+  const rd = page.getByRole('dialog', { name: 'Reset database?' }); await rd.waitFor();
+  const n = await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; });
+  const files = [];
+  page.on('download', d => files.push(d.suggestedFilename()));
+  await rd.getByRole('button', { name: 'Export all projects' }).click();
+  await rd.getByText(/^Exported \d+ projects?\./).waitFor({ timeout: 90000 });
+  await page.waitForTimeout(500);
+  assert(files.length === n && files.every(f => /\.msrl\.json$/.test(f)), `Export all projects produced ${files.length} package(s) for ${n} project(s)`);
+  await rd.getByRole('button', { name: 'Cancel' }).click();
+  assert((await dbCall(async () => { const db = await import('/js/db.js'); return (await db.listProjects()).length; })) === n, 'nothing deleted by exporting or cancelling');
+});
+
+await scenario('recovery: troubleshooting guide is linked from Troubleshooting, Archive > Recovery and the engine-error banner and resolves (HTTP 200)', async () => {
+  const hrefs = {};
+  await route('#/troubleshooting');
+  hrefs.page = await page.locator('[data-testid="trouble-guide"] a[href$="troubleshooting.md"]').getAttribute('href');
+  await route('#/archive');
+  hrefs.recovery = await page.locator('#recovery a[href$="troubleshooting.md"]').getAttribute('href');
+  // engine-error banner: render the real StatusController with a worker error in a scratch container
+  hrefs.banner = await page.evaluate(async () => {
+    const { StatusController } = await import('/js/ui/status.js');
+    const mk = () => { const d = document.createElement('div'); document.body.append(d); return d; };
+    const els = { pill: document.createElement('button'), popover: mk(), live: mk(), alert: mk(), notices: mk(), toasts: mk() };
+    document.body.append(els.pill);
+    const sc = new StatusController(els, {});
+    sc.fail('worker', { message: 'e2e simulated crash', stage: 'threshold' });
+    const a = els.notices.querySelector('[data-banner="engine-error"] a[href$="troubleshooting.md"]');
+    const href = a ? a.getAttribute('href') : null;
+    for (const e of Object.values(els)) e.remove();
+    return href;
+  });
+  for (const [where, href] of Object.entries(hrefs)) {
+    assert(href && href === hrefs.page, `${where}: link present (${href})`);
+    const resp = await page.request.get(new URL(href, page.url()).href);
+    assert(resp.status() === 200, `${where}: ${href} -> HTTP ${resp.status()}`);
+    assert(/markdown|text\/plain/.test(resp.headers()['content-type'] || ''), `${where}: content-type ${resp.headers()['content-type']}`);
+    assert((await resp.text()).length > 200, `${where}: guide has content`);
+  }
 });
 
 await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {

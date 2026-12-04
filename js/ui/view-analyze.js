@@ -35,6 +35,11 @@ export async function mount(ctx, route, root) {
   let initPreset = DEFAULT_PRESET, initCfg = null;
   if (ctx.handoff && ctx.handoff.imageId === image.id && ctx.handoff.presetId) { initPreset = ctx.handoff.presetId; }
   initCfg = presetConfig(initPreset, { umPerPixel: um });
+  // Recovery hand-off ("Re-run" of an interrupted analysis): restore its exact configuration, then run it once the engine is ready.
+  let autorun = false;
+  if (ctx.handoff && ctx.handoff.imageId === image.id && ctx.handoff.config) {
+    try { initCfg = P().normalizeConfig(ctx.handoff.config); initCfg.calibration.umPerPixel = um; initPreset = matchPreset(initCfg, initCfg) || initPreset; autorun = !!ctx.handoff.autorun; } catch { /* invalid stored config: fall back to the preset */ }
+  }
   ctx.handoff = null;
 
   const params = createParams({
@@ -164,7 +169,7 @@ export async function mount(ctx, route, root) {
     const v = (() => { try { return { ok: true, config: P().normalizeConfig(c) }; } catch (e) { return { ok: false, message: e.message }; } })();
     if (!v.ok) { cfgErr.textContent = v.message; cfgErr.hidden = false; params.openAdvanced(); return; }
     cfgErr.hidden = true; running = true; ctx.acknowledge();
-    const out = await runAnalysis(ctx, { blob: image.blob, config: v.config, title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: o => run(o) });
+    const out = await runAnalysis(ctx, { blob: image.blob, config: v.config, title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: o => run(o), imageId: image.id, imageName: image.name });
     running = false;
     if (out.result) {
       const res = out.result;
@@ -288,6 +293,9 @@ export async function mount(ctx, route, root) {
   const onKey = ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && !(ev.target && ev.target.tagName === 'TEXTAREA')) { ev.preventDefault(); runGate.btn.click(); } };
   document.addEventListener('keydown', onKey); disposers.push(() => document.removeEventListener('keydown', onKey));
   renderHistory();
+  // release cached overlay canvases when the user clears temporary processing resources (Archive › Recovery)
+  disposers.push(ctx.addReleaser(() => viewer.releaseCaches()));
+  if (autorun) { st.announce('Re-running the interrupted analysis with its saved settings.'); ctx.vc.init().then(() => run()).catch(() => { /* engine error is shown by the status pill */ }); }
 
   return {
     title: `Analyze — ${name}`, crumbs: [{ label: 'Projects', href: '#/' }, { label: 'Project', href: `#/project/${image.projectId}` }, { label: name }, { label: 'Analyze' }],

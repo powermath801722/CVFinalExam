@@ -7,6 +7,7 @@ import { Router, parseHash } from './router.js';
 import { StatusController } from './ui/status.js';
 import { h, clear, userText, cleanText } from './ui/dom.js';
 import { checkHeap } from './ui/jobs.js';
+import { interruptedJob, clearJob, clearTemporaryResources, TROUBLESHOOTING_URL } from './ui/recovery.js';
 
 const APP_TITLE = 'MicroScope Research Lab';
 const $ = id => document.getElementById(id);
@@ -39,10 +40,12 @@ const ctx = {
   qcCache: new Map(), imageCount: null,
   currentImage: null, currentProjectId: null,
   _statusListeners: new Set(), _pageHide: [],
+  releasers: new Set(),   // views register page-side cache releasers (overlay canvases, …) for "Clear temporary processing resources"
   navigate(hash) { router.go(hash); },
   reload() { return router.resolve(); },
   onStatus(fn) { this._statusListeners.add(fn); return () => this._statusListeners.delete(fn); },
   addPageHide(fn) { this._pageHide.push(fn); },
+  addReleaser(fn) { this.releasers.add(fn); return () => this.releasers.delete(fn); },
   acknowledge() { this.status.acknowledge(); },
   markHasData() { try { localStorage.setItem(HAD_DATA, '1'); } catch { /* storage unavailable */ } },
   setImageCount(n) { this.imageCount = n; },
@@ -54,10 +57,33 @@ const ctx = {
   setCurrentProject(id) { this.currentProjectId = id; db.setSetting('ui.currentProjectId', id).catch(() => {}); updateNav(); },
   async refreshStorage() { try { this.status.setStorage(await db.storageInfo()); } catch { /* estimate unsupported */ } },
   cancelJob() { this.status.userCancel(); this.vc.cancel(); },
-  async restartEngine() {
+  async restartEngine(reason = 'restarted by you') {
     this.status.clearError();
-    this.lastRestart = { time: new Date().toISOString(), reason: 'restarted by you' };
+    this.lastRestart = { time: new Date().toISOString(), reason };
+    this._restartReason = reason;   // the client's own 'recovering' notification must not overwrite why the user restarted
     try { this.vc.restart(); await this.vc.init(); this.status.setEngineInfo(this.vc.info); checkHeap(this); } catch { /* state + error are reported through onClientState */ }
+    finally { this._restartReason = null; }
+  },
+  /** Recovery: release page caches and restart the worker (frees the Wasm heap). Never touches IndexedDB. */
+  clearResources() { return clearTemporaryResources(this); },
+  /** Interrupted-analysis recovery (descriptor in localStorage, see js/ui/recovery.js). */
+  interruptedJob() { return this.status.busy ? null : interruptedJob(); },
+  syncInterrupted() {
+    const d = this.interruptedJob();
+    if (!d) { status.setBanner('job-interrupted', null); return null; }
+    const name = cleanText(d.imageName || 'an image', 60);
+    status.setBanner('job-interrupted', { tone: 'warning', title: 'Analysis interrupted', text: `An analysis of “${name}” was interrupted (the page was closed or reloaded, or the engine stopped). Nothing was saved from it and your stored data is unchanged.`,
+      actions: [{ label: 'Re-run', onClick: () => this.rerunInterrupted() }, { label: 'Discard', onClick: () => this.discardInterrupted() }, { label: 'Troubleshooting guide', href: TROUBLESHOOTING_URL }] });
+    return d;
+  },
+  discardInterrupted() { clearJob(); status.setBanner('job-interrupted', null); status.announce('Interrupted analysis discarded.'); for (const f of [...this._statusListeners]) { try { f(status); } catch (e) { console.error(e); } } },
+  async rerunInterrupted() {
+    const d = interruptedJob(); if (!d) { status.setBanner('job-interrupted', null); return; }
+    const img = await db.getImage(d.imageId).catch(() => null);
+    if (!img) { clearJob(); status.setBanner('job-interrupted', null); status.toast({ tone: 'error', title: 'Cannot re-run', body: 'The image of this analysis is no longer in the archive.' }); return; }
+    status.setBanner('job-interrupted', null);
+    this.handoff = { imageId: d.imageId, config: d.config, autorun: true };
+    this.navigate(`#/analyze/${encodeURIComponent(d.imageId)}`);
   },
 };
 
@@ -72,7 +98,7 @@ const status = new StatusController(els, {
 });
 ctx.status = status;
 
-ctx.vc = new VisionClient({ onState: (state, detail) => { status.onClientState(state, detail); if (state === 'recovering') ctx.lastRestart = { time: new Date().toISOString(), reason: (detail && detail.reason) || 'engine recovered' }; if (state === 'ready') { status.setEngineInfo(ctx.vc.info); checkHeap(ctx); } } });
+ctx.vc = new VisionClient({ onState: (state, detail) => { status.onClientState(state, detail); if (state === 'recovering') ctx.lastRestart = { time: new Date().toISOString(), reason: ctx._restartReason || (detail && detail.reason) || 'engine recovered' }; if (state === 'ready') { status.setEngineInfo(ctx.vc.info); checkHeap(ctx); } } });
 
 // ------------------------------------------------------------------------------------------------ router
 let viewHandle = null, token = 0, lastRoute = null;
@@ -221,6 +247,7 @@ async function start() {
   ctx.vc.init().catch(() => { /* surfaced through onClientState('error') */ });
   const ok = await openDatabase();
   if (ok) { await restoreContext(); await detectEviction(); ctx.refreshStorage(); }
+  ctx.syncInterrupted();
   router.start();
 }
 start();

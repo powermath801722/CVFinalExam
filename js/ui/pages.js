@@ -997,6 +997,7 @@ export const RESOURCES = [
       { title: 'Original project guide', url: GUIDE_URL, note: 'The course guide this project started from.' },
       { title: 'Literature review (51 verified publications)', url: DOCS + '19-literature-review.md', note: 'Annotated bibliography with DOIs.' },
       { title: 'Citation verification log', url: DOCS + '19b-citation-verification-log.md', note: 'How each citation and dataset licence was checked.' },
+      { title: 'Troubleshooting and recovery guide', url: DOCS + 'troubleshooting.md', note: 'Symptoms, causes, safe reproduction, DevTools steps and recovery for each failure category.' },
     ],
   },
   {

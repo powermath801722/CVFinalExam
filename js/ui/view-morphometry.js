@@ -57,7 +57,7 @@ export async function mount(ctx, route, root) {
     const cfg = presetConfig(DEFAULT_PRESET, { umPerPixel: image.metadata.umPerPixel || null });
     if (needsInvert(image.metadata)) cfg.invert = true;
     ctx.acknowledge();
-    const out = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow() });
+    const out = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow(), imageId: image.id, imageName: image.name });
     if (out.result) {
       source = { label: 'Current run (unsaved)', objects: out.result.objects };
       st.completeJob(`Analysis complete: ${fmt.int(out.result.count)} objects measured in ${fmt.secs(Object.values(out.result.timings || {}).reduce((s, v) => s + (v || 0), 0))} s. Units: ${unitNote(image)}.`);

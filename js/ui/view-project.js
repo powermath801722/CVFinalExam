@@ -5,7 +5,7 @@ import { pageHeader, emptyState, actionButton, linkButton, loadingBlock, errorBl
 import { openDialog } from './dialogs.js';
 import { menuButton } from './menu.js';
 import { importFiles, thumbCanvas } from './images.js';
-import { addSamples } from './actions.js';
+import { addSamples, exportToFile } from './actions.js';
 import { exportDialog, deleteDialog, renameDialog } from './view-projects.js';
 
 const MODALITY = ['Fluorescence', 'Brightfield', 'Phase contrast', 'DIC', 'Other'];
@@ -181,22 +181,22 @@ export async function mount(ctx, route, root) {
     const deps = { a: 0, n: 0, v: 0 };
     try { deps.a = (await db.listAnalyses({ imageId: img.id })).length; deps.n = (await db.listAnnotations(img.id)).length; deps.v = (await db.listValidations({ imageId: img.id })).length; } catch (e) { ctx.status.failFrom(e, { verb: 'read' }); return; }
     const nm = cleanText(img.name, 50);
-    if (deps.a + deps.n + deps.v > 0) {
-      const api = openDialog({ title: `Delete “${nm}”?`, destructive: true, opener,
-        body: h('p', { text: `This also deletes ${plural(deps.a, 'analysis', 'analyses')}, ${plural(deps.n, 'annotation')} and ${plural(deps.v, 'validation')} of this image.` }),
-        buttons: [{ label: 'Cancel', value: null, autofocus: true }, { label: 'Delete Image', kind: 'destructive', value: 'del', onClick: async () => { try { await db.deleteImage(img.id); } catch (e) { ctx.status.failFrom(e, { verb: 'delete' }); return false; } return undefined; } }],
-        onClose: v => { if (v === 'del') { ctx.status.announce(`Image “${nm}” deleted.`); load().then(() => listHeading.focus()); ctx.refreshStorage(); } } });
-      return api;
-    }
-    // undoable pattern (§8.1)
-    const idx = visible().findIndex(i => i.id === img.id);
-    hidden.add(img.id); selected.delete(img.id); renderList(); renderInspector();
-    const next = visible()[idx] || visible()[idx - 1];
-    const target = next ? listHost.querySelector(`[data-image-id="${next.id}"] a`) : listHeading;
-    if (target) target.focus();
-    await deferrer.defer({ message: `Image “${nm}” deleted.`, undoLabel: 'Undo Delete Image', host: undoHost,
-      commit: async () => { await db.deleteImage(img.id); hidden.delete(img.id); images = images.filter(i => i.id !== img.id); },
-      onUndo: () => { hidden.delete(img.id); renderList(); renderInspector(); const a = listHost.querySelector(`[data-image-id="${img.id}"] a`); if (a) a.focus(); } });
+    // Originals are never deleted without an explicit confirmation (no deferred "undo" deletion): confirm dialog, with Export first.
+    const line = h('p', { class: 'text-small', role: 'status' });
+    const dep = deps.a + deps.n + deps.v > 0 ? ` This also deletes ${plural(deps.a, 'analysis', 'analyses')}, ${plural(deps.n, 'annotation')} and ${plural(deps.v, 'validation')} of this image.` : '';
+    const api = openDialog({ title: `Delete “${nm}”?`, destructive: true, opener,
+      body: h('div', { class: 'stack' }, h('p', { text: `This permanently deletes the original image “${nm}” from this browser.${dep} This cannot be undone.` }),
+        h('p', { text: 'Export the project first if you may need this image again.' }), line),
+      buttons: [
+        { label: 'Export first', value: 'export', onClick: async () => {
+          line.textContent = 'Export started. You can delete after it finishes.';
+          try { const r = await exportToFile(project.id, project.name); line.textContent = r.text; } catch (e) { line.textContent = ''; ctx.status.failFrom(e, { verb: 'read' }); }
+          return false;
+        } },
+        { label: 'Cancel', value: null, autofocus: true },
+        { label: 'Delete Image', kind: 'destructive', value: 'del', onClick: async () => { try { await db.deleteImage(img.id); } catch (e) { ctx.status.failFrom(e, { verb: 'delete' }); return false; } return undefined; } }],
+      onClose: v => { if (v === 'del') { ctx.status.announce(`Image “${nm}” deleted.`); selected.delete(img.id); load().then(() => listHeading.focus()); ctx.refreshStorage(); } } });
+    return api;
   }
 
   // ------------------------------------------------------------------ metadata inspector

@@ -2,6 +2,7 @@
 // Page content lives in js/ui/pages.js (owner: Scribe); this file only lays it out and adds navigation.
 import { h } from './dom.js';
 import { linkButton } from './common.js';
+import { TROUBLESHOOTING_URL } from './recovery.js';
 import { PAGE_ORDER, getPage, renderPage, renderResources, REPO_URL } from './pages.js';
 
 function pageNav(current) {
@@ -56,6 +57,7 @@ export async function mountTroubleshooting(ctx, route, root) {
   const h1 = h('h1', { class: 'page-header__title', tabindex: '-1', text: 'Troubleshooting' });
   root.append(pageNav('troubleshooting'), h('div', { class: 'page-header' }, h('div', null, h1, h('p', { class: 'page-header__subtitle', text: 'Common problems and what to do. Nothing here needs a server: the app runs entirely in your browser.' }))),
     h('div', { class: 'stack' }, TROUBLE.map(([q, items]) => h('details', { class: 'disclosure' }, h('summary', { text: q }), h('div', { class: 'disclosure__body' }, h('ul', { class: 'stack stack--sm' }, items.map(t => h('li', { text: t }))))))),
+    h('p', { class: 'text-small', 'data-testid': 'trouble-guide' }, 'The full ', h('a', { href: TROUBLESHOOTING_URL, target: '_blank', rel: 'noopener noreferrer', text: 'troubleshooting guide (docs/troubleshooting.md, opens in a new tab)' }), ' covers recovery step by step. Recovery tools (cancel, restart the engine, clear temporary resources, re-run an interrupted analysis) are in ', h('a', { href: '#/archive#recovery', text: 'Archive › Recovery' }), '.'),
     h('p', { class: 'text-small' }, 'Still stuck? See ', h('a', { href: REPO_URL, rel: 'noopener noreferrer', target: '_blank', text: 'the project repository' }), ' (opens in a new tab).'));
   return { title: 'Troubleshooting', crumbs: [{ label: 'Learn', href: '#/learn/about' }, { label: 'Troubleshooting' }], h1 };
 }

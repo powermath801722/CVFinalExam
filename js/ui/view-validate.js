@@ -106,7 +106,7 @@ export async function mount(ctx, route, root) {
     const cfg = presetConfig(DEFAULT_PRESET, { umPerPixel: image.metadata.umPerPixel || null });
     if (needsInvert(image.metadata)) cfg.invert = true;
     ctx.acknowledge();
-    const r = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow() });
+    const r = await runAnalysis(ctx, { blob: image.blob, config: P().normalizeConfig(cfg), title: `Analyzing “${name}”`, width: image.width, height: image.height, retry: () => runNow(), imageId: image.id, imageName: image.name });
     if (!r.result) { if (r.cancelled) { st.endJobSilently(); msg.textContent = 'Cancelled.'; } return; }
     try {
       const rec = await saveResult(ctx, { image, result: r.result, config: r.result.config || cfg });

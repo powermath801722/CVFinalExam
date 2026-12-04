@@ -1,6 +1,10 @@
 // js/ui/status.js — global status pill (state machine of docs/ux-flows.md §2), live regions, banners (§3), toasts.
 // Owner: Juno. One status surface; announcements throttled (§2.4): state change, stage change, job finish only.
 import { h, clear, fmt, cleanText, copyText } from './dom.js';
+import { TROUBLESHOOTING_URL } from './recovery.js';
+
+/** Banner action → button, or a link (opens in a new tab) when the action has an href. */
+const bannerAction = a => (a.href ? h('a', { class: 'btn btn--sm', href: a.href, target: '_blank', rel: 'noopener noreferrer', text: a.label }) : h('button', { type: 'button', class: 'btn btn--sm', text: a.label, on: { click: a.onClick } }));
 
 export const STAGE_LABELS = {
   decode: 'Reading image', channel: 'Selecting channel', background: 'Correcting background', denoise: 'Smoothing',
@@ -340,6 +344,7 @@ export class StatusController {
     const had = this.banners.has('engine-error');
     if (!engine) { if (had) this.setBanner('engine-error', null); return; }
     const actions = e.actions.map(id => this._actionButton(id)).filter(Boolean).map(btn => ({ label: btn.textContent, onClick: () => btn.click() }));
+    actions.push({ label: 'Troubleshooting guide', href: TROUBLESHOOTING_URL });
     const text = e.message + (this.copiedNote ? ` ${this.copiedNote}` : '');
     const prev = this.banners.get('engine-error');
     if (prev && prev.text === text && prev.title === 'Image engine problem') return;
@@ -377,7 +382,7 @@ export class StatusController {
     const root = this.els.notices;
     clear(root);
     for (const [id, b] of this.banners) {
-      const acts = (b.actions || []).map(a => h('button', { type: 'button', class: 'btn btn--sm', text: a.label, on: { click: a.onClick } }));
+      const acts = (b.actions || []).map(bannerAction);
       if (b.dismissible) acts.push(h('button', { type: 'button', class: 'btn btn--sm btn--ghost', text: 'Dismiss', 'aria-label': `Dismiss: ${b.title}`, on: { click: () => { const keys = [...this.banners.keys()], at = keys.indexOf(id); this.banners.delete(id); if (b.onDismiss) b.onDismiss(); this._renderBanners(); const next = this.els.notices.children[Math.min(at, this.els.notices.children.length - 1)]; const target = next && next.querySelector('button, a'); (target || document.querySelector('#view h1') || document.getElementById('main')).focus(); } } }));
       root.append(h('div', { class: `callout callout--${b.tone || 'info'}`, 'data-banner': id },
         h('span', { class: 'callout__icon', 'aria-hidden': 'true' }),

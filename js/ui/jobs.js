@@ -3,6 +3,7 @@ import * as db from '../db.js';
 import { labelsToPngBlob, pngBlobToLabels } from '../labels.js';
 import { sha256Hex } from '../provenance.js';
 import { describeConfig } from './presets.js';
+import { beginJob, isFatalJobError } from './recovery.js';
 
 const HEAP_WARN = 768 * 1048576;
 export const timeoutFor = config => (config && config.maxSide >= 4096 ? 180000 : 90000);
@@ -12,17 +13,23 @@ export const timeoutFor = config => (config && config.maxSide >= 4096 ? 180000 :
  *   { result } | { cancelled: true } | { error }   (the Error state is already shown for { error })
  * The job stays active on success: the caller MUST end it with status.completeJob(text) or status.endJobSilently().
  */
-export async function runAnalysis(ctx, { blob, config, title, width, height, retry }) {
+export async function runAnalysis(ctx, { blob, config, title, width, height, retry, imageId, imageName }) {
   const timeoutMs = timeoutFor(config);
   ctx.vc.timeoutMs = timeoutMs;
+  // Interrupted-analysis recovery: a small descriptor is kept while the job runs (cleared on success / cancel / non-fatal error).
+  const track = await beginJob({ imageId, imageName, config });
   ctx.status.startJob({ title, config, timeoutMs });
   try {
     const result = await ctx.vc.analyze(blob, config, { onProgress: p => ctx.status.progress(p) });
+    track.end(false);
     checkHeap(ctx);
     return { result };
   } catch (e) {
-    if (e && (e.reason === 'cancel' || e.reason === 'restart' || e.reason === 'dispose')) return { cancelled: true };
+    if (e && (e.reason === 'cancel' || e.reason === 'restart' || e.reason === 'dispose')) { track.end(false); return { cancelled: true }; }
+    const fatal = isFatalJobError(e);
+    track.end(fatal);
     ctx.status.failFrom(e, { width, height, stage: e && e.stage, timeoutS: Math.round(timeoutMs / 1000), name: title }, { retry });
+    if (fatal && ctx.syncInterrupted) ctx.syncInterrupted();
     return { error: e };
   }
 }
@@ -63,7 +70,7 @@ export async function loadAnalysisLabels(rec) {
 /** Re-run a saved config on the stored original and compare label hashes (J3). */
 export async function reproduce(ctx, rec, image) {
   const title = `Reproducing analysis #${String(rec.id).slice(0, 8)}`;
-  const out = await runAnalysis(ctx, { blob: image.blob, config: rec.config, title, width: image.width, height: image.height });
+  const out = await runAnalysis(ctx, { blob: image.blob, config: rec.config, title, width: image.width, height: image.height, imageId: image.id, imageName: image.name });
   if (!out.result) return out;
   const hash = await sha256Hex(out.result.labels);
   const identical = !!rec.outputHash && hash === rec.outputHash;

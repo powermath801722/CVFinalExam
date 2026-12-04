@@ -8,6 +8,7 @@ import { openDialog } from './dialogs.js';
 import { importFromFile, exportToFile } from './actions.js';
 import { reproduce } from './jobs.js';
 import { exportDialog } from './view-projects.js';
+import { TROUBLESHOOTING_URL, mb } from './recovery.js';
 
 export async function mount(ctx, route, root) {
   const st = ctx.status, disposers = [];
@@ -115,16 +116,38 @@ export async function mount(ctx, route, root) {
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: filterId, text: 'Filter by action' }), filterSel), table, histMsg);
   }
 
-  // ----- recovery
+  // ----- recovery (docs/troubleshooting.md)
   const recMsg = h('p', { class: 'text-small', role: 'status' });
+  const clearOut = h('p', { class: 'text-small', role: 'status', 'data-testid': 'clear-resources-result' });
   function renderRecovery() {
-    const busy = st.busy, lr = ctx.lastRestart;
+    const busy = st.busy, lr = ctx.lastRestart, job = ctx.interruptedJob();
     const cancelBtn = h('button', { type: 'button', class: 'btn', 'aria-disabled': busy ? 'false' : 'true', text: 'Cancel current job', on: { click: () => { if (!st.busy) { recMsg.textContent = 'No job is running.'; return; } ctx.cancelJob(); recMsg.textContent = 'Cancelling. The engine restarts; saved data is unchanged.'; } } });
     const restartBtn = h('button', { type: 'button', class: 'btn', text: 'Restart image engine', on: { click: async () => { recMsg.textContent = 'Restarting the image engine…'; await ctx.restartEngine(); recMsg.textContent = 'Image engine restarted.'; renderRecovery(); } } });
+    const clearBtn = h('button', { type: 'button', class: 'btn', 'aria-disabled': busy ? 'true' : 'false', text: 'Clear temporary processing resources', on: { click: async ev => {
+      if (st.busy) { recMsg.textContent = 'An analysis is running. Cancel it first.'; return; }
+      const b = ev.currentTarget; b.setAttribute('aria-busy', 'true'); recMsg.textContent = 'Clearing temporary resources and restarting the image engine…';
+      try {
+        const r = await ctx.clearResources();
+        if (!r.ok) { recMsg.textContent = r.reason || 'Could not clear resources.'; clearOut.textContent = ''; }
+        else {
+          recMsg.textContent = 'Temporary resources cleared and the image engine restarted. Saved projects, images, annotations and analyses were not touched.';
+          clearOut.textContent = `Engine memory (Wasm heap): ${mb(r.before)} before, ${mb(r.after)} after. ${plural(r.released, 'cached item')} released in this page.`;
+          st.announce(recMsg.textContent);
+        }
+      } finally { b.removeAttribute('aria-busy'); renderRecovery(); }
+    } } });
+    const heap = ctx.vc && ctx.vc.info && ctx.vc.info.heap;
+    const interrupted = job ? h('div', { class: 'callout callout--warning', role: 'group', 'aria-label': 'Interrupted analysis', 'data-testid': 'interrupted-job' }, h('span', { class: 'callout__icon', 'aria-hidden': 'true' }),
+      h('div', { class: 'callout__body stack stack--sm' }, h('div', { class: 'callout__title', text: 'Analysis interrupted' }),
+        h('p', { text: `An analysis of “${cleanText(job.imageName || 'an image', 60)}” was interrupted (started ${fmt.date(job.startedAt)}). Nothing was saved from it.` }),
+        h('div', { class: 'cluster' }, actionButton('Re-run', () => ctx.rerunInterrupted(), 'btn btn--sm btn--primary'), actionButton('Discard', () => { ctx.discardInterrupted(); renderRecovery(); }, 'btn btn--sm')))) : null;
     mountNodes(recoveryHost, heading('ar-rec-h', 'Recovery'),
-      h('p', { class: 'text-small', text: 'If an analysis hangs or the engine misbehaves, cancel it or restart the engine. Your stored images and analyses are not affected.' }),
-      h('div', { class: 'cluster' }, cancelBtn, restartBtn), busy ? null : h('p', { class: 'field__hint', text: 'No job is running.' }),
-      h('p', { class: 'text-small', text: lr ? `Last engine restart: ${fmt.date(lr.time)} (${lr.reason}).` : 'Last engine restart: none in this session.' }), recMsg);
+      h('p', { class: 'text-small', text: 'If an analysis hangs or the engine misbehaves, cancel it, restart the engine, or clear temporary processing resources. Your stored images, annotations and analyses are never deleted by these actions.' }),
+      interrupted,
+      h('div', { class: 'cluster' }, cancelBtn, restartBtn, clearBtn), busy ? null : h('p', { class: 'field__hint', text: 'No job is running.' }),
+      h('p', { class: 'text-small', text: `Engine memory (Wasm heap): ${Number.isFinite(heap) ? mb(heap) : 'not reported yet'}. It cannot shrink while the engine runs; restarting the engine releases it.` }), clearOut,
+      h('p', { class: 'text-small', text: lr ? `Last engine restart: ${fmt.date(lr.time)} (${lr.reason}).` : 'Last engine restart: none in this session.' }), recMsg,
+      h('p', { class: 'text-small' }, 'More help: ', h('a', { href: TROUBLESHOOTING_URL, target: '_blank', rel: 'noopener noreferrer', text: 'Troubleshooting guide (opens in a new tab)' }), ' · ', h('a', { href: '#/troubleshooting', text: 'Troubleshooting in the app' })));
   }
   disposers.push(ctx.onStatus(() => renderRecovery()));
 

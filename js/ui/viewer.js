@@ -183,6 +183,12 @@ export function createViewer({ alt, onPick = () => {}, onNext = () => {}, onTogg
       if (st.result && st.mode === 'overlay') redrawOverlay();
       if (id && center && obj && st.origW) centerOn((obj.cx + 0.5) / st.origW, (obj.cy + 0.5) / st.origH);
     },
+    /** Free cached overlay work and the pixel buffers of layers that are not showing; they are redrawn from the result on demand. */
+    releaseCaches() {
+      st.cache = {};
+      if (st.mode !== 'overlay') { overlay.width = 1; overlay.height = 1; }
+      if (st.mode !== 'processed' && st.mode !== 'labels') { after.width = 1; after.height = 1; }
+    },
     toggleOverlay() { setMode(st.mode === 'overlay' ? 'original' : 'overlay'); },
     getMode: () => st.mode,
     setMode,
