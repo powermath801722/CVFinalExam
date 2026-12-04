@@ -11,7 +11,7 @@
 //                    and can stub navigator.storage.estimate
 //   misconfiguration serve.mjs --config <broken copy of netlify.toml in os.tmpdir()> then tools/check-headers.mjs / check-assets.mjs
 // Each result line: PASS|FAIL|SKIP  [cat N]  name. Exit code 0 only if nothing FAILED (SKIP is explicit and carries a reason).
-// Category numbers are the 18 of docs/notes/step-12-assignment.md; R = recovery interface.
+// Category numbers are the 18 of docs/notes/step-12-assignment.md plus 19 = offline (D24); R = recovery interface.
 //   --only 9        run category 9 only         --only 1,2,3   several         --only R   the recovery-interface scenarios
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { createServer, parseHeaderRules } from '../tools/serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -196,10 +197,13 @@ const FIX = {
 
 // ---- 1-3  engine: load failure, init failure, crash / unresponsive worker ------------------------------------------------------
 const OPENCV_URL = '**/vendor/opencv-4.12.0/opencv.js';
+// Playwright route() does not see requests answered by a service worker (and the app's SW is cache-first), so every scenario of
+// categories 1-3 that injects faults through route() runs in a context with serviceWorkers:'block': the faults then reach the page.
+const NO_SW = { context: { serviceWorkers: 'block' } };
 const engineBanner = page => page.locator('[data-banner="engine-error"]');
 const waitErrorPill = (env, t = 60000) => env.page.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'error', null, { timeout: t });
 
-await scenario([1], 'OpenCV.js blocked (HTTP 404): engine-error banner, app still browsable, Restart engine works once unblocked', () => withEnv({}, async env => {
+await scenario([1], 'OpenCV.js blocked (HTTP 404): engine-error banner, app still browsable, Restart engine works once unblocked', () => withEnv({ ...NO_SW }, async env => {
   const { context, page } = env;
   let blocked = true, hits = 0;
   await context.route(OPENCV_URL, r => { hits++; return blocked ? r.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }) : r.continue(); });
@@ -223,7 +227,7 @@ await scenario([1], 'OpenCV.js blocked (HTTP 404): engine-error banner, app stil
   return `message: "${txt.slice(0, 150)}"`;
 }));
 
-await scenario([2], 'Truncated opencv.js (200 KB of the real file): init-failed state with the parse error, Restart works after unblocking', () => withEnv({}, async env => {
+await scenario([2], 'Truncated opencv.js (200 KB of the real file): init-failed state with the parse error, Restart works after unblocking', () => withEnv({ ...NO_SW }, async env => {
   const { context, page } = env;
   const real = fs.readFileSync(path.join(ROOT, 'vendor', 'opencv-4.12.0', 'opencv.js'));
   let broken = true;
@@ -238,7 +242,7 @@ await scenario([2], 'Truncated opencv.js (200 KB of the real file): init-failed 
   return `message: "${txt.slice(0, 150)}"`;
 }));
 
-await scenario([2], 'Worker served without wasm-unsafe-eval/unsafe-eval (CSP): Wasm cannot start, init-failed state, Restart works after the header is fixed', () => withEnv({}, async env => {
+await scenario([2], 'Worker served without wasm-unsafe-eval/unsafe-eval (CSP): Wasm cannot start, init-failed state, Restart works after the header is fixed', () => withEnv({ ...NO_SW }, async env => {
   const { context, page } = env;
   let strict = true;
   await context.route('**/workers/vision.worker.js', async r => {
@@ -256,7 +260,7 @@ await scenario([2], 'Worker served without wasm-unsafe-eval/unsafe-eval (CSP): W
   return `message: "${txt.slice(0, 170)}"`;
 }));
 
-await scenario([2], 'Corrupted embedded Wasm (bytes flipped inside the base64 payload of opencv.js)', () => withEnv({ allowPageErrors: true }, async env => {
+await scenario([2], 'Corrupted embedded Wasm (bytes flipped inside the base64 payload of opencv.js)', () => withEnv({ ...NO_SW, allowPageErrors: true }, async env => {
   const { context, page } = env;
   const text = fs.readFileSync(path.join(ROOT, 'vendor', 'opencv-4.12.0', 'opencv.js'), 'utf8');
   const marker = 'base64,';
@@ -276,7 +280,7 @@ await scenario([2], 'Corrupted embedded Wasm (bytes flipped inside the base64 pa
   return `message: "${txt.slice(0, 170)}"`;
 }));
 
-await scenario([3], 'Worker crash (synthetic ErrorEvent on the live Worker): error banner; Restart engine in the banner and in Archive > Recovery recover; analysis works again', () => withEnv({}, async env => {
+await scenario([3], 'Worker crash (synthetic ErrorEvent on the live Worker): error banner; Restart engine in the banner and in Archive > Recovery recover; analysis works again', () => withEnv({ ...NO_SW }, async env => {
   const { page } = env;
   const pid = await env.mkProject('Crash test');
   const img = await env.addSample(pid, 'baseline_s1.png');
@@ -303,7 +307,7 @@ await scenario([3], 'Worker crash (synthetic ErrorEvent on the live Worker): err
   return `banner: "${txt.slice(0, 140)}"`;
 }));
 
-await scenario([3, 6], 'Unresponsive worker (analyze swallowed) -> watchdog (timers shortened to 0.3 s) -> "stopped responding" message, recovering -> ready, re-run works', () => withEnv({}, async env => {
+await scenario([3, 6], 'Unresponsive worker (analyze swallowed) -> watchdog (timers shortened to 0.3 s) -> "stopped responding" message, recovering -> ready, re-run works', () => withEnv({ ...NO_SW }, async env => {
   const { page } = env;
   const pid = await env.mkProject('Watchdog test');
   const img = await env.addSample(pid, 'baseline_s1.png');
@@ -496,7 +500,7 @@ await scenario([8], 'Black image: count 0 with the QC wording "No objects detect
 
 // ---- 9  blocked / versionchange ------------------------------------------------------------------------------------------------
 const SAME_ORIGIN_BLANK = `${BASE}/samples/MANIFEST.json`;   // a same-origin document with no app code, used as the "other tab"
-await scenario([9], 'Blocked upgrade: another tab holds the OLD (v2) database open -> "Database update waiting" banner; closing that tab lets the app continue', () => withEnv({}, async env => {
+await scenario([9], 'Blocked upgrade: another tab holds the OLD (v2) database open (the app is now v4) -> "Database update waiting" banner; closing that tab lets the app continue', () => withEnv({}, async env => {
   const { context, page } = env;
   const old = await env.newPage();
   await old.goto(SAME_ORIGIN_BLANK);
@@ -525,7 +529,9 @@ await scenario([9], 'Blocked upgrade: another tab holds the OLD (v2) database op
   await page.waitForFunction(() => !document.querySelector('[data-banner="db-blocked"]') && document.querySelector('#view h1'), null, { timeout: 30000 });
   await env.waitReady();
   const v = await page.evaluate(async () => { const db = await import('/js/db.js'); return { version: (await indexedDB.databases()).find(d => d.name === 'microscope-lab').version, projects: (await db.listProjects()).length }; });
-  assert(v.version === 3 && v.projects === 0, `upgraded to v3 and usable: ${JSON.stringify(v)}`);
+  assert(v.version === 4 && v.projects === 0, `upgraded v2 -> v4 and usable: ${JSON.stringify(v)}`);
+  const stores = await page.evaluate(async () => { const db = await import('/js/db.js'); const c = await db.openDB(); return [...c.objectStoreNames].sort(); });
+  assert(stores.includes('experiments') && stores.includes('projects'), `v4 schema has the experiments store (D23): ${stores.join(', ')}`);
   return `banner: "${txt.slice(0, 150)}"`;
 }));
 
@@ -715,34 +721,220 @@ await scenario([13], 'Import failures carry named, specific messages and write n
   return `e.g. "${seen[0]}"`;
 }));
 
-// ---- 14  stale assets: cache headers ------------------------------------------------------------------------------------------
+// ---- 14  stale assets: cache headers + service worker (D24) -------------------------------------------------------------------
+// Reality since D24: the app registers /sw.js (cache-first, precache 'msrl-<RELEASE>+<ASSET_DIGEST>'). Staleness is therefore prevented at
+// two layers: (1) HTTP headers (app files and /sw.js must-revalidate, vendor versioned + immutable) so the browser always learns about
+// a new sw.js; (2) the SW version rule (any change to a precached file changes sw.js -> new cache -> "Update available" banner).
+// 14a/14b observe the NETWORK (serviceWorkers:'block'); 14c-14e run against a private site root so a "new deploy" can be staged.
+const runTool = (script, args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', script), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 120000 }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
 const head = async (p, base = BASE) => { const r = await fetch(base + p, { redirect: 'manual' }); await r.arrayBuffer(); return { status: r.status, h: r.headers }; };
-await scenario([14], 'Cache headers prevent stale app code: documents, js, css, worker, samples are max-age=0 + must-revalidate; versioned vendor/opencv-4.12.0 is immutable (1 year); the worker names that exact versioned path; no service worker pins old code', () => withEnv({}, async env => {
+const SW_SRC = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+const SW_RELEASE = /const RELEASE = '([^']+)'/.exec(SW_SRC)[1];
+const SW_DIGEST = /const ASSET_DIGEST = '([0-9a-f]+)'/.exec(SW_SRC)[1];
+const SW_CACHE = `msrl-${SW_RELEASE}+${SW_DIGEST}`;
+const SW_PRECACHE_N = (/const PRECACHE = \[([\s\S]*?)\];/.exec(SW_SRC)[1].match(/'[^']*'/g) || []).length;
+
+/** A private site root (symlinks to the runtime tree + REAL COPIES of sw.js and docs/) served in-process with the netlify.toml rules, so a
+ *  "new deploy" can be staged by editing the copies. Counts requests that reach the server while `offline` is set (they are dropped). */
+async function startSite() {
+  const dir = fs.mkdtempSync(path.join(TMP, 'site-'));
+  for (const e of ['index.html', 'css', 'js', 'workers', 'vendor', 'samples']) fs.symlinkSync(path.join(ROOT, e), path.join(dir, e));
+  fs.cpSync(path.join(ROOT, 'docs'), path.join(dir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sw.js'), SW_SRC);
+  const srv = createServer(dir, parseHeaderRules(fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8')));
+  const handler = srv.listeners('request')[0];
+  srv.removeAllListeners('request');
+  const site = { dir, offline: false, hits: [], sockets: new Set() };
+  srv.on('connection', s => { site.sockets.add(s); s.on('close', () => site.sockets.delete(s)); if (site.offline) s.destroy(); });
+  srv.on('request', (req, res) => { if (site.offline) { site.hits.push(req.url); req.socket.destroy(); return; } handler(req, res); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  site.base = `http://127.0.0.1:${srv.address().port}`;
+  site.cut = () => { site.offline = true; for (const s of site.sockets) s.destroy(); };
+  site.close = () => { srv.close(); for (const s of site.sockets) s.destroy(); };
+  site.deploy = ({ release, tsText }) => {   // stage a new deploy: new RELEASE in sw.js (=> new cache name) and/or changed troubleshooting.md
+    if (release) fs.writeFileSync(path.join(dir, 'sw.js'), SW_SRC.replace(`const RELEASE = '${SW_RELEASE}';`, `const RELEASE = '${release}';`));
+    if (tsText !== undefined) fs.appendFileSync(path.join(dir, 'docs', 'troubleshooting.md'), tsText);
+  };
+  return site;
+}
+const swState = p => p.evaluate(async () => {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const keys = (await caches.keys()).filter(k => k.startsWith('msrl-'));
+  const counts = {}; for (const k of keys) counts[k] = (await (await caches.open(k)).keys()).length;
+  return { registered: !!reg, active: !!(reg && reg.active), waiting: !!(reg && reg.waiting), controlled: !!navigator.serviceWorker.controller, keys, counts };
+});
+// Polled from Node (an async predicate inside waitForFunction was not reliable): activated worker + controlled page + complete precache.
+const waitControlled = async p => {
+  const t0 = Date.now();
+  for (;;) {
+    const r = await p.evaluate(async n => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const ks = (await caches.keys()).filter(k => k.startsWith('msrl-'));
+      let max = 0; for (const k of ks) max = Math.max(max, (await (await caches.open(k)).keys()).length);
+      return !!(reg && reg.active && reg.active.state === 'activated') && !!navigator.serviceWorker.controller && max >= n;
+    }, SW_PRECACHE_N);
+    if (r) return;
+    if (Date.now() - t0 > 60000) throw new Error('service worker did not activate and control the page with a complete precache in 60 s');
+    await new Promise(r => setTimeout(r, 200));
+  }
+};
+const waitView = p => p.waitForFunction(() => { const v = document.getElementById('view'); return v && v.getAttribute('aria-busy') !== 'true' && v.textContent.trim().length > 20; }, null, { timeout: 60000 });
+const guideText = p => p.evaluate(async () => (await (await fetch('docs/troubleshooting.md')).text()).slice(-80));
+const BUMPED = SW_RELEASE.replace(/(\d+)$/, d => String(+d + 1));
+
+await scenario([14], 'Cache headers prevent stale app code: documents, js, css, worker, samples AND /sw.js are max-age=0 + must-revalidate; versioned vendor/opencv-4.12.0 is immutable (1 year); the worker names that exact versioned path (network view, service worker blocked)', () => withEnv({ ...NO_SW }, async env => {
   const REVAL = /^public, max-age=0, must-revalidate$/, IMM = /^public, max-age=31536000, immutable$/;
   const lines = [];
-  for (const [p, re] of [['/', REVAL], ['/index.html', REVAL], ['/js/app.js', REVAL], ['/js/db.js', REVAL], ['/js/vision/pipeline.js', REVAL], ['/css/app.css', REVAL], ['/workers/vision.worker.js', REVAL], ['/samples/MANIFEST.json', REVAL], ['/vendor/opencv-4.12.0/opencv.js', IMM]]) {
+  for (const [p, re] of [['/', REVAL], ['/index.html', REVAL], ['/sw.js', REVAL], ['/js/app.js', REVAL], ['/js/db.js', REVAL], ['/js/sw-register.js', REVAL], ['/js/vision/pipeline.js', REVAL], ['/css/app.css', REVAL], ['/workers/vision.worker.js', REVAL], ['/samples/MANIFEST.json', REVAL], ['/vendor/opencv-4.12.0/opencv.js', IMM]]) {
     const r = await head(p);
     const cc = r.h.get('cache-control');
     assert(r.status === 200 && re.test(cc || ''), `${p}: HTTP ${r.status}, Cache-Control "${cc}"`);
     assert(r.h.get('x-content-type-options') === 'nosniff', `${p}: nosniff`);
     lines.push(`${p} -> ${cc}`);
   }
+  const swh = await head('/sw.js');
+  assert(/javascript/.test(swh.h.get('content-type') || ''), `/sw.js is served as JavaScript: ${swh.h.get('content-type')}`);
   const md = await head('/docs/troubleshooting.md');
   assert(md.status === 200 && /^text\/markdown/.test(md.h.get('content-type') || ''), `troubleshooting.md is served as text/markdown: ${md.status} ${md.h.get('content-type')}`);
   const worker = fs.readFileSync(path.join(ROOT, 'workers', 'vision.worker.js'), 'utf8');
   assert(/importScripts\('\.\.\/vendor\/opencv-4\.12\.0\/opencv\.js'\)/.test(worker), 'worker imports the version-pinned opencv path (new version = new folder = new URL)');
-  // in the browser: the document and the vendor file arrive with those headers, and no service worker exists
-  const { page, context } = env;
+  // in the browser (service worker blocked, so these are the network headers): the document, sw.js and the vendor file
+  const { page } = env;
   const seen = {};
   page.on('response', r => { const u = new URL(r.url()); if (['/', '/js/app.js', '/vendor/opencv-4.12.0/opencv.js'].includes(u.pathname)) seen[u.pathname] = r.headers()['cache-control']; });
   await env.goto('#/'); await env.waitReady();
   assert(REVAL.test(seen['/'] || '') && REVAL.test(seen['/js/app.js'] || '') && IMM.test(seen['/vendor/opencv-4.12.0/opencv.js'] || ''), `headers as the browser received them: ${JSON.stringify(seen)}`);
-  assert((await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) === 0, 'no service-worker registration');
-  return lines.slice(0, 2).join('; ') + '; ' + lines.at(-1);
+  assert((await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) === 0, 'serviceWorkers:"block" really blocked registration (so the headers above are network headers)');
+  return lines.slice(0, 3).join('; ') + '; ' + lines.at(-1);
 }));
 
+await scenario([14], 'Service worker version rule: cache name is msrl-<RELEASE>+<digest> in sw.js, in Cache Storage and in the controller\'s own report; precache is complete; tools/check-sw.mjs agrees the digest is current', () => withEnv({}, async env => {
+  const { page } = env;
+  assert(/^\d+\.\d+\.\d+/.test(SW_RELEASE) && /^[0-9a-f]{16}$/.test(SW_DIGEST), `sw.js carries RELEASE "${SW_RELEASE}" and a 16-hex ASSET_DIGEST "${SW_DIGEST}"`);
+  assert(/^public, max-age=0, must-revalidate$/.test((await head('/sw.js')).h.get('cache-control') || ''), '/sw.js must-revalidate');
+  await env.goto('#/');
+  await waitControlled(page);
+  const s = await swState(page);
+  assert(s.keys.length === 1 && s.keys[0] === SW_CACHE, `Cache Storage holds exactly ${SW_CACHE}: ${JSON.stringify(s.keys)}`);
+  assert(s.counts[SW_CACHE] >= SW_PRECACHE_N, `cache holds all ${SW_PRECACHE_N} PRECACHE entries (has ${s.counts[SW_CACHE]})`);
+  const ver = await page.evaluate(async () => (await import('/js/sw-register.js')).getVersion());
+  assert(ver && ver.cache === SW_CACHE && ver.appVersion === `${SW_RELEASE}+${SW_DIGEST}`, `controller reports ${JSON.stringify(ver)}`);
+  const chk = runTool('check-sw.mjs', []);
+  assert(chk.code === 0, `tools/check-sw.mjs exits 0 (ASSET_DIGEST matches the current precached files). Exit ${chk.code}: ${chk.out.split('\n').filter(l => /FAIL/.test(l)).join(' | ')}  -> owner Forge: run "node tools/check-sw.mjs --fix" after the last edit of any precached file`);
+  return `cache ${SW_CACHE}, ${s.counts[SW_CACHE]}/${SW_PRECACHE_N} entries; check-sw exit 0`;
+}));
+
+await scenario([14], 'New deploy: sw.js changes -> update check installs a WAITING worker, banner "Update available — Reload" appears while the old cache still serves; Reload -> new cache replaces the old (old msrl-* deleted) and the new content shows', async () => {
+  const site = await startSite();
+  try {
+    return await withEnv({}, async env => {
+      const { page } = env;
+      await page.goto(site.base + '/'); await waitControlled(page); await waitView(page);
+      const s0 = await swState(page);
+      assert(s0.keys.length === 1 && s0.keys[0] === SW_CACHE, `v1 cache ${SW_CACHE}: ${JSON.stringify(s0.keys)}`);
+      const old = await guideText(page);
+      const MARK = '\n\n<!-- deploy-2 marker (tests/troubleshooting.browser.mjs) -->\n';
+      site.deploy({ release: BUMPED, tsText: MARK });
+      const NEW_CACHE = `msrl-${BUMPED}+${SW_DIGEST}`;
+      assert((await head('/sw.js', site.base)).status === 200, 'staged sw.js served');
+      await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+      const banner = page.locator('[data-testid="update-banner"]');
+      await banner.waitFor({ timeout: 30000 });
+      const btxt = (await banner.innerText()).replace(/\s+/g, ' ').trim();
+      assert(/Update available — Reload/.test(btxt), `banner text: "${btxt}"`);
+      const mid = await swState(page);
+      assert(mid.waiting && mid.keys.includes(SW_CACHE) && mid.keys.includes(NEW_CACHE), `waiting worker; both caches present: ${JSON.stringify(mid.keys)}`);
+      assert(await guideText(page) === old && !/deploy-2 marker/.test(await guideText(page)), 'before Reload the OLD cache still serves the old content (no code swapped under a running page)');
+      const nav = page.waitForEvent('load', { timeout: 30000 });
+      await banner.getByRole('button', { name: 'Reload' }).click();
+      await nav; await waitControlled(page); await waitView(page);
+      const s1 = await swState(page);
+      assert(s1.keys.length === 1 && s1.keys[0] === NEW_CACHE && !s1.waiting, `only the new cache remains: ${JSON.stringify(s1.keys)}`);
+      assert(/deploy-2 marker/.test(await guideText(page)), 'after Reload the new deploy\'s content is served');
+      assert((await page.locator('[data-testid="update-banner"]').count()) === 0, 'banner gone after the reload');
+      return `${SW_CACHE} -> ${NEW_CACHE}; banner "${btxt}"`;
+    });
+  } finally { site.close(); }
+});
+
+await scenario([14], 'Stale-asset recovery: a file changed WITHOUT a new sw.js (version rule broken) stays stale under cache-first; recovery = unregister + delete msrl-* caches + reload gives the new file and re-registers; projects in IndexedDB are untouched', async () => {
+  const site = await startSite();
+  try {
+    return await withEnv({}, async env => {
+      const { page } = env;
+      await page.goto(site.base + '/'); await waitControlled(page); await waitView(page);
+      const pid = await page.evaluate(async () => (await (await import('/js/db.js')).createProject({ name: 'Survives recovery (synthetic)' })).id);
+      site.deploy({ tsText: '\n\n<!-- stale-marker -->\n' });   // precached file changed, sw.js unchanged: exactly what check-sw.mjs prevents
+      await page.reload(); await waitView(page);
+      assert(!/stale-marker/.test(await guideText(page)), 'precondition: cache-first keeps serving the OLD precached file (this is the failure the recovery steps address)');
+      // Recovery steps (what troubleshooting 14 tells the user, DevTools > Application equivalents): Unregister, delete caches, reload. IndexedDB is NOT touched.
+      const done = await page.evaluate(async () => {
+        const regs = await navigator.serviceWorker.getRegistrations(); for (const r of regs) await r.unregister();
+        for (const k of await caches.keys()) if (k.startsWith('msrl-')) await caches.delete(k);
+        return { regs: (await navigator.serviceWorker.getRegistrations()).length, caches: (await caches.keys()).filter(k => k.startsWith('msrl-')).length };
+      });
+      assert(done.regs === 0 && done.caches === 0, `unregistered and cache cleared: ${JSON.stringify(done)}`);
+      await page.reload(); await waitView(page);
+      assert(/stale-marker/.test(await guideText(page)), 'after recovery the new file comes from the network');
+      await waitControlled(page);
+      const s = await swState(page);
+      assert(s.keys.length === 1 && s.keys[0] === SW_CACHE, `service worker re-registered and re-cached: ${JSON.stringify(s.keys)}`);
+      const still = await page.evaluate(async id => { const db = await import('/js/db.js'); return (await db.listProjects()).some(p => p.id === id); }, pid);
+      assert(still, 'the project created before recovery is still in IndexedDB');
+      return `recovery: unregister + delete msrl-* + reload; cache ${SW_CACHE} rebuilt; project kept`;
+    });
+  } finally { site.close(); }
+});
+
+// ---- 19  the app does not open offline (D24) -----------------------------------------------------------------------------------
+// 19a: first visit online, then offline -> reload works from the service-worker cache. 19b: with the service worker unregistered and the
+// cache cleared, the same offline reload fails at the BROWSER level (the app is not loaded, so it cannot show a message of its own).
+await scenario([19], 'Offline: first visit online, then offline reload opens the app from the cache (shell, engine, IndexedDB, offline pill); no request reaches the server; back online the pill clears', async () => {
+  const site = await startSite();
+  try {
+    return await withEnv({}, async env => {
+      const { page, context } = env;
+      await page.goto(site.base + '/'); await waitControlled(page); await waitView(page);
+      assert((await swState(page)).counts[SW_CACHE] >= SW_PRECACHE_N, 'precache complete before going offline');
+      site.cut(); await context.setOffline(true);
+      await page.reload(); await waitView(page);
+      assert(/MicroScope/.test(await page.title()), `offline reload shows the app: "${await page.title()}"`);
+      assert((await swState(page)).controlled, 'offline page is controlled by the service worker');
+      await env.waitReady();   // OpenCV worker boots from the cache
+      const pill = await page.evaluate(() => { const p = document.getElementById('conn-pill'); return p ? { hidden: p.hidden, text: p.textContent.trim() } : null; });
+      assert(pill && !pill.hidden && /Offline/.test(pill.text), `offline pill visible: ${JSON.stringify(pill)}`);
+      const n = await page.evaluate(async () => { const db = await import('/js/db.js'); await db.createProject({ name: 'Made offline (synthetic)' }); return (await db.listProjects()).length; });
+      assert(n === 1, 'IndexedDB works offline');
+      assert(site.hits.length === 0, `no request reached the server while offline: ${site.hits.slice(0, 5).join(', ')}`);
+      site.offline = false; await context.setOffline(false);
+      await page.waitForFunction(() => { const p = document.getElementById('conn-pill'); return !p || p.hidden; }, null, { timeout: 15000 });
+      return `offline reload OK (${SW_CACHE}); pill "${pill.text}"; 0 server hits`;
+    });
+  } finally { site.close(); }
+});
+
+await scenario([19], 'Offline without the service worker (unregistered, caches cleared): reload fails at the browser level with net::ERR_INTERNET_DISCONNECTED (the app never loads); going online and reloading recovers', async () => {
+  const site = await startSite();
+  try {
+    return await withEnv({ allowPageErrors: true }, async env => {
+      const { page, context } = env;
+      await page.goto(site.base + '/'); await waitControlled(page); await waitView(page);
+      await page.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); });
+      assert((await swState(page)).keys.length === 0, 'caches cleared');
+      site.cut(); await context.setOffline(true);
+      let msg = '';
+      try { await page.reload({ timeout: 20000 }); } catch (e) { msg = String(e.message).split('\n')[0]; }
+      assert(/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_CONNECTION/.test(msg), `reload failed with a browser network error: "${msg}"`);
+      site.offline = false; await context.setOffline(false);
+      await page.goto(site.base + '/'); await waitView(page);
+      await waitControlled(page);   // the app registers the service worker again on the next online visit
+      assert((await swState(page)).keys[0] === SW_CACHE, 'next online visit re-registers and re-fills the cache');
+      return `browser message: "${msg}" (the app itself cannot show anything: it never loaded)`;
+    });
+  } finally { site.close(); }
+});
+
 // ---- 15  Netlify deployment: misconfigured local sites must make the checkers FAIL --------------------------------------------------
-const runTool = (script, args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', script), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 120000 }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
 await scenario([15], 'Misconfigured deployments are detected: check-headers / check-assets exit 0 on the real config and exit non-zero (with FAIL lines) on a broken netlify.toml and on a wrong publish directory', async () => {
   const good = await startServer(['--root', ROOT, '--config', path.join(ROOT, 'netlify.toml')]);
   const goodHeaders = runTool('check-headers.mjs', ['--base', good.base]);
@@ -971,7 +1163,7 @@ const by = s => results.filter(r => r.status === s);
 console.log('\n================ per-category summary ================');
 const catRows = new Map();
 for (const r of results) for (const c of r.cats) { const row = catRows.get(String(c)) || { PASS: 0, FAIL: 0, SKIP: 0 }; row[r.status]++; catRows.set(String(c), row); }
-const order = [...Array(18).keys()].map(i => String(i + 1)).concat(['R']);
+const order = [...Array(19).keys()].map(i => String(i + 1)).concat(['R']);
 for (const c of order) { const row = catRows.get(c); if (!row) { if (!ONLY) console.log(`cat ${c.padEnd(2)}  NOT COVERED`); continue; } console.log(`cat ${c.padEnd(2)}  ${row.FAIL ? 'FAIL' : row.PASS ? 'PASS' : 'SKIP'}  (pass ${row.PASS}, fail ${row.FAIL}, skip ${row.SKIP})`); }
 console.log(`\n${by('PASS').length} passed, ${by('FAIL').length} failed, ${by('SKIP').length} skipped of ${results.length} scenarios`);
 for (const r of by('SKIP')) console.log(`SKIP  ${tag(r.cats)} ${r.name}: ${r.reason}`);
