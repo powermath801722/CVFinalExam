@@ -206,3 +206,23 @@ advise(qc, metadata) -> { config: partialConfig, reasons: [string], confidence: 
 `#/learn/:slug` science pages (about, science, microscopy, processing, segmentation, morphometry, validation, statistics, reproducibility, limitations) ·
 `#/resources` all links · `#/troubleshooting`.
 Global status pill states: Loading · Initialising OpenCV · Ready · Processing (stage %) · Completed · Cancelled · Error · Storage warning · Recovering.
+
+## 7. Masterclass alignment additions (D21–D24)
+
+### 7.1 Pipeline — `MSRLPipeline.edgeDetect(cv, input, opts, onProgress?)`
+- `input`: an OffscreenCanvas/HTMLCanvasElement (browser: read with `cv.imread`) **or** `{data, width, height}` (Node tests: `cv.matFromImageData`).
+- `opts` (normalised + clamped like `normalizeConfig`): `blurKsize` odd 1–31 (default 5; 1 = no blur), `blurSigma` 0–10 (0 = auto), `low` 0–500 (default 50), `high` 0–500 (default 150; must be ≥ low, else swapped with a note), `L2gradient` bool (false), `maxSide` 64–4096 (2048).
+- Returns `{edges: Uint8Array (w*h, 0/255), width, height, scale, edgeFraction, timings:{read, cvtColor, blur, canny, show, total} (ms), opts}`; when an output canvas is given, `cv.imshow(outCanvas, edgesMat)` is called. All Mats deleted in `finally`. Progress stages: read, cvtColor, blur, canny, show.
+
+### 7.2 Worker / client
+- Worker message `{type:'edges', id, image, opts}` → `{type:'result', id, result:{edges(buffer transferred), width, height, scale, edgeFraction, timings, preview: ImageBitmap (from the imshow OffscreenCanvas)}}`; pre-flight as for analyze.
+- `VisionClient.edges(source, opts, {onProgress})`. Also `VisionClient.info.startup` = `{fetchCompileInitMs, firstReadyMs}` and per-job `transferMs` (main→worker post + worker→main result) for slide 5.
+
+### 7.3 IndexedDB v4 — `experiments` (D23)
+- `saveExperiment({projectId, imageId, imageBlob, edgesBlob, thresholds, edgeFraction, timings})` → id; `listExperiments({projectId}|{imageId})` ordered by createdAt desc via `byCreatedAt`; `getExperiment(id)`; `deleteExperiment(id)` (confirm in UI). Export/import schemaVersion 4 (accepts 1–4), SHA-256 verified for both blobs.
+
+### 7.4 Service worker (D24)
+- `sw.js` (root, classic script). `CACHE = 'msrl-<APP_VERSION>'`; `PRECACHE` = every file the app needs offline (kept in sync by `tools/check-sw.mjs`, which compares PRECACHE to the asset crawl). install → cache.addAll; activate → delete other `msrl-*` caches + clients.claim(); fetch → same-origin GET cache-first, then network (and put); navigation fallback → cached `index.html`. Registration in `js/app.js` after load; update flow via `registration.waiting` → UI "Update available — Reload" → `postMessage('skipWaiting')` → reload on `controllerchange`.
+
+### 7.5 Route `#/edges[/:imageId]` — Edge Lab
+- Choose image (from projects or quick file pick) → live preview of the 5 steps (thumbnails per step) → threshold sliders (low/high, blur) → per-step timings → **Save experiment** → list of saved experiments (createdAt) → **Compare** two side by side (thresholds, edge fraction, images) → export (project export includes experiments). Caption: "Edges are clues, not understanding" with limitations. Works offline.

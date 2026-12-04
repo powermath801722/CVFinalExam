@@ -92,3 +92,18 @@
 - Context: Euler (Iris review F-items) asked whether the "exclude border-touching and small objects" checkbox should default to on, since border objects are truncated and biased low.
 - Decision: keep it off by default; the default pipeline already offers `removeBorder` at segmentation time, every object row carries `touchesBorder`/`small` flags, and silently dropping objects by default would hide data. docs/07 and the in-app page state this behaviour.
 - Owner: Atlas; Juno (UI), Euler (docs). Evidence: js/ui/view-morphometry.js:36,71; docs/07.
+
+## D21 — Match the CAI 2840 masterclass slides in full (owner instruction: "partial does not count")
+- Source: docs/notes/masterclass-slides.md (10 slides). Gaps found: no service worker / offline reopen (slides 2, 9, 10), no imread→cvtColor→GaussianBlur→Canny→imshow edge pipeline (slides 6, 7), no `experiments` store with imageBlob/edgesBlob/thresholds/createdAt (slide 8), startup and copy costs not separately measured/shown (slide 5), JS↔Wasm split not shown in the app (slide 4).
+- Decision: add the **Edge Lab** module (D22), the `experiments` store (D23), an offline-first service worker (D24), and measured startup/copy costs in report and UI. Step 13 restarts after this.
+
+## D22 — Edge Lab: the five-step Canny pipeline
+- In the worker: `cv.imread(OffscreenCanvas)` → `cv.cvtColor(RGBA2GRAY)` → `cv.GaussianBlur(ksize, σ)` → `cv.Canny(low, high, aperture 3, L2gradient)` → `cv.imshow(OffscreenCanvas)`; every Mat deleted in `finally`; per-step timings returned. Thresholds adjustable live; edges presented as clues ("Edges are clues, not understanding").
+- Owner: Iris (pipeline), Forge (worker/client), Juno (view), Lumen (science text/defaults), reviewers Lumen, Probe.
+
+## D23 — IndexedDB v4: `experiments` object store
+- keyPath `id`; fields `imageId`, `projectId`, `imageBlob` (reference copy of the input, or the original's SHA-256 + blob), `edgesBlob` (PNG), `thresholds` {low, high, blurKsize, blurSigma, L2gradient}, `edgeFraction`, `timings`, `createdAt` (ISO), `pipelineVersion`, `opencv`; indexes `byCreatedAt` (createdAt), `byImage`, `byProject`. Included in export/import (schemaVersion 4). Owner Ledger; reviewer Probe.
+
+## D24 — Offline-first service worker (Cache API, cache first)
+- `/sw.js` at the site root precaches the app shell (HTML, CSS, JS modules, worker, pipeline) and the versioned OpenCV.js (Wasm embedded, D1) into a versioned cache; cache-first for same-origin GETs, network fallback; old caches deleted on activate. Updates: the page checks for a new SW and shows "Update available — Reload" (skipWaiting on click), so a redeploy never strands users on stale code. Offline reload and reopen in a new tab must work after the first online visit. `/sw.js` served no-cache. Supersedes the "no service worker" stance of Step 10.
+- Owner Forge (SW + registration), Harbor (headers, checkers, docs/17), Juno (UI: offline/update indicators); reviewers Probe, Harbor/Forge cross-review.

@@ -111,3 +111,5 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 103 | 12 | Juno → Atlas | status.js (_whenReady retry, db-interrupted template, import-too-large prefix), images.js (validated PNG IHDR+CRC / JPEG SOF), tests updated | Probe findings 1–4 | Accepted; troubleshooting 29/0/1 skip, E2E 23/23, run.mjs --e2e 5/5 (Juno) |
 | 104 | 12 | Scribe → Atlas | troubleshooting.md per-category test commands + simulation levels; final string sync | Step 12 docs | Accepted |
 | 105 | 12 | Atlas | docs/step-12-troubleshooting-summary.md; K18 | Step 12 closed | run.mjs --e2e 5/5 (after one load-induced unit failure, K18) |
+| 106 | 13→rework | Owner → Atlas | CAI 2840 masterclass PDF (docs/notes/masterclass-slides.md) | Match all 10 slides; partial does not count | D21–D24; Step 13 agents paused |
+| 107 | rework | Atlas → Iris, Forge, Ledger, Harbor, Juno, Sable, Lumen, Scribe (parallel) | architecture §7 contracts | Edge Lab, experiments store, service worker, startup/copy measurements | in progress |
