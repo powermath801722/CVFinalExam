@@ -12,8 +12,10 @@ for a in agents:
     e=sorted(os.listdir(os.path.join(root,a,"examples"))) if os.path.isdir(os.path.join(root,a,"examples")) else []
     idx.append(f"| `{a}` | "+"<br>".join(f"[{f}]({a}/docs/{f})" for f in d)+" | "+"<br>".join(f"[{f}]({a}/examples/{f})" for f in e)+" |")
     for f in d:
-        for u in re.findall(r"https?://[^\s)\]>|]+",open(os.path.join(root,a,"docs",f)).read()):
-            src[u.rstrip(".,;")].add(a)
+        for u in re.findall(r"https?://[^\s)\]>|`'\"]+",open(os.path.join(root,a,"docs",f)).read()):
+            u=u.rstrip(".,;")
+            if u in ("https://doi.org/","http://www.w3.org/2000/svg"): continue  # syntax examples, not sources
+            src[u].add(a)
 def kind(u):
     if "doi.org" in u: return "Peer-reviewed (DOI) [E]"
     if any(k in u for k in ("developer.mozilla","docs.opencv","webassembly.org","docs.netlify","developer.chrome","developer.apple","w3.org","code.claude.com","playwright.dev","nodejs.org","onnxruntime")): return "Official documentation [D]"

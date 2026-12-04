@@ -29,9 +29,9 @@ and the guidance below. No code change is needed except the optional preset butt
   kept only if it connects to a pixel above `high`. It states: "Canny recommended a upper:lower ratio between 2:1 and 3:1."
   (https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html, opened this session; the page served is the 4.13.0 docs,
   while the app vendors 4.12.0. The Canny API and semantics are the same as far as the vendored build shows (§5).)
-* [U] **Canny's own paper (Canny J. 1986, IEEE TPAMI) is not in docs/19 or knowledge/SOURCES.md.** I did not cite it directly
-  and did not write its DOI. Scribe should verify it and add it to docs/19 and docs/19b. Until then, the ratio rule is cited
-  through the OpenCV tutorial [D].
+* [E] **Canny's own paper:** Canny J. (1986), A computational approach to edge detection, IEEE Trans Pattern Anal Mach Intell
+  8(6):679–698, DOI 10.1109/TPAMI.1986.4767851 (docs/19 [51]; verified 2026-12-04 in Crossref and IEEE Xplore; I read its abstract,
+  not its body). The 2:1–3:1 ratio rule itself comes from the tutorial [D] (docs/19b D12).
 * [R] Why the rule makes sense: `high` decides which edges *start* (it must sit above the noise gradient); `low` decides how
   far a started edge may *continue* through weaker stretches. If `low` is too close to `high` (1:1), real contours break into
   dashes. If `low` is far below `high` (1:5 or more), noise next to a real edge gets attached and edges grow whiskers.
@@ -252,8 +252,8 @@ did they not tell you?*
    noise.
 6. Edge counts and edge fractions describe the image and the settings, not the specimen. Edges are clues, not understanding.
 
-(Citations for that page: OpenCV Canny tutorial [D] (URL in §1.2; add it to knowledge/SOURCES.md); Waters 2009 (#27); Meijering
-2012 (#12); Malpica 1997 (#4). Canny 1986 still needs to be verified and added before it is cited.)
+(Citations for that page: OpenCV Canny tutorial [D] (URL in §1.2; docs/19b D12); Canny 1986 [E] (docs/19 #51); Waters 2009 (#27);
+Meijering 2012 (#12); Malpica 1997 (#4).)
 
 ### 4.2 For Juno: caption text
 

@@ -12,7 +12,8 @@
 //   Serves the repo with tools/serve.mjs + the netlify.toml header rules (vendor immutable, app max-age=0) and measures
 //   VisionClient.info.startup for fresh workers in three delivery modes of vendor/opencv-4.12.0/opencv.js:
 //     cold      new browser context per run (empty HTTP cache, no service worker) → network (loopback)
-//     http-warm same context after one load (HTTP cache; immutable vendor file, no revalidation)
+//     http-warm persistent profile after one load (disk HTTP cache; immutable vendor file, no revalidation)
+//     private   incognito-like context after one load (in-memory HTTP cache)
 //     sw        page controlled by /sw.js (Cache API, cache first; the server is not asked for opencv.js)
 //   then per-job copy/transfer costs (result.transfer) for analyze() and edges() at 512/1024/2048 (ImageBitmap, transfer:false).
 //   Output: tables on stdout + benchmarks/results/startup-bench.json.
@@ -147,11 +148,20 @@ window.VisionClient = VisionClient; window.__ready = true;`;
     let runs = [], h0 = hits.opencv;
     for (let i = 0; i < RUNS; i++) { const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await open(ctx); runs.push(await startOnce(pg)); await ctx.close(); }
     summarise('cold', runs, hits.opencv - h0);
-    // warm HTTP cache: one context, a priming load, then RUNS fresh workers
-    const ctxW = await browser.newContext({ serviceWorkers: 'block' }); const pgW = await open(ctxW); await startOnce(pgW);
-    runs = []; h0 = hits.opencv; for (let i = 0; i < RUNS; i++) runs.push(await startOnce(pgW));
-    summarise('http-warm', runs, hits.opencv - h0);
-    await ctxW.close();
+    // warm HTTP cache: a PERSISTENT profile (disk cache, like a normal browser profile), a priming load, then RUNS fresh
+    // workers. Measured: an incognito-like newContext() re-downloaded the 10.9 MB file on every worker (5/5 requests).
+    const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'msrl-bench-profile-'));
+    const ctxW = await chromium.launchPersistentContext(prof, { serviceWorkers: 'block' });
+    try {
+      const pgW = await open(ctxW); await startOnce(pgW);
+      runs = []; h0 = hits.opencv; for (let i = 0; i < RUNS; i++) runs.push(await startOnce(pgW));
+      summarise('http-warm', runs, hits.opencv - h0);
+    } finally { await ctxW.close(); fs.rmSync(prof, { recursive: true, force: true }); }
+    // incognito-like context for comparison (what an automated test or a private window does)
+    const ctxI = await browser.newContext({ serviceWorkers: 'block' }); const pgI = await open(ctxI); await startOnce(pgI);
+    runs = []; h0 = hits.opencv; for (let i = 0; i < RUNS; i++) runs.push(await startOnce(pgI));
+    summarise('private', runs, hits.opencv - h0);
+    await ctxI.close();
     // service worker: register, wait for control, then RUNS fresh workers (no priming worker needed: install precached opencv.js)
     const ctxS = await browser.newContext(); const pgS = await open(ctxS);
     await pgS.evaluate(async () => { await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }); await navigator.serviceWorker.ready;

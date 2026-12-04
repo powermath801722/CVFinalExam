@@ -15,8 +15,7 @@
 Sources: [D] OpenCV 4.13.0 reference, `cv::Canny` (https://docs.opencv.org/4.13.0/dd/d1a/group__imgproc__feature.html) and
 `cv::GaussianBlur` / `cv::getGaussianKernel` / `cv::Sobel` (https://docs.opencv.org/4.13.0/d4/d86/group__imgproc__filter.html),
 both opened 2026-12-04; [E] Gonzalez & Woods [47] (textbook treatment of gradient operators and the Canny detector).
-**[U] Canny's original paper (1986) is not in docs/19 or knowledge/SOURCES.md**; the OpenCV page cites it, but it is not listed or
-verified here, so no bibliographic details are given. Pipeline: `I (RGBA) → Y = 0.299R + 0.587G + 0.114B → [INTER_AREA
+[E] Canny J. A computational approach to edge detection. IEEE Trans Pattern Anal Mach Intell. 1986;PAMI-8(6):679–698. DOI 10.1109/TPAMI.1986.4767851 — <https://doi.org/10.1109/TPAMI.1986.4767851> (docs/19 [51]; Crossref and IEEE Xplore checked 2026-12-04; abstract read, paper body not read). The OpenCV tutorial [D] (docs/19b D12) cites the same paper. Pipeline: `I (RGBA) → Y = 0.299R + 0.587G + 0.114B → [INTER_AREA
 downscale to maxSide] → G_σ * Y → Canny(low, high, aperture 3, L1|L2)`. All numbers below are [measured, synthetic] in OpenCV.js
 4.12.0 unless marked otherwise (`node --test tests/edges.test.mjs`, docs/13 "Edge Lab").
 

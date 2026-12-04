@@ -208,7 +208,7 @@ advise(qc, metadata) -> { config: partialConfig, reasons: [string], confidence: 
 `#/quant/:projectId` replicate-aware statistics, histogram, SuperPlot, group comparison, confounding checklist ·
 `#/validate/:imageId` annotation canvas (brush/erase/object id, keyboard map), reference-mask import, metrics ·
 `#/archive` history, reproduce, export/import, verify, storage, recovery (reset worker, cancel, reset DB with export-first) ·
-`#/learn/:slug` science pages (about, science, microscopy, processing, segmentation, morphometry, validation, statistics, reproducibility, limitations) ·
+`#/learn/:slug` science pages (about, browser-computer, science, microscopy, processing, edges, segmentation, morphometry, validation, statistics, reproducibility, limitations; 12 pages, PAGE_ORDER in js/ui/pages.js) ·
 `#/resources` all links · `#/troubleshooting`.
 Global status pill states: Loading · Initialising OpenCV · Ready · Processing (stage %) · Completed · Cancelled · Error · Storage warning · Recovering.
 

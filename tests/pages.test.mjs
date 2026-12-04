@@ -39,8 +39,8 @@ class Doc_ {
 const container = () => { const d = new Doc_(); return d.createElement('main'); };
 
 // ---- content ---------------------------------------------------------------------------------------------------
-test('PAGE_ORDER and PAGES cover the same 10 slugs from docs/architecture.md §6', () => {
-  const expected = ['about', 'science', 'microscopy', 'processing', 'segmentation', 'morphometry', 'validation', 'statistics', 'reproducibility', 'limitations'];
+test('PAGE_ORDER and PAGES cover the same 12 slugs from docs/architecture.md §6', () => {
+  const expected = ['about', 'browser-computer', 'science', 'microscopy', 'processing', 'edges', 'segmentation', 'morphometry', 'validation', 'statistics', 'reproducibility', 'limitations'];
   assert.deepEqual(PAGE_ORDER.map((p) => p.slug), expected);
   assert.deepEqual(Object.keys(PAGES).sort(), [...expected].sort());
   for (const p of PAGE_ORDER) assert.ok(p.title && typeof p.title === 'string');
@@ -103,12 +103,12 @@ test('RESOURCES contains the repository, the original guide and the required off
   for (const c of RESOURCES) for (const i of c.items) assert.ok(i.title && i.url && typeof i.note === 'string');
 });
 
-test('all 51 publications of docs/19 are listed, each URL taken verbatim from docs/19', () => {
+test('all 52 publications of docs/19 are listed, each URL taken verbatim from docs/19', () => {
   const pubs = RESOURCES.filter((c) => c.category.startsWith('Publications')).flatMap((c) => c.items);
-  assert.equal(pubs.length, 51);
-  assert.equal(new Set(pubs.map((p) => p.url)).size, 51, 'no duplicate publication URLs');
+  assert.equal(pubs.length, 52);
+  assert.equal(new Set(pubs.map((p) => p.url)).size, 52, 'no duplicate publication URLs');
   for (const p of pubs) assert.ok(lit.includes('<' + p.url + '>'), 'not in docs/19: ' + p.url);
-  assert.equal(pubs.filter((p) => p.url.startsWith('https://doi.org/')).length, 48, '48 DOIs + 3 entries without a registered DOI');
+  assert.equal(pubs.filter((p) => p.url.startsWith('https://doi.org/')).length, 49, '49 DOIs + 3 entries without a registered DOI');
   // Every DOI cited in page sources must also be in docs/19 (no citations from memory).
   for (const p of Object.values(PAGES)) for (const s of p.sources) if (s.url.includes('doi.org')) assert.ok(lit.includes(s.url), s.url);
 });
@@ -230,4 +230,52 @@ test('renderPage handles unknown slugs; renderResources renders every link', () 
   const links = res.all('A');
   assert.equal(links.length, RESOURCES.reduce((n, cat) => n + cat.items.length, 0));
   for (const a of links) assert.equal(a.getAttribute('rel'), 'noopener noreferrer');
+});
+
+// ---- Edges and browser-computer Learn pages (masterclass slides 1-10; D21-D25) ---------------------------------
+test('internal links in sections point only at in-app routes that exist (router.js)', () => {
+  const routes = readFileSync(join(root, 'js/router.js'), 'utf8');
+  const names = [...routes.matchAll(/name: '([a-z-]+)'/g)].map((m) => m[1]);
+  for (const p of Object.values(PAGES)) for (const sec of p.sections) for (const l of sec.links || []) {
+    assert.match(l.href, /^#\//, l.href);
+    const route = l.href.slice(2).split('/')[0];
+    assert.ok(names.includes(route) || route === 'learn' || route === 'resources', 'unknown route ' + l.href);
+    assert.ok(l.label && l.label.length > 0);
+  }
+});
+
+test('Edges page carries the five-step pipeline, the trade-off, the plateau rule and the clue wording', () => {
+  const t = JSON.stringify(PAGES.edges);
+  for (const k of ['cv.imread', 'cv.cvtColor', 'cv.GaussianBlur', 'cv.Canny', 'cv.imshow', 'Delete every allocated Mat',
+    'Edges are clues, not understanding', 'plateau', 'detail', 'noise', 'one-half to one-third']) assert.ok(t.includes(k), 'edges missing ' + k);
+  assert.ok(JSON.stringify(PAGES.edges.sections.flatMap((s) => s.links || [])).includes('"href":"#/edges"'), 'checklist links to Edge Lab #/edges');
+  assert.ok(t.includes('INTER_AREA'), 'the resize step the slides do not show is disclosed');
+  assert.ok(PAGES.edges.sources.some((s) => s.url === 'https://doi.org/10.1109/TPAMI.1986.4767851'), 'Canny 1986 cited with the verified DOI');
+});
+
+test('browser-computer page covers compute/remember/see, the JS+Wasm split, timing, IndexedDB and offline wording', () => {
+  const t = JSON.stringify(PAGES['browser-computer']);
+  for (const k of ['Compute', 'Remember', 'See', 'JavaScript plus WebAssembly, not JavaScript versus WebAssembly',
+    'remembers what the tab forgets', 'not a permanent backup', 'Export the project', 'Cache API', 'static files',
+    'Initial delivery may be online', 'Measure the pipeline, not the slogan', 'docs/performance-report.md']) assert.ok(t.includes(k), 'browser page missing ' + k);
+  assert.ok(t.includes('2018.2 ms') && t.includes('9.9 ms of 121.1 ms'), 'timings taken from the performance report');
+  assert.ok(PAGES['browser-computer'].sources.some((s) => s.url === 'https://developer.mozilla.org/en-US/docs/Web/API/Cache'), 'Cache API cited');
+});
+
+test('both new pages credit the owner-supplied masterclass as a source entry', () => {
+  const credit = "Based on Dr. Ernesto Lee, CAI 2840 masterclass 'The Browser Is the Computer'";
+  for (const slug of ['edges', 'browser-computer']) {
+    const labels = PAGES[slug].sources.map((s) => s.label);
+    assert.ok(labels.some((l) => l.startsWith(credit)), slug + ' credit source entry');
+  }
+});
+
+test('the Edge Lab and browser pages are in the navigation and render their links', () => {
+  assert.ok(PAGE_ORDER.some((p) => p.slug === 'edges') && PAGE_ORDER.some((p) => p.slug === 'browser-computer'));
+  const c = container();
+  const art = renderPage('edges', c);
+  const links = art.all('A').filter((a) => a.className === 'internal-link');
+  assert.ok(links.some((a) => a.getAttribute('href') === '#/edges'), 'Edge Lab link rendered');
+  const table = renderPage('browser-computer', container()).all('TABLE');
+  assert.equal(table.length, 1);
 });

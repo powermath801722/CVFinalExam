@@ -60,8 +60,13 @@ const S = {
   pech: { label: 'Pech-Pacheco et al. 2000 — variance of Laplacian focus measure [E]', url: 'https://doi.org/10.1109/ICPR.2000.903548' },
   haas: { label: 'Haas et al. 2017 — Bringing the web up to speed with WebAssembly [E]', url: 'https://doi.org/10.1145/3062341.3062363' },
   jangda: { label: 'Jangda et al. 2019 — WebAssembly vs native performance [E]', url: 'https://www.usenix.org/conference/atc19/presentation/jangda' },
+  canny: { label: 'Canny 1986 — a computational approach to edge detection [E]', url: 'https://doi.org/10.1109/TPAMI.1986.4767851' },
+  masterclass: { label: "Based on Dr. Ernesto Lee, CAI 2840 masterclass 'The Browser Is the Computer' (owner-supplied course material)", url: DOCS + 'notes/masterclass-slides.md' },
   gonzalez: { label: 'Gonzalez & Woods 2018 — Digital Image Processing, 4th ed. [E]', url: 'https://www.pearson.com/en-us/subject-catalog/p/Gonzalez-Digital-Image-Processing-4th-Edition/P200000003224' },
   // Official documentation [D]
+  cvCanny: { label: 'OpenCV — Canny edge detector tutorial [D]', url: 'https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html' },
+  mdnSW: { label: 'MDN — Using Service Workers [D]', url: 'https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers' },
+  mdnCache: { label: 'MDN — Cache API [D]', url: 'https://developer.mozilla.org/en-US/docs/Web/API/Cache' },
   cvRoot: { label: 'OpenCV.js tutorials (official docs) [D]', url: 'https://docs.opencv.org/4.13.0/d5/d10/tutorial_js_root.html' },
   cvThreshold: { label: 'OpenCV.js — image thresholding [D]', url: 'https://docs.opencv.org/4.x/d7/dd0/tutorial_js_thresholding.html' },
   cvWatershed: { label: 'OpenCV.js — watershed segmentation [D]', url: 'https://docs.opencv.org/4.x/d7/d1c/tutorial_js_watershed.html' },
@@ -158,6 +163,76 @@ export const PAGES = {
     ],
   },
 
+  'browser-computer': {
+    title: 'The browser is the computer',
+    summary:
+      'A browser can compute, remember and see. This app uses WebAssembly to run OpenCV.js, IndexedDB to keep your records, ' +
+      'and canvas to show the results. JavaScript coordinates all three. Images are processed on your device and are not uploaded.',
+    sections: [
+      {
+        heading: 'Compute, remember, see',
+        paragraphs: ['Three browser capabilities do the work. Each has one clear place in the app.'],
+        table: {
+          caption: 'Where each capability is used',
+          columns: ['Capability', 'What it does here', 'Where in the code'],
+          rows: [
+            ['Compute (WebAssembly)', 'Runs OpenCV.js, the vision library, which is compiled from C and C++ to WebAssembly.', 'workers/vision.worker.js; vendor/opencv-4.12.0/opencv.js'],
+            ['Remember (IndexedDB)', 'Stores projects, images, analyses and Edge Lab experiments in the database microscope-lab.', 'js/db.js'],
+            ['See (canvas and DOM)', 'Draws images and edge maps on canvas. The page itself is HTML that JavaScript builds.', 'js/ui/*.js'],
+          ],
+        },
+      },
+      {
+        heading: 'JavaScript and WebAssembly work together',
+        paragraphs: [
+          'WebAssembly is not an alternative to JavaScript. OpenCV is written in C and C++; it is compiled to a WebAssembly module with JavaScript bindings, and the browser loads it [D: OpenCV.js tutorials]. JavaScript loads the module, passes it inputs and reads its results.',
+          'JavaScript keeps the logic, the events and the DOM. The interface never runs inside WebAssembly: buttons, sliders and tables stay in JavaScript, and only the pixel work crosses into the module. JavaScript plus WebAssembly, not JavaScript versus WebAssembly.',
+        ],
+      },
+      {
+        heading: 'Speed inside a sandbox',
+        paragraphs: [
+          'The browser sandbox limits what a page can do with memory and threads. This OpenCV.js build is single-threaded, and its WebAssembly memory can grow to 1024 MiB [measured in the vendored build; docs/performance-report.md §1]. Fast code is the goal, but the sandbox rules still apply, and copies and startup cost time.',
+          'Measure the pipeline, not the slogan: time the whole path, including startup, copying the image in, the pipeline itself and copying the result out.',
+        ],
+        bullets: [
+          '[measured, synthetic] Startup: loading and compiling OpenCV.js took about 320 to 370 ms to a ready worker on the test machine. A warm HTTP cache or the service worker did not make compilation faster (performance report §10.1; command: node benchmarks/bench-worker.mjs --startup --runs 5).',
+          '[measured, synthetic] Copies: for the 2048 px analysis, moving the image in and the result out took 15.4 ms of a 2004.7 ms round trip (0.8 %). For the Edge Lab pipeline the same copies took 9.9 ms of 121.1 ms (8.2 %) (§10.2).',
+          '[measured, synthetic] Whole pipeline in Node, 2048 × 2048 image, default settings: 2018.2 ms median of 5 (docs/performance-report.md §3.1; command: node benchmarks/bench.mjs).',
+          '[measured, synthetic] Variable performance: the same case differed by up to about 25 % between sessions on the same machine (performance report §1). Compare numbers within one run, not across days.',
+        ],
+      },
+      {
+        heading: 'IndexedDB remembers what the tab forgets',
+        paragraphs: [
+          'IndexedDB is a database inside the browser. It stores records and blobs, such as the image and the edge map, and it survives a page refresh. Reads and writes run in transactions. Each Edge Lab experiment is stored with its image, its edge map, its thresholds and its creation time, and the store can be searched by creation time (js/db.js, store experiments, index byCreatedAt).',
+          'A refresh survives, but that is not a permanent backup. The browser can evict site data when storage runs short, and clearing site data deletes it [D: MDN storage quotas and eviction criteria]. Export the project to keep it.',
+        ],
+      },
+      {
+        heading: 'No processing server; offline reopening',
+        paragraphs: [
+          'There is no processing server. Your image is read, processed and saved on your device. The app is a set of static files, so the server only delivers those files, and the app sends no image anywhere (project invariant, CLAUDE.md: browser-only, no server, no remote processing).',
+          'A service worker caches the app so it can open offline. When it installs, it stores the app files, including OpenCV.js, in the Cache API. Later requests are answered from the cache first and from the network second [D: MDN Using Service Workers; MDN Cache API].',
+          'Initial delivery may be online: the first visit downloads the files. Offline use needs those dependencies cached first. A new version of the app waits until the page asks to apply it.',
+        ],
+        links: [
+          { label: 'Open the Edge Lab, where experiments are saved', href: '#/edges' },
+          { label: 'Open the resources page', href: '#/resources' },
+        ],
+      },
+      {
+        heading: 'Credit',
+        paragraphs: [
+          "Based on Dr. Ernesto Lee, CAI 2840 masterclass 'The Browser Is the Computer' (owner-supplied course material). The slide requirements are transcribed in docs/notes/masterclass-slides.md.",
+        ],
+      },
+    ],
+    sources: [S.wasmOrg, S.mdnWasm, S.mdnWorkers, S.cvRoot, S.haas, S.mdnIDB, S.mdnQuota, S.mdnPersist, S.mdnSW, S.mdnCache, S.masterclass,
+      { label: 'Project invariants: browser-only, no server, no remote processing (CLAUDE.md)', url: REPO_URL + '/blob/main/CLAUDE.md' },
+      S.doc('performance-report.md', 'performance report (startup, copies, pipeline timings)'), S.doc('architecture.md', 'architecture'),
+      S.doc('13-opencvjs-reference.md', 'OpenCV.js reference (Edge Lab measurements)')],
+  },
   science: {
     title: 'How it works',
     summary:
@@ -372,6 +447,92 @@ export const PAGES = {
       S.doc('04-preprocessing-and-enhancement.md', 'preprocessing and enhancement')],
   },
 
+  edges: {
+    title: 'Edges: clues, not understanding',
+    summary:
+      'An edge marks where brightness changes quickly. The Edge Lab runs the five-step OpenCV.js pipeline (imread, cvtColor, ' +
+      'GaussianBlur, Canny, imshow) and lets you change the blur and the two thresholds. An edge map is a clue about the image. ' +
+      'It is not a segmentation and not a measurement of the specimen.',
+    sections: [
+      {
+        heading: 'What Canny does',
+        paragraphs: [
+          'An edge is a place where image brightness changes quickly. Canny finds edges by smoothing the image, measuring how steeply brightness changes, thinning the result to one-pixel lines, and keeping lines whose gradient strength clears two thresholds [E: Canny 1986].',
+          'The thresholds measure gradient strength, not brightness. high decides where an edge may start, low decides how far it may continue, and keeping low at one-half to one-third of high is the usual rule. The OpenCV tutorial gives the ratio as upper:lower between 2:1 and 3:1 [D].',
+          'Blur trades detail for noise: more blur removes noise edges, and it also removes fine structure and can blur away the gap between touching objects.',
+        ],
+      },
+      {
+        heading: 'The five steps in the Edge Lab',
+        paragraphs: [
+          'The pipeline runs in the Web Worker, where OpenCV.js runs as WebAssembly. Each step is one OpenCV call:',
+        ],
+        bullets: [
+          '1. cv.imread: read the RGBA pixels of the image into a cv.Mat.',
+          '2. cv.cvtColor (RGBA2GRAY): convert the image to one grey channel.',
+          '3. cv.GaussianBlur: smooth with the blur kernel you choose (an odd size from 1 to 31; 1 means no blur).',
+          '4. cv.Canny: measure gradients, thin them to one-pixel lines, then apply the low and high thresholds.',
+          '5. cv.imshow: draw the edge map (0 or 255) on a canvas.',
+        ],
+      },
+      {
+        heading: 'A step the slides do not show',
+        paragraphs: [
+          'When an image is larger than the analysis size limit (maxSide), the pipeline first shrinks it with INTER_AREA, between reading and blurring. The blur size and the thresholds then act on the smaller image. Compare edge fractions only between images processed at the same size and settings (js/vision/pipeline.js, edgeDetect; docs/22 §7).',
+        ],
+      },
+      {
+        heading: 'Detail against noise',
+        paragraphs: [
+          'Lower thresholds and less blur keep fine detail, and they also keep noise. Higher thresholds and more blur keep only strong, broad edges. No single setting is right for every image.',
+          'On synthetic images, the blur size and the value of high mattered more than the ratio between low and high. At blur 5, the 1:2 and 1:3 ratios gave almost the same result [measured, synthetic; docs/edge-lab-science.md §1.2 to §1.3].',
+          'The Edge Lab has two presets: the default (blur 5, low 50, high 150) and a noisy-microscopy preset (blur 7, the same thresholds). They are starting points, not validated settings.',
+        ],
+      },
+      {
+        heading: 'The plateau rule',
+        paragraphs: [
+          'A good habit: raise high until the edge fraction stops falling quickly. The edges that remain are less likely to be noise, because edges on the steep part of the curve are mostly noise. Choose each image\'s setting this way, not by the picture that looks nicest.',
+        ],
+      },
+      {
+        heading: 'Edges are clues, not understanding',
+        paragraphs: [
+          'In microscopy an edge is not a cell boundary. Noise, texture, halos and uneven light all make edges, and touching cells often have no edge between them, so this app segments cells with thresholds and watershed, not with Canny.',
+          'On a synthetic set of touching nuclei (40 nuclei, 28 of them in contact), the default settings closed only 16 outlines. Where two nuclei touched, only 65 % of the shared border had an edge within 2 px [measured, synthetic; docs/edge-lab-science.md §2.2]. Real nuclei are likely to be harder still [H].',
+          'Edge counts and edge fractions describe the image and the settings, not the specimen. Edges are clues, not understanding.',
+        ],
+      },
+      {
+        heading: 'Delete every allocated Mat',
+        paragraphs: [
+          'An OpenCV.js matrix (cv.Mat) lives in WebAssembly memory, and JavaScript does not free it for you. Delete every Mat the pipeline allocates, including on error paths, and call .delete() on each one when you finish. Then the memory is free.',
+          'Measured in the worker: 4 Mats were tracked during one edge run and 0 were still alive afterwards [measured, synthetic; docs/13-opencvjs-reference.md, Edge Lab].',
+        ],
+      },
+      {
+        heading: 'Question these edges',
+        paragraphs: ['Before you trust an edge map, check it. The Edge Lab shows the same questions.'],
+        bullets: [
+          'Is this an edge of the object, or of the light? Shadows, halos, reflections, uneven illumination and dust all make edges.',
+          'Does the line close? An open curve is not an outline. Count how many objects are fully enclosed.',
+          'Where two objects touch, is there a line between them? Often there is not. Edges do not count cells.',
+          'Did you find the plateau? Raise high until the edge fraction stops falling quickly.',
+          'Would a different setting tell a different story? If a small change in thresholds changes your conclusion, the threshold made the conclusion.',
+        ],
+        links: [{ label: 'Open the Edge Lab and question your edges (#/edges)', href: '#/edges' }],
+      },
+      {
+        heading: 'Credit',
+        paragraphs: [
+          "Based on Dr. Ernesto Lee, CAI 2840 masterclass 'The Browser Is the Computer' (slides 6, 7 and 10 of the owner-supplied course material).",
+        ],
+      },
+    ],
+    sources: [S.canny, S.cvCanny, S.waters, S.meijering, S.malpica, S.masterclass,
+      S.doc('edge-lab-science.md', 'Edge Lab: the science behind the defaults (measured, synthetic)'),
+      S.doc('22-mathematical-reference.md', 'mathematical reference: edge detection')],
+  },
   segmentation: {
     title: 'Segmentation and touching nuclei',
     summary:
@@ -870,9 +1031,11 @@ export const PAGES = {
 /** Navigation order for #/learn/:slug, with short nav titles. */
 export const PAGE_ORDER = [
   { slug: 'about', title: 'About' },
+  { slug: 'browser-computer', title: 'Browser as computer' },
   { slug: 'science', title: 'How it works' },
   { slug: 'microscopy', title: 'Microscopy' },
   { slug: 'processing', title: 'Preprocessing' },
+  { slug: 'edges', title: 'Edges' },
   { slug: 'segmentation', title: 'Segmentation' },
   { slug: 'morphometry', title: 'Morphometry' },
   { slug: 'validation', title: 'Validation' },
@@ -884,7 +1047,7 @@ export const PAGE_ORDER = [
 // ---------------------------------------------------------------------------------------------------------------
 // RESOURCES — every link the project relies on
 // ---------------------------------------------------------------------------------------------------------------
-const PUBLICATIONS = // Generated verbatim from docs/19-literature-review.md (51 entries, 10 themes).
+const PUBLICATIONS = // Generated verbatim from docs/19-literature-review.md (52 entries, 11 themes).
 [
   {
     category: "Publications — Thresholding & classical segmentation",
@@ -908,6 +1071,12 @@ const PUBLICATIONS = // Generated verbatim from docs/19-literature-review.md (51
       { title: "Tomasi C, Manduchi R. Bilateral filtering for gray and color images. In: Sixth International Conference on Computer Vision (ICCV). 1998:839–846.", url: "https://doi.org/10.1109/ICCV.1998.710815", note: "Edge-preserving bilateral filter. DOI: 10.1109/ICCV.1998.710815." },
       { title: "Peng T, Thorn K, Schroeder T, et al. A BaSiC tool for background and shading correction of optical microscopy images. Nat Commun. 2017;8:14836.", url: "https://doi.org/10.1038/ncomms14836", note: "BaSiC shading correction from image sets — better than single-image estimates; future work. DOI: 10.1038/ncomms14836." },
       { title: "Smith K, Li Y, Piccinini F, et al. CIDRE: an illumination-correction method for optical microscopy. Nat Methods. 2015;12(5):404–406.", url: "https://doi.org/10.1038/nmeth.3323", note: "CIDRE illumination correction; shows uncorrected shading biases measurements. DOI: 10.1038/nmeth.3323." },
+    ],
+  },
+  {
+    category: "Publications — Edge detection",
+    items: [
+      { title: "Canny J. A computational approach to edge detection. IEEE Trans Pattern Anal Mach Intell. 1986;PAMI-8(6):679–698.", url: "https://doi.org/10.1109/TPAMI.1986.4767851", note: "Origin of cv.Canny: detection and localisation criteria, a single-response criterion, and gradient maxima of a Gaussian-smoothed image. DOI: 10.1109/TPAMI.1986.4767851." },
     ],
   },
   {
@@ -1003,6 +1172,7 @@ export const RESOURCES = [
   {
     category: 'OpenCV.js',
     items: [
+      { title: 'OpenCV: Canny Edge Detector tutorial', url: 'https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html', note: 'The hysteresis rule and the 2:1 to 3:1 upper:lower ratio used by the Edge Lab.' },
       { title: 'OpenCV.js tutorials (root)', url: 'https://docs.opencv.org/4.13.0/d5/d10/tutorial_js_root.html', note: 'Official tutorials index.' },
       { title: 'Using OpenCV.js', url: 'https://docs.opencv.org/4.x/d0/d84/tutorial_js_usage.html', note: 'Loading and readiness.' },
       { title: 'Basic operations on images', url: 'https://docs.opencv.org/4.x/de/d06/tutorial_js_basic_ops.html', note: 'cv.Mat creation, access and deletion.' },
@@ -1200,6 +1370,18 @@ function renderSection(d, sec, slug, index) {
     for (const f of sec.formulas) {
       const li = el(d, 'li');
       li.appendChild(el(d, 'code', 'formula', f));
+      ul.appendChild(li);
+    }
+    s.appendChild(ul);
+  }
+  if (sec.links && sec.links.length) {
+    // Internal links only (in-app routes such as #/edges); external sources go in the Sources list.
+    const ul = el(d, 'ul', 'bullets');
+    for (const l of sec.links) {
+      const li = el(d, 'li');
+      const a = el(d, 'a', 'internal-link', l.label);
+      a.setAttribute('href', l.href);
+      li.appendChild(a);
       ul.appendChild(li);
     }
     s.appendChild(ul);

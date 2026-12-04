@@ -110,7 +110,7 @@ and adds a note. OpenCV (numeric) exceptions are never swallowed. The main-threa
 **Other Edge Lab facts** [measured, synthetic, OpenCV.js 4.12.0, Node v22.23.5 unless noted]:
 | Fact | Consequence |
 |---|---|
-| `cv.Canny(img, e, 150, 50, …)` is bit-identical to `cv.Canny(img, e, 50, 150, …)` | Matches the docs [D]: the smaller threshold links, the larger seeds. `normalizeEdgeOptions` still swaps and adds a note so the stored thresholds read low ≤ high |
+| `cv.Canny(img, e, 150, 50, …)` is bit-identical to `cv.Canny(img, e, 50, 150, …)` | Matches the docs [D] (OpenCV Canny tutorial, docs/19b D12): the smaller threshold links, the larger seeds. Detector origin: Canny 1986 [E], docs/19 #51. `normalizeEdgeOptions` still swaps and adds a note so the stored thresholds read low ≤ high |
 | `cv.GaussianBlur(src, dst, Size(1,1), σ)` is bit-identical to `src` for σ = 0, 3, 10 | `blurKsize: 1` = no blur, but the call is still made (five named steps) |
 | Constant image (0, 128, 255) → 0 edge pixels, even with low = high = 0 | Edge count 0 is a valid result, not an error |
 | White 30×30 square (x 30–59, y 20–49) on black, `blurKsize 1`: 116 edge pixels (= 4·30 − 4, a closed 1-px ring) at x = 29 and 59, y = 19 and 49 (L1 and L2) | The ring sits on the **lower-coordinate pixel** of each step pair (left/top: outside pixel; right/bottom: inside pixel), so edge maps are offset by ½ px in each axis. Edge maps are not mask outlines |

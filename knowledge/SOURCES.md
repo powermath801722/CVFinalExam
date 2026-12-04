@@ -23,18 +23,17 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 | <https://doi.org/10.1109/ISBI.2009.5193098> | validation-expert |
 | <https://doi.org/10.1109/MSP.2012.2204190> | microscopy-segmentation-expert |
 | <https://doi.org/10.1109/TMI.2007.896925> | validation-expert |
+| <https://doi.org/10.1109/TPAMI.1986.4767851> | docs-writer |
 | <https://doi.org/10.1109/TSMC.1979.4310076> | docs-writer |
 | <https://doi.org/10.1111/j.1469-8137.1912.tb05611.x> | validation-expert |
 | <https://doi.org/10.1186/1471-2202-11-5> | statistics-expert |
 | <https://doi.org/10.1186/gb-2006-7-10-r100> | ux-designer-apple-hig |
 | <https://doi.org/10.2307/1932409> | validation-expert |
-| <https://doi.org/`> | meta-agent |
 
 ## Official documentation [D]
 
 | URL | Used by |
 |---|---|
-| <http://www.w3.org/2000/svg'> | frontend-engineer |
 | <https://code.claude.com/docs/en/skills> | meta-agent |
 | <https://code.claude.com/docs/en/sub-agents> | meta-agent, orchestrator |
 | <https://developer.apple.com/design/human-interface-guidelines/accessibility> | ui-designer-apple-liquid-glass, ux-designer-apple-hig |
@@ -123,6 +122,7 @@ Peer-reviewed items were verified against Crossref/publisher pages (see `docs/19
 | <https://docs.opencv.org/4.x/d7/d1c/tutorial_js_watershed.html> | opencv-expert |
 | <https://docs.opencv.org/4.x/d7/d32/tutorial_js_histogram_equalization.html> | opencv-expert |
 | <https://docs.opencv.org/4.x/d7/dd0/tutorial_js_thresholding.html> | opencv-expert |
+| <https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html> | docs-writer |
 | <https://docs.opencv.org/4.x/da/dc1/tutorial_js_contour_properties.html> | morphology-expert |
 | <https://docs.opencv.org/4.x/dc/dcf/tutorial_js_contour_features.html> | morphology-expert, opencv-expert |
 | <https://docs.opencv.org/4.x/de/d06/tutorial_js_basic_ops.html> | opencv-expert |

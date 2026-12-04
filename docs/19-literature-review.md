@@ -1,7 +1,7 @@
 # 19 — Literature review
 
-**51 verified publications** (target ≥ 25).
-All 51 entries below were **verified** against Crossref DOI metadata or publisher pages (see
+**52 verified publications** (target ≥ 25).
+All 52 entries below were **verified** against Crossref DOI metadata or publisher pages (see
 [19b-citation-verification-log.md](19b-citation-verification-log.md) for status, corrections and notes). No DOI was
 written from memory without resolving it. Items with details not seen in a source are flagged in the log.
 
@@ -54,6 +54,11 @@ written from memory without resolving it. Items with details not seen in a sourc
   *Relevance:* BaSiC shading correction from image sets — better than single-image estimates; future work.
 - **[35]** Smith K, Li Y, Piccinini F, et al. CIDRE: an illumination-correction method for optical microscopy. Nat Methods. 2015;12(5):404–406. DOI: 10.1038/nmeth.3323 — <https://doi.org/10.1038/nmeth.3323>  
   *Relevance:* CIDRE illumination correction; shows uncorrected shading biases measurements.
+
+### Edge detection
+
+- **[51]** Canny J. A computational approach to edge detection. IEEE Trans Pattern Anal Mach Intell. 1986;PAMI-8(6):679–698. DOI: 10.1109/TPAMI.1986.4767851 — <https://doi.org/10.1109/TPAMI.1986.4767851>  
+  *Relevance:* Defines the edge criteria (detection, localisation, single response) and an approximate detector that marks maxima of the gradient magnitude of a Gaussian-smoothed image. Origin of `cv.Canny`, used in the Edge Lab (D22). Verified from the Crossref record and the IEEE Xplore abstract; the paper body was not read. Edges here are clues about brightness changes, not cell boundaries.
 
 ### Deep learning & benchmarks
 

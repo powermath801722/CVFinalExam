@@ -98,3 +98,21 @@ worker (test: 40 × `restart()` + 2 × `cancel()` → 1 worker).
 `node benchmarks/bench.mjs` and `tests/worker.browser.mjs` use **Mat accounting**: a Proxy over `cv` registers every embind object
 the pipeline receives, and all of them must be deleted after each job. Heap length is reported for information only, because it
 is too coarse to show small leaks.
+
+## Masterclass additions (D21, D22, D24; docs/architecture.md §7.2, §7.4)
+* `edges(source, opts, { onProgress, transfer })` → `{ edges: Uint8Array (w·h, 0/255; buffer transferred), width, height, scale,
+  edgeFraction, edgeCount, inputWidth, inputHeight, timings {read, cvtColor, resize, blur, canny, show, total}, opts (normalised),
+  notes, io {read, show}, opencv, pipelineVersion, preview: ImageBitmap, previewVia, transferMs, transfer }`.
+  The worker draws the input into an OffscreenCanvas, calls `MSRLPipeline.edgeDetect(cv, canvas, {...opts, outCanvas}, onProgress)`
+  (cv.imread → cvtColor → GaussianBlur → Canny → cv.imshow into `outCanvas`), then `outCanvas.transferToImageBitmap()` → `preview`.
+  **The caller owns `preview` and must `close()` it.** `previewVia` is `'cv.imshow'` normally; `'putImageData (worker fallback)'`
+  only if edgeDetect did not draw the canvas. Same pre-flight as analyze (conservative for edges), watchdog, cancel, fatal/poison
+  semantics (tests/worker.browser.mjs E1–E6).
+* `info.startup` (after `init()`): `workerBootMs, scriptFetchMs, scriptEvalMs, importScriptsMs, wasmCompileInitMs, fetchCompileInitMs,
+  pipelineLoadMs, firstReadyMs` (worker clock, ms since worker creation), `opencvTransferSize` (0 = from a cache),
+  `opencvFromServiceWorker`, and `clientInitMs` (main thread, `new Worker` → ready). Definitions: docs/performance-report.md §10.
+* Per job: `result.transferMs` (analyze, edges) = `toWorkerMs + toMainMs`; `result.transfer = { type, prepareMs, postCallMs,
+  toWorkerMs, decodeMs, toMainMs, transferMs, roundTripMs }`; `client.lastJob` holds the same for every job type (qc, memory too).
+  These are NOT added to `result.timings` (UIs sum `timings`).
+* Service worker: `js/sw-register.js` — `registerServiceWorker({ onUpdate, onOffline, onOnline, onReady, onError })` resolves the
+  `ServiceWorkerRegistration` (or null; never rejects); `applyUpdate(reg)`, `checkForUpdate(reg)`, `getVersion()`.

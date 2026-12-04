@@ -317,13 +317,95 @@ sets `info.heapWarning` above 768 MiB; the UI's Reset worker (`restart()`) relea
   `benchmarks/mem-peak.mjs` at the §5.3 boundaries; (2) JS-side memory and low-RAM devices untested (§5.3); (3) watchdog headroom
   on slow devices (§6); (4) `DYNAMICTOP_PTR` = 1754704 is specific to the vendored build and is used only by benchmarks and tests.
 
-## 10. Reproduce
+## 10. Startup and copy costs (masterclass slide 5: "Measure the pipeline, not the slogan")
+
+Added for D21 (rework). Pipeline 1.2.0 adds only `edgeDetect`; `analyze`/`qualityMetrics` outputs are unchanged from 1.1.0, so
+§3–§9 still apply. Environment as §1 (same VM, Chromium 158.0.8127.36, Playwright 1.63.0 headless), 2026-12-04.
+
+**What is measured, and where it is exposed** [measured, in the app]:
+
+| Quantity | Definition | Exposed as |
+|---|---|---|
+| `scriptFetchMs` | Resource Timing `responseEnd − startTime` of `vendor/opencv-4.12.0/opencv.js` inside the worker | `VisionClient.info.startup` |
+| `scriptEvalMs` | `importScripts(opencv.js)` duration minus its fetch (parse + run the glue, incl. base64 decode of the embedded Wasm; D1) | idem |
+| `wasmCompileInitMs` | end of `importScripts(opencv.js)` → OpenCV runtime ready (Wasm compile + instantiate + Embind init) | idem |
+| `fetchCompileInitMs` / `firstReadyMs` | start of `importScripts(opencv.js)` → ready / worker creation → ready (worker clock) | idem |
+| `clientInitMs` | main thread: `new Worker` → `ready` received | idem |
+| `toWorkerMs` | main `postMessage` → worker `onmessage` (structured clone / transfer + delivery) | `result.transfer`, `client.lastJob` |
+| `toMainMs` | worker reply stamped just before `postMessage` → main `onmessage` (clone/transfer of the result + delivery) | idem |
+| `transferMs` | `toWorkerMs + toMainMs` | `result.transferMs` (analyze, edges), `client.lastJob` (all jobs) |
+| `postCallMs`, `decodeMs`, `prepareMs` | main-thread time inside `postMessage`; worker ImageBitmap → canvas/pixels; client snapshot (`createImageBitmap` copy) | `result.transfer` |
+
+Cross-thread values compare `performance.timeOrigin + performance.now()` on both threads [D: MDN `Performance.timeOrigin`];
+inter-thread clock skew is not independently verified [U], but every measured value was ≥ 0 and `transferMs ≤ roundTripMs`
+(`tests/worker.browser.mjs` S2).
+
+### 10.1 Startup by delivery mode — `node benchmarks/bench-worker.mjs --startup --runs 5`
+
+Median of 5 fresh workers per mode, ms. Served by `tools/serve.mjs` with the netlify.toml headers (vendor `immutable`, app
+`max-age=0, must-revalidate`) over **loopback**. "Requests" = requests for `opencv.js` that reached the server during the 5 runs.
+
+| Mode | Delivery of opencv.js (10,873,079 B) | scriptFetch | scriptEval | wasmCompileInit | firstReady | clientInit | Requests | transferSize |
+|---|---|---|---|---|---|---|---|---|
+| cold | new context per run, no HTTP cache, no SW | 50.7 | 135.4 | 182.0 | 366.0 | 371.4 | 5 | 10,873,079 |
+| http-warm | persistent profile after one load (disk HTTP cache) | 36.6 | 130.9 | 154.3 | 327.0 | 334.8 | 0 | 0 |
+| private | incognito-like context after one load (in-memory HTTP cache) | 44.9 | 136.5 | 152.5 | 351.2 | 356.4 | 5 | 10,873,079 |
+| sw | page controlled by `/sw.js` (Cache API, cache first) | 40.0 | 125.5 | 155.1 | 321.5 | 325.8 | 0 | 0 (via SW: true) |
+
+Findings:
+* [measured] Startup is dominated by **evaluating the 10.9 MB glue (≈ 125–136 ms) and compiling/initialising the Wasm module
+  (≈ 150–180 ms)**, ≈ 320–370 ms to the first ready worker on this VM. Neither cost falls with a warm HTTP cache or the service
+  worker: every fresh worker re-evaluates and recompiles (no cross-worker compiled-code reuse observed for this SINGLE_FILE
+  build). [H] Chromium's Wasm code caching applies to streaming compilation of a separate `.wasm` response, which a
+  SINGLE_FILE build never does; not verified here.
+* [measured] On loopback the fetch itself is 37–51 ms in every mode, so the cold/warm/SW difference here (≈ 45 ms) is small.
+  On a real network the cold mode adds the download of 10,873,079 bytes (serve.mjs sends it uncompressed; Netlify compression
+  of this file is [U]): e.g. ≈ 4.3 s at 20 Mbit/s or ≈ 0.9 s at 100 Mbit/s [computed: bytes × 8 / rate, not measured].
+  http-warm and sw avoid that download entirely (0 server requests).
+* [measured] An incognito-like context (Playwright `newContext()`, private windows) re-downloaded the file for **every** worker
+  despite `Cache-Control: immutable` (5/5 requests); a persistent profile did not (0/5). [H] the in-memory HTTP cache does not
+  keep a 10.9 MB entry. The service worker's Cache API copy does not depend on this.
+* What the service worker buys is therefore **availability** (offline reload/new tab, `tests/offline.browser.mjs` O2–O7) and
+  no re-download, not faster compile. Offline, inside the app (concurrent with the app's own worker; `tests/offline.browser.mjs`
+  O3, two separate runs, not medians): fetch 58.2 / 44.4, eval 202.7 / 139.0, compile+init 289.8 / 165.4, first ready
+  565.8 / 352.2 ms — the spread shows how much a concurrent worker start and VM load move single runs (slide 5: variable performance).
+
+### 10.2 Per-job copy and transfer costs — same command, SW-controlled page, warm worker
+
+Median of 5 after 1 warm-up, ms; **synthetic** images (§2 generator, seed 42); ImageBitmap source with `transfer:false` (the UI
+path: the client snapshots the caller's bitmap, then transfers the copy). `compute` = pipeline `timings.total` in the worker.
+
+| Job | prepare | postCall | toWorker | decode | toMain | **transfer** | compute | round trip | transfer / round trip |
+|---|---|---|---|---|---|---|---|---|---|
+| analyze 512² | 0 | 0.6 | 0.7 | 1.5 | 0.3 | **1.0** | 107.3 | 110.6 | 0.9 % |
+| edges 512² | 0 | 0.6 | 0.6 | 0.5 | 0.2 | **0.8** | 6.9 | 8.5 | 9.4 % |
+| analyze 1024² | 0 | 2.1 | 2.2 | 5.3 | 0.7 | **2.9** | 435.3 | 443.3 | 0.7 % |
+| edges 1024² | 0 | 2.0 | 2.1 | 1.2 | 0.2 | **2.3** | 24.4 | 28.9 | 8.0 % |
+| analyze 2048² | 0.6 | 8.5 | 8.6 | 20.6 | 6.3 | **15.4** | 1971.2 | 2004.7 | 0.8 % |
+| edges 2048² | 0.1 | 8.6 | 8.9 | 6.0 | 0.4 | **9.9** | 100.9 | 121.1 | 8.2 % |
+
+Findings [measured]:
+* For the full analysis, copies are < 1 % of the round trip; for the fast Edge Lab pipeline they are ≈ 8–9 % — copies matter
+  when the compute is cheap ("copies + startup cost time", slide 5).
+* Posting an ImageBitmap is not free on the main thread: `postCall` 8.5–8.6 ms at 2048² (the `postMessage` call itself), i.e.
+  one dropped frame at 60 Hz per job submission; the job itself never blocks the main thread (§4).
+* `decode` differs by design: analyze draws the bitmap **and reads the pixels back** (`getImageData`, 20.6 ms at 2048²);
+  edges only draws into the OffscreenCanvas and `cv.imread` reads it inside the pipeline (counted in `timings.read`).
+* `toMain` for analyze (6.3 ms at 2048²) is larger than for edges (0.4 ms): the labels/processed buffers are transferred, but
+  the per-object array (1417 objects) is structured-cloned. `prepare` (`createImageBitmap` copy) resolves in ≤ 0.6 ms [H: the copy is
+  deferred or GPU-side; not investigated].
+* Raw runs: `benchmarks/results/startup-bench.json`.
+
+## 11. Reproduce
 
 ```
 node benchmarks/bench.mjs                                   # §3.1, §7  (≈ 1.5 min)
 node benchmarks/bench-worker.mjs                            # §3.2, §6  (≈ 6 min; --no-heavy ≈ 1.5 min)
 node benchmarks/mem-peak.mjs heavyGdiv 3072 3072 4096       # one §5 cell; IMG=noise|dense for other content
-node tests/worker.browser.mjs                               # 30 checks incl. K8 boundaries + Chromium boundary runs (≈ 3 min)
+node tests/worker.browser.mjs                               # 38 checks incl. edges RPC, startup/transfer, K8 boundaries (≈ 3 min)
 node tests/adversarial/probe-worker3.mjs oom efp huge       # §5.4
 node tests/adversarial/probe-worker3.mjs responsive tophat  # §4, §6
+node benchmarks/bench-worker.mjs --startup --runs 5        # §10 startup by delivery mode + per-job copy costs (≈ 1 min)
+node tests/offline.browser.mjs                              # §10.1 offline startup; D24 offline + update flow (≈ 1 min)
+node tools/check-sw.mjs                                     # D24: sw.js PRECACHE + ASSET_DIGEST in sync (--fix rewrites)
 ```

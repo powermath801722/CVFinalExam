@@ -1,5 +1,5 @@
 # Citing sources in README, in-app pages and reports
-**Sources:** [D] docs/19-literature-review.md (51 entries verified against Crossref/publisher pages) ; [D] docs/19b-citation-verification-log.md ;
+**Sources:** [D] docs/19-literature-review.md (52 entries verified against Crossref/publisher pages) ; [D] docs/19b-citation-verification-log.md ;
 [D] Crossref DOI resolution https://www.crossref.org/documentation/ ; CLAUDE.md "Citation requirements".
 
 ## The one rule
@@ -32,3 +32,7 @@ Lazic 2010, Lord 2020, Cumming 2007 (statistics) · Cromey 2010 (image ethics) �
 ## Red flags a reviewer should reject
 A DOI not in docs/19; a number with no source or command; "validated" without a validation report; a paper's accuracy figure
 presented as this app's accuracy; synthetic results without the word synthetic.
+
+## Edge detection references (verified 2026-12-04)
+* Canny 1986 [E] (docs/19 #51, verified in Crossref and IEEE Xplore): Canny J. A computational approach to edge detection. IEEE Trans Pattern Anal Mach Intell. 1986;PAMI-8(6):679–698. — <https://doi.org/10.1109/TPAMI.1986.4767851>
+* OpenCV Canny tutorial [D] (docs/19b D12): "OpenCV: Canny Edge Detector" — <https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html>
