@@ -683,10 +683,11 @@ check('A12b', 'Statistics are replicate-aware: refused with 1 biological replica
   const parseNum = (re, t) => { const m = re.exec(t); assert(m, `UI text has ${re}`); return Number(m[1].replace(/,/g, '')); };
   const welchLine = (/Welch t-test\s+(t = [^\n]+)/.exec(text) || [])[1] || '';
   assert(Math.abs(parseNum(/t = (-?[\d.,]+),/, welchLine) - wi.t) < 0.006 && Math.abs(parseNum(/df = ([\d.,]+),/, welchLine) - wi.df) < 0.06, `UI Welch "${welchLine}" vs independent t=${wi.t.toFixed(3)} df=${wi.df.toFixed(2)}`);
-  const pUi = parseNum(/p [=<] ?([\d.]+)/, welchLine); assert(Math.abs(pUi - wi.p) < 0.0011 || (/p </.test(welchLine) && wi.p < pUi), `UI Welch p "${welchLine}" vs independent ${wi.p.toFixed(4)}`);
+  const pStr = (/p [=<] ?([\d.]+)/.exec(welchLine) || [])[1] || '', pUi = Number(pStr), pTol = 0.5 * 10 ** -((pStr.split('.')[1] || '').length) + 1e-9;   // the UI rounds; compare at its precision
+  assert(Math.abs(pUi - wi.p) <= pTol || (/p </.test(welchLine) && wi.p < pUi), `UI Welch p "${welchLine}" vs independent ${wi.p.toFixed(4)}`);
   assert(Math.abs(parseNum(/Hedges g\s+(-?[\d.]+)/, text) - hg) < 0.006, `UI Hedges g vs independent ${hg.toFixed(3)}`);
   assert(Math.abs(parseNum(/Difference of group means[^\n]*?\s(-?[\d.,]+) \[95% CI/, text) - wi.diff) < 0.0006, `UI group-mean difference vs independent ${wi.diff.toFixed(3)}`);
-  assert(Math.abs(mwp - 2 / 6) < 1e-9, `exact MW for 2 vs 2 can only reach p = 1/3 (independent enumeration ${mwp}); UI states the floor`);
+  assert(mwp >= 2 / 6 - 1e-9, `exact two-sided MW for 2 vs 2 cannot go below 2/C(4,2) = 1/3 (independent enumeration for these data: ${mwp.toFixed(4)}); UI states the floor`);
   assert(/smallest possible exact Mann–Whitney p is 0\.33/.test(text), 'Mann–Whitney floor line shown');
   const svgOk = await pageA.evaluate(() => { const s = document.querySelector('figure.chart svg[role="img"]'); return !!s && s.querySelectorAll('circle, path, rect, polygon').length > 4 && !!s.querySelector('title'); });
   assert(svgOk, 'SuperPlot SVG with accessible name and marks');

@@ -52,9 +52,9 @@ x64, OpenCV.js 4.12.0 from `vendor/opencv-4.12.0/`): `node benchmarks/run-valida
 | `pipelineSha256` | differs (expected) | differs: the first 1.2.0 file recorded `1cb2e900…768b`, but `pipeline.js` was edited afterwards (step thumbnails, then the OpenCV function list and comments), so that hash was stale (audit N3) |
 
 **Regenerated file.** `benchmarks/results/validation-1.2.0.json` was rewritten from the re-run. `js/vision/pipeline.js` changed
-again *while* this check was running: `6913df6f…be6c` (thumbnails) → `57411070…09fe` → `3fb552db…ab06` (in-progress edits by
-other experts: OpenCV function list, Edge Lab comments). Runs at `6913df6f` (test split) and `3fb552db` (test split), and the
-tuning split at `57411070`, gave the same metrics in every row. The committed file was written from the working tree at
+again *while* this check was running: `6913df6f…be6c` (thumbnails) → `57411070…09fe` → `3fb552db…ab06` (edits by other
+experts: OpenCV function list, Edge Lab comments; committed in `7475999` and `7db1ae9`). Runs at `6913df6f` (test split) and `3fb552db` (test split), and the
+tuning split at `57411070`, gave the same metrics in every row. The committed file was written from `pipeline.js` as committed in `7db1ae9`:
 **`pipelineSha256` = `3fb552dbce7c3871e3d7a980fe0bf59623db3e2843efa5737ffe6a013ce1ab06`**; file SHA-256
 `b1eb68229be944cc456462d3ab72ced8e68fc3951d09ee4efe6a6be980b90926`. Any later edit to `pipeline.js` makes that hash stale
 again. Fix: re-run the command above with `--out benchmarks/results/validation-1.2.0.json` and check that only
