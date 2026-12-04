@@ -157,21 +157,26 @@ function appOn(page) {
   }
   return { page, goto, route, waitReady, dbCall, imageByName, worker, runAnalysis, download, exportProjectViaUI };
 }
-/** Fresh-context SYNTHETIC PNG writer: solid-grey W x H 8-bit RGB PNG with an optional bright disc, built with zlib (no canvas). */
-function makePng(w, h, fn) {
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const v = fn ? fn(x, y) : 20; const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = raw[o + 1] = raw[o + 2] = v; } }
+/** SYNTHETIC 8-bit greyscale PNG (colour type 0) from a raw grey buffer, built with zlib (no canvas, no dependency). */
+function makePngGrey(w, h, grey) {
+  const raw = Buffer.alloc((w + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w + 1)] = 0; Buffer.from(grey.buffer, grey.byteOffset + y * w, w).copy(raw, y * (w + 1) + 1); }
   const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const cr = Buffer.alloc(4); cr.writeUInt32BE(crc(td)); return Buffer.concat([len, td, cr]); };
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 0;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
 }
-/** SYNTHETIC test image: dark background with `n` deterministic bright discs (LCG), as a PNG file on disk. */
+const makePng = (w, h, fn) => { const g = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = fn(x, y); return makePngGrey(w, h, g); };
+/** SYNTHETIC test image: dark background (20) with `n` deterministic bright discs (200, LCG) written as a greyscale PNG. */
 function writeDiscPng(file, size, n, seed = 7) {
   let s = seed >>> 0; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const discs = Array.from({ length: n }, () => ({ x: 30 + rnd() * (size - 60), y: 30 + rnd() * (size - 60), r: 8 + rnd() * 8 }));
-  fs.writeFileSync(file, makePng(size, size, (x, y) => { for (const d of discs) if ((x - d.x) ** 2 + (y - d.y) ** 2 <= d.r * d.r) return 200; return 20; }));
+  const g = new Uint8Array(size * size).fill(20);
+  for (let k = 0; k < n; k++) {
+    const cx = 30 + rnd() * (size - 60), cy = 30 + rnd() * (size - 60), r = 8 + rnd() * 8;
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) g[y * size + x] = 200;
+  }
+  fs.writeFileSync(file, makePngGrey(size, size, g));
   return file;
 }
 
@@ -750,8 +755,8 @@ check('A14', 'Analysis settings can be saved and reproduced (non-default config 
   const li2 = pageA.locator('[aria-label="Saved analyses"] li').filter({ hasText: rec.configHash.slice(0, 8) });
   await li2.getByRole('button', { name: 'Load' }).click();
   await pageA.waitForFunction(() => /Global threshold \+ Connected components/.test(document.querySelector('select[id^="preset"]').selectedOptions[0].textContent), null, { timeout: 15000 }).catch(() => {});
-  const ctl = await pageA.evaluate(() => ({ thr: document.querySelector('input[type=number][id^="num"]') ? null : null, preset: document.querySelector('select[id^="preset"]').selectedOptions[0].textContent, vals: [...document.querySelectorAll('#view label')].filter(l => /^Threshold value/.test(l.textContent) && l.control).map(l => l.control.value) }));
-  assert(/Global threshold \+ Connected components/.test(ctl.preset) && ctl.vals.includes('90'), `Load restores the saved settings into the controls: ${JSON.stringify(ctl)}`);
+  const ctl = await pageA.evaluate(() => { const val = re => [...document.querySelectorAll('#view label')].filter(l => re.test(l.textContent.trim()) && l.control).map(l => l.control.value); return { preset: document.querySelector('select[id^="preset"]').selectedOptions[0].textContent, method: val(/^Threshold method/), inst: val(/^Instance method/), thr: val(/^Threshold value/) }; });
+  assert(ctl.method.includes('global') && ctl.inst.includes('cc') && ctl.thr.includes('90'), `Load restores the saved settings into the controls (threshold method global, instance cc, value 90): ${JSON.stringify(ctl)}`);
   await li2.getByRole('button', { name: 'Reproduce' }).click();
   await pageA.locator('#view').getByText(/Reproduced: bit-identical/).first().waitFor({ timeout: 90000 });
   // independent: a brand-new worker run from the stored config on the stored original must give the stored output hash
@@ -787,7 +792,7 @@ check('A15', 'Results persist after refresh (projects, images, analyses, masks, 
   await A.route(`#/edges/${bimg}`); await pageA.waitForFunction(() => document.querySelector('[data-testid=exp-count]') && Number(document.querySelector('[data-testid=exp-count]').textContent) >= 1);
   state.snapshot = after;
   return `${Object.keys(after).map(k => `${k} ${after[k].length}`).join(', ')}: fingerprint (ids, SHA-256 of every image/mask/edge blob, config + output hashes, metadata, validation scores, experiment thresholds) identical before and after page.reload(); project, saved analyses, saved validation and saved experiment are listed again in the UI`;
-}, { needs: ['A14'] });
+}, { needs: ['A14', 'A10', 'A11'] });
 
 check('A16', 'Research projects can be exported (Archive UI -> .msrl.json with originals, masks, analyses, validations, experiments, metadata, history; every hash re-verified outside the app)', async () => {
   const file = await A.exportProjectViaUI('Acceptance A');
@@ -827,8 +832,89 @@ check('A4', 'Original images are preserved (stored SHA-256 == SHA-256 of the fil
   assert(imp.length >= 11 && imp.every(r => r.sha === r.stored && (!disk[r.name] || r.sha === disk[r.name])), `imported copy: ${imp.length} originals byte-identical to the files on disk`);
   await pageA.getByRole('button', { name: 'Verify archive' }).click();
   await pageA.locator('#view').getByText(/match their recorded SHA-256 hashes/).waitFor({ timeout: 90000 });
-  return `${n} originals (PNG + JPEG, incl. the 4 analysed ones and a hand-made disc) hash-equal the files on disk after analysis, metadata edits, validation and export; db.js exposes no function that replaces image bytes (${api.names.join('/')}) and a hostile updateImageMetadata({blob, sha256}) changed nothing; importing the export gives ${imp.length} byte-identical originals; "Verify archive" reports every hash matching`;
+  return `${n} originals (PNG + JPEG, incl. the analysed ones and a hand-made disc) hash-equal the files on disk after analysis, metadata edits, validation and export; db.js exposes no function that replaces image bytes (${api.names.join('/')}) and a hostile updateImageMetadata({blob, sha256}) changed nothing; importing the export gives ${imp.length} byte-identical originals; "Verify archive" reports every hash matching`;
 }, { needs: ['A16'] });
+
+
+check('A17', 'Reset and recovery work (confirmed reset in a scratch profile -> empty -> usable -> restore from the exported file; engine restart; temporary-resource clearing never touches data)', async () => {
+  const ctxB = await newContext('reset'); const pageB = await ctxB.newPage(); const B = appOn(pageB);
+  await B.goto('#/'); await B.waitReady();
+  await pageB.getByRole('button', { name: 'New project' }).first().click();
+  const dlg = pageB.getByRole('dialog', { name: 'New project' }); await dlg.waitFor(); await dlg.getByLabel(/^Name/).fill('Reset demo'); await dlg.getByRole('button', { name: 'Create' }).click();
+  await pageB.waitForURL(/#\/project\//);
+  const file = path.join(SAMPLES, 'baseline_s1.png');
+  await pageB.locator('input[type=file]').first().setInputFiles(file);
+  await pageB.getByRole('link', { name: 'baseline_s1.png' }).first().waitFor({ timeout: 30000 });
+  const img = await B.imageByName('baseline_s1.png');
+  await B.route(`#/analyze/${img.id}`); await B.waitReady(); await B.runAnalysis();
+  await pageB.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click(); await pageB.locator('#view').getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 });
+  const rec0 = await B.dbCall(async id => { const db = await import('/js/db.js'); const l = await db.listAnalyses({ imageId: id }); return { n: l.length, hash: l[0].outputHash, cfg: l[0].configHash, count: l[0].count }; }, img.id);
+  // --- reset dialog: counts, focus on Cancel, exact-match gate, cancel deletes nothing
+  await B.route('#/archive');
+  await pageB.getByRole('button', { name: 'Reset database…' }).click();
+  const rd = pageB.getByRole('dialog', { name: 'Reset database?' }); await rd.waitFor();
+  assert(await pageB.evaluate(() => document.activeElement.textContent) === 'Cancel', 'destructive dialog opens with focus on Cancel');
+  assert(/permanently deletes 1 project, 1 image and 1 analysis/.test(await rd.innerText()), 'dialog states exactly what will be deleted');
+  const del = rd.getByRole('button', { name: 'Delete Everything' });
+  assert(await del.isDisabled(), 'Delete Everything disabled until RESET typed');
+  for (const bad of ['reset', 'RESET ', 'RESE']) { await rd.getByLabel('Type RESET to confirm').fill(bad); assert(await del.isDisabled(), `"${bad}" does not enable deletion`); }
+  await rd.getByRole('button', { name: 'Cancel' }).click();
+  await pageB.locator('#view').getByText('Reset cancelled. Nothing was deleted.').waitFor();
+  assert((await B.dbCall(async () => (await (await import('/js/db.js')).listProjects()).length)) === 1, 'cancelled reset deleted nothing');
+  // --- export everything from inside the dialog, then really reset
+  await pageB.getByRole('button', { name: 'Reset database…' }).click();
+  const rd2 = pageB.getByRole('dialog', { name: 'Reset database?' }); await rd2.waitFor();
+  const backup = await B.download(() => rd2.getByRole('button', { name: 'Export all projects' }).click());
+  await rd2.getByText(/^Exported 1 project\./).waitFor({ timeout: 60000 });
+  await rd2.getByLabel('Type RESET to confirm').fill('RESET');
+  await Promise.all([pageB.waitForNavigation({ waitUntil: 'load' }).catch(() => {}), rd2.getByRole('button', { name: 'Delete Everything' }).click()]);
+  await pageB.waitForSelector('#view:not([aria-busy="true"])'); await B.waitReady();
+  const empty = await B.dbCall(async () => { const db = await import('/js/db.js'); const ps = await db.listProjects(); const names = (await indexedDB.databases()).map(d => `${d.name}@${d.version}`); return { projects: ps.length, dbs: names }; });
+  assert(empty.projects === 0, `after reset: ${empty.projects} projects (databases: ${empty.dbs.join(', ')})`);
+  assert(/No projects|Create your first|New project/i.test(await pageB.locator('#view').innerText()), 'Projects page shows the empty state after reset');
+  // --- the app is usable after the reset (engine up, new project, analysis runs)
+  await pageB.getByRole('button', { name: 'New project' }).first().click(); const d3 = pageB.getByRole('dialog', { name: 'New project' }); await d3.waitFor(); await d3.getByLabel(/^Name/).fill('After reset'); await d3.getByRole('button', { name: 'Create' }).click();
+  await pageB.waitForURL(/#\/project\//); await pageB.locator('input[type=file]').first().setInputFiles(path.join(SAMPLES, 'sparse_s1.png'));
+  await pageB.getByRole('link', { name: 'sparse_s1.png' }).first().waitFor({ timeout: 30000 });
+  const img2 = await B.imageByName('sparse_s1.png'); await B.route(`#/analyze/${img2.id}`); await B.waitReady(); const n2 = await B.runAnalysis();
+  assert(n2 > 0, 'analysis runs after reset');
+  // --- restore from the exported file (same UI a user would use)
+  await B.route('#/archive'); await pageB.locator('input[type=file]').first().setInputFiles(backup);
+  await pageB.locator('#view').getByText(/All hashes verified\./).waitFor({ timeout: 90000 });
+  const rest = await B.dbCall(async () => { const db = await import('/js/db.js'); const out = []; for (const p of await db.listProjects()) if (p.name.startsWith('Reset demo')) { for (const i of await db.listImages(p.id)) { const an = await db.listAnalyses({ imageId: i.id }); out.push({ name: i.name, sha: i.sha256, analyses: an.map(a => ({ hash: a.outputHash, cfg: a.configHash, count: a.count })) }); } } return out; });
+  assert(rest.length === 1 && rest[0].sha === sha256File(file) && rest[0].analyses.length === 1 && rest[0].analyses[0].hash === rec0.hash && rest[0].analyses[0].cfg === rec0.cfg && rest[0].analyses[0].count === rec0.count, `restored original + analysis identical to pre-reset: ${JSON.stringify(rest)} vs ${JSON.stringify(rec0)}`);
+  // --- recovery tools: restart the engine, clear temporary resources; stored data is untouched
+  const snap0 = await B.dbCall(SNAPSHOT);
+  const created0 = await pageB.evaluate(() => window.__workers.created);
+  await B.route('#/archive#recovery');
+  await pageB.getByRole('button', { name: 'Restart image engine' }).click();
+  await pageB.waitForFunction(c => window.__workers.created > c, created0, { timeout: 30000 });
+  await B.waitReady();
+  assert(/Last engine restart/.test(await pageB.locator('#recovery').innerText()), 'restart recorded in Archive > Recovery');
+  await pageB.getByRole('button', { name: 'Clear temporary processing resources' }).click();
+  await pageB.waitForFunction(() => /Wasm heap\): \d+ MB before, \d+ MB after/.test(document.querySelector('[data-testid="clear-resources-result"]').textContent), null, { timeout: 60000 });
+  await B.waitReady();
+  const snap1 = await B.dbCall(SNAPSHOT);
+  assert(JSON.stringify(snap0) === JSON.stringify(snap1), 'restart + clear temporary resources left every stored record byte-identical');
+  const n3 = (await B.route(`#/analyze/${img2.id}`), await B.waitReady(), await B.runAnalysis());
+  assert(n3 === n2, `engine works after restart (same ${n3} objects as before)`);
+  await ctxB.close();
+  return `scratch profile: project + image + saved analysis (${rec0.count} objects, output ${rec0.hash.slice(0, 8)}); reset dialog states counts, focus on Cancel, rejects "reset"/"RESET "/"RESE", Cancel deleted nothing; Export all -> ${path.basename(backup)}; RESET -> 0 projects, empty state, new project + analysis (${n2} objects) work; importing the backup restores the original (SHA-256 == file) and the analysis (config + output hash identical); Restart image engine respawned the worker and Clear temporary resources kept all stored records identical; analysis after restart ${n3} objects`;
+}, { needs: ['A1'] });
+
+check('A2b', 'Polish: no literal "null" / "undefined" / "NaN" text on any route that shows data', async () => {
+  const routes = [`#/morphometry/${state['id:baseline_s1.png']}`, `#/analyze/${state['id:baseline_s1.png']}`, `#/compare/${state['id:baseline_s1.png']}`, `#/validate/${state['id:baseline_s1.png']}`, `#/qc/${state.pid}`, `#/quant/${state.pid}`, `#/edges/${state['id:baseline_s1.png']}`, `#/project/${state.pid}`, '#/', '#/archive'];
+  const hits = [];
+  for (const r of routes) {
+    await A.route(r); await A.waitReady(); await pageA.waitForTimeout(500);
+    if (r.startsWith('#/quant')) { await pageA.getByRole('button', { name: 'Compare groups' }).click(); await pageA.getByText('Welch t-test').waitFor(); }
+    if (r.startsWith('#/analyze')) await pageA.getByRole('tab', { name: 'Provenance' }).click().catch(() => {});
+    const bad = await pageA.evaluate(() => { const out = []; const w = document.createTreeWalker(document.getElementById('view'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const t = n.textContent.trim(); if (/^(null|undefined|NaN)$/.test(t) || /\b(undefined|NaN)\b/.test(t) && !/not a number/i.test(t)) { const p = n.parentElement; out.push(`"${t.slice(0, 40)}" in <${p.tagName.toLowerCase()} class="${String(p.className).split(' ')[0]}">`); } } return out; });
+    if (bad.length) hits.push(`${r.replace(/[0-9a-f-]{36}/g, ':id')}: ${bad.slice(0, 3).join(', ')}`);
+  }
+  assert(!hits.length, `stray literal text rendered to users: ${hits.join(' | ')}`);
+  return `${routes.length} data-bearing routes scanned for visible "null"/"undefined"/"NaN" text: none`;
+}, { needs: ['A15'] });
 
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 
