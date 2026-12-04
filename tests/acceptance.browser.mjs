@@ -214,7 +214,7 @@ check('A1', 'Application opens successfully in Chrome (Chromium; live Netlify UR
 });
 
 check('A1-live', 'Live Netlify deployment opens in Chrome (post-deploy)', async () => {
-  if (!LIVE) skip('NOT DEPLOYED (owner instruction: no Netlify deploy until the final checklist). After deploy run: BASE=https://<your-site>.netlify.app node tests/acceptance.browser.mjs && node tools/check-headers.mjs https://<your-site>.netlify.app   (the same A/C/D/S checks run against the live origin)');
+  if (!LIVE) skip('NOT DEPLOYED (owner instruction: no Netlify deploy until the final checklist). After deploy run: BASE=https://<your-site>.netlify.app node tests/acceptance.browser.mjs && node tools/check-headers.mjs --base https://<your-site>.netlify.app   (the same A/C/D/S checks run against the live origin)');
   const r = await ctxA.request.get(`${BASE}/`);
   assert(r.ok(), `GET / -> ${r.status()}`);
   return `live origin ${BASE} responded ${r.status()}`;
