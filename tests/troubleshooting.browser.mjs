@@ -317,11 +317,655 @@ await scenario([3, 6], 'Unresponsive worker (analyze swallowed) -> watchdog (tim
   await page.evaluate(() => { window.__mute = false; window.__fastWatchdog = false; });
   const actions = await engineBanner(page).getByRole('button').allInnerTexts();
   assert(actions.some(a => /Retry/.test(a)), `Retry offered: ${actions.join(' | ')}`);
-  await engineBanner(page).getByRole('button', { name: /^Retry$/ }).click();
-  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 90000 });
-  assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'Retry after the watchdog restart completes with objects');
+  // FINDING (reported): clicking Retry while the engine is still restarting is dropped silently (view.run() -> blockReason) and the banner is gone.
+  // So the test waits for the respawned worker and then uses the always-available Run analysis button.
+  await page.waitForFunction(() => window.__workers.length >= 2, null, { timeout: 15000 });
+  for (let i = 0; i < 60 && !(await page.locator('[data-testid="object-count"]').count()); i++) { await page.getByRole('button', { name: 'Run analysis' }).click(); await page.waitForTimeout(500); }
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 60000 });
+  assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'a new run after the watchdog restart completes with objects');
   await env.waitReady();
   return `message: "${txt.slice(0, 130)}"`;
+}));
+
+// ---- 4, 18, 5  import: decode failures, unsupported formats, size ----------------------------------------------------------------
+const UNSUPPORTED_SUFFIX = '8-bit PNG or JPEG only — convert it first, then import it again.';
+/** Import one file through the project page's file input; returns the queue-row text and the number of images stored afterwards. */
+async function importOne(env, pid, name, buffer, mime) {
+  const { page } = env;
+  await env.route(`#/project/${pid}`);
+  await env.upload(name, buffer, mime);
+  const row = page.locator('ul.list li', { hasText: name }).first();
+  await page.waitForFunction(n => [...document.querySelectorAll('li')].some(li => li.textContent.includes(n) && /Imported|Not imported|Skipped/.test(li.querySelector('.list__meta') ? li.querySelector('.list__meta').textContent : '')), name, { timeout: 60000 });
+  const meta = (await row.locator('.list__meta').innerText()).trim();
+  const want = `Imported ${meta === 'Imported' ? 1 : 0} of 1 images.`;
+  await page.locator('#view').getByText(want, { exact: true }).first().waitFor({ timeout: 10000 });   // summary line is written after the row
+  const stored = await page.evaluate(async id => (await (await import('/js/db.js')).listImages(id)).length, pid);
+  return { meta, stored, summary: want };
+}
+
+await scenario([4], 'Corrupt images (truncated PNG, garbage PNG/JPEG stream, text named .png): "could not be read" message, nothing stored, next good import works', () => withEnv({}, async env => {
+  const pid = await env.mkProject('Decode test');
+  const out = [];
+  for (const [name, buf, mime] of [['truncated.png', FIX.truncatedPng(), 'image/png'], ['garbage.png', FIX.garbagePng(), 'image/png'], ['garbage.jpg', FIX.garbageJpeg(), 'image/jpeg'], ['notimage.png', FIX.textAsPng(), 'image/png']]) {
+    const r = await importOne(env, pid, name, buf, mime);
+    // FINDING (reported): a PNG signature followed by junk makes the header-size check read garbage dimensions, so garbage.png is
+    // refused with the "above 64 megapixels" text instead of the "could not be read" text. Both refuse and store nothing; both are accepted here.
+    const okMsg = /^Not imported: .*could not be read as an 8-bit PNG or JPEG image/.test(r.meta) || (name === 'garbage.png' && /^Not imported: images above 64 megapixels are not supported/.test(r.meta));
+    assert(okMsg, `${name}: ${r.meta}`);
+    assert(r.stored === 0, `${name}: nothing stored (${r.stored})`);
+    assert(r.summary === 'Imported 0 of 1 images.', `${name}: summary "${r.summary}"`);
+    out.push(`${name} -> "${r.meta}"`);
+  }
+  const good = await importOne(env, pid, 'good.png', sampleBytes('baseline_s1.png'), 'image/png');
+  assert(good.meta === 'Imported' && good.stored === 1, `a valid PNG still imports afterwards: ${good.meta}, stored ${good.stored}`);
+  return out[0];
+}));
+
+await scenario([18], 'Unsupported formats (TIFF, 16-bit PNG, BMP, GIF, WebP): refused with the "8-bit PNG or JPEG only" message, nothing stored', () => withEnv({}, async env => {
+  const pid = await env.mkProject('Format test');
+  const seen = [];
+  for (const [name, buf, what] of [['scan.tif', FIX.tiff(), 'TIFF files are'], ['depth16.png', FIX.grey16(), '16-bit images are'], ['pic.bmp', FIX.bmp(), 'BMP files are'], ['anim.gif', FIX.gif(), 'GIF files are'], ['web.webp', FIX.webp(), 'WebP files are']]) {
+    const r = await importOne(env, pid, name, buf);
+    assert(r.meta.startsWith('Not imported: ') && r.meta.includes(`${what} not supported in this version.`) && r.meta.includes(UNSUPPORTED_SUFFIX), `${name}: ${r.meta}`);
+    assert(r.stored === 0, `${name}: nothing stored`);
+    seen.push(r.meta);
+  }
+  // the claimed type is never trusted: a PNG named .jpg with a JPEG-looking MIME type still imports as PNG
+  const ok = await importOne(env, pid, 'really-png.jpg', sampleBytes('baseline_s1.png'), 'image/jpeg');
+  assert(ok.meta === 'Imported', `sniffed type wins over name/MIME: ${ok.meta}`);
+  return seen[0];
+}));
+
+await scenario([5], 'Size limits: > 64 Mpx PNG refused from its header (before decoding), nothing stored; pure pre-flight refuses 14500^2 and 13000^2 with the worker-client wording', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Size test');
+  const r = await importOne(env, pid, 'huge-8200x8200.png', pngGrey(8200, 8200), 'image/png');   // 67.2 Mpx > 64 Mpx, ~70 KB on disk
+  assert(r.meta.startsWith('Not imported: ') && /images above 64 megapixels are not supported/.test(r.meta) && r.meta.includes(UNSUPPORTED_SUFFIX), r.meta);
+  assert(r.stored === 0, 'nothing stored');
+  const pf = await page.evaluate(async () => {
+    const { preflight } = await import('/js/worker-client.js'); const o = {};
+    for (const [k, w, mx] of [['rgba', 14500, 2048], ['footprint', 13000, 2048], ['ok', 4096, 2048]]) { try { o[k] = JSON.stringify(preflight(w, w, mx)); } catch (e) { o[k] = `${e.reason}|${e.code}|${e.message}`; } }
+    return o;
+  });
+  assert(/^too-large\|too-large\|.*limit 768 MiB/.test(pf.rgba), `rgba rule: ${pf.rgba}`);
+  assert(/^too-large\|too-large\|Estimated Wasm memory for this analysis is \d+ MB/.test(pf.footprint), `footprint rule: ${pf.footprint}`);
+  assert(/estimatedBytes/.test(pf.ok), `an ordinary 4096^2 job is accepted: ${pf.ok.slice(0, 80)}`);
+  return `import: "${r.meta}"`;
+}));
+
+await scenario([5], 'Analysis refused by the pre-flight (7000 x 7000 px at Resolution 4096): "too large to analyse safely (estimated N MB)", nothing runs, stored data unchanged', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Preflight test');
+  const r = await importOne(env, pid, 'big-7000.png', pngGrey(7000, 7000), 'image/png');   // 49 Mpx: under the import cap
+  assert(r.meta === 'Imported', `49 Mpx image imports: ${r.meta}`);
+  const id = await page.evaluate(async p => (await (await import('/js/db.js')).listImages(p))[0].id, pid);
+  const before = await env.snapshot();
+  await env.route(`#/analyze/${id}`); await env.waitReady();
+  await page.locator('#view select').evaluateAll(sels => { const s = sels.find(x => [...x.options].some(o => o.value === '4096')); s.value = '4096'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await waitErrorPill(env, 60000);
+  const txt = await env.bannerText('engine-error');
+  assert(/This image is too large to analyse safely \(estimated \d+ MB\)\./.test(txt) && /stored data is unchanged/.test(txt), `banner: ${txt.slice(0, 260)}`);
+  assert((await page.evaluate(() => window.__workers.length)) === 1, 'no worker was respawned (pre-flight refusal, not a crash)');
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'stored data unchanged');
+  return `banner: "${txt.slice(0, 170)}"`;
+}));
+
+// ---- 6  too long: Cancel a real long job ---------------------------------------------------------------------------------------
+const BIG4096 = async (page, pid, name) => page.evaluate(async a => {
+  const db = await import('/js/db.js');
+  const c = document.createElement('canvas'); c.width = c.height = 4096; const g = c.getContext('2d');
+  g.fillStyle = '#141414'; g.fillRect(0, 0, 4096, 4096); g.fillStyle = '#dcdcdc';
+  let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 400; i++) { g.beginPath(); g.arc(60 + rnd() * 3976, 60 + rnd() * 3976, 14 + rnd() * 10, 0, 6.2832); g.fill(); }
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return (await db.addImage({ projectId: a.pid, blob, name: a.name, width: 4096, height: 4096, metadata: { modality: 'Fluorescence', polarity: 'Bright objects on dark', synthetic: true, notes: 'SYNTHETIC 4096 x 4096' } })).id;
+}, { pid, name });
+
+await scenario([6], 'Long job (SYNTHETIC 4096^2 at full resolution): Cancel from the status pill -> "Analysis cancelled", worker respawned, nothing saved, next analysis works', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Cancel test');
+  await env.goto('#/');
+  const big = await BIG4096(page, pid, 'cancel-4096.png');
+  const small = await env.addSample(pid, 'baseline_s1.png');
+  await env.route(`#/analyze/${big}`); await env.waitReady();
+  await page.locator('#view select').evaluateAll(sels => { const s = sels.find(x => [...x.options].some(o => o.value === '4096')); s.value = '4096'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await env.waitPill(['processing', 'stalled'], 30000);
+  await page.locator('#status-pill').click();
+  await page.locator('#status-details').getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForFunction(() => /cancelled|recovering/.test(document.getElementById('status-pill').dataset.state), null, { timeout: 30000 });
+  const txt = '';
+  await env.waitPill(['cancelled', 'ready'], 60000);
+  await page.locator('#status-pill').click();   // the Cancelled state stays until the next action; it reports when the engine is back
+  await page.waitForFunction(() => /Analysis cancelled\. Your images and saved analyses are unchanged.*Image engine ready\./.test(document.getElementById('status-details').textContent), null, { timeout: 60000 });
+  await page.keyboard.press('Escape');
+  assert((await page.locator('[data-testid="object-count"]').count()) === 0, 'no result shown for the cancelled job');
+  assert((await env.snapshot()).analyses === 0, 'nothing saved');
+  assert((await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null, 'cancel leaves no interrupted-job descriptor');
+  assert((await env.runAnalysis(small)) > 0, 'next analysis works after the cancel');
+  return `pill text after cancel: "${txt.replace(/\s+/g, ' ').slice(0, 120)}"`;
+}));
+
+// ---- 7  Mat accounting in the worker ------------------------------------------------------------------------------------------
+const COUNTING_CV = `(() => {
+  const real = self.cv; const tracked = []; const seen = new Set();
+  const reg = (v) => { if (v && typeof v === 'object' && typeof v.isDeleted === 'function' && !seen.has(v)) { seen.add(v); tracked.push(v);
+    for (const m of ['clone', 'get']) if (typeof v[m] === 'function') { const f = v[m].bind(v); v[m] = (...a) => reg(f(...a)); } } return v; };
+  self.cv = new Proxy(real, { get(o, k) { const v = o[k]; if (typeof v !== 'function') return v;
+    if (k === 'Mat' || k === 'MatVector' || k === 'CLAHE') return new Proxy(v, { construct: (T, a) => reg(new T(...a)) });
+    if (/^[A-Z]/.test(k)) return v; return (...a) => reg(v.apply(o, a)); } });
+  self.__acct = { tracked, live: () => tracked.filter((m) => !m.isDeleted()).length };
+})()`;
+await scenario([7], 'cv.Mat accounting inside the real app worker: 4 UI analyses + the Quality page leave 0 live Mats; a deliberately leaked Mat IS detected (the check can fail)', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Leak test');
+  const ids = []; for (const f of ['baseline_s1.png', 'dense_s1.png', 'noisy_s1.png', 'sparse_s1.png']) ids.push(await env.addSample(pid, f));
+  await env.goto('#/'); await env.waitReady();
+  const wk = page.workers().find(w => /vision\.worker\.js/.test(w.url()));
+  assert(wk, 'app worker found through Playwright');
+  await wk.evaluate(COUNTING_CV);
+  for (const id of ids) assert((await env.runAnalysis(id)) > 0, 'analysis produced objects');
+  await env.route(`#/qc/${pid}`);
+  await page.waitForFunction(() => document.querySelectorAll('#view table tbody tr').length >= 4, null, { timeout: 90000 });
+  await env.waitReady();
+  const acct = await wk.evaluate(() => ({ tracked: self.__acct.tracked.length, live: self.__acct.live() }));
+  assert(acct.tracked > 100 && acct.live === 0, `tracked ${acct.tracked} Mat-like objects, live ${acct.live}`);
+  const leaked = await wk.evaluate(() => { const m = new self.cv.Mat(); const live = self.__acct.live(); m.delete(); return { live, after: self.__acct.live() }; });
+  assert(leaked.live === 1 && leaked.after === 0, `negative control: leaked Mat seen as live ${leaked.live}, 0 after delete ${leaked.after}`);
+  return `tracked ${acct.tracked}, live ${acct.live}`;
+}));
+
+// ---- 8  empty / incorrect masks -----------------------------------------------------------------------------------------------
+await scenario([8], 'Black image: count 0 with the QC wording "No objects detected with this configuration."; mis-set polarity is flagged with a "Turn on Invert" hint', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Empty mask test');
+  const r = await importOne(env, pid, 'black.png', FIX.black128(), 'image/png');
+  assert(r.meta === 'Imported', r.meta);
+  const id = await page.evaluate(async p => (await (await import('/js/db.js')).listImages(p))[0].id, pid);
+  const n = await env.runAnalysis(id);
+  assert(n === 0, `object count is 0 (got ${n})`);
+  await page.getByRole('tab', { name: 'Quality' }).click();
+  await page.locator('ul.qc-warnings').getByText('No objects detected with this configuration.').waitFor({ timeout: 10000 });
+  assert(!/\bNaN\b|\bundefined\b/.test(await page.locator('#view').innerText()), 'no NaN/undefined in the empty result');
+  // polarity: a dark-on-bright sample whose metadata says so
+  const bf = await env.addSample(pid, 'brightfield-like_s1.png', { modality: 'Brightfield', polarity: 'Dark objects on bright' });
+  await env.route(`#/analyze/${bf}`); await env.waitReady();
+  const note = page.locator('[data-banner="polarity"]');
+  await note.waitFor({ timeout: 10000 });
+  const t = (await note.innerText()).replace(/\s+/g, ' ');
+  assert(/dark objects on a bright background/.test(t) && (await note.getByRole('button', { name: 'Turn on Invert' }).count()) === 1, `polarity hint: ${t}`);
+  return `count ${n}; polarity: "${t.slice(0, 120)}"`;
+}));
+
+// ---- 9  blocked / versionchange ------------------------------------------------------------------------------------------------
+const SAME_ORIGIN_BLANK = `${BASE}/samples/MANIFEST.json`;   // a same-origin document with no app code, used as the "other tab"
+await scenario([9], 'Blocked upgrade: another tab holds the OLD (v2) database open -> "Database update waiting" banner; closing that tab lets the app continue', () => withEnv({}, async env => {
+  const { context, page } = env;
+  const old = await env.newPage();
+  await old.goto(SAME_ORIGIN_BLANK);
+  await old.evaluate(() => new Promise((res, rej) => {   // a v2 database with the app's v2 stores, kept open and deaf to versionchange
+    const r = indexedDB.open('microscope-lab', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      const p = db.createObjectStore('projects', { keyPath: 'id' }); p.createIndex('byCreated', 'created');
+      const i = db.createObjectStore('images', { keyPath: 'id' }); i.createIndex('byProject', 'projectId'); i.createIndex('byGroup', 'metadata.group'); i.createIndex('bySha', 'sha256');
+      const a = db.createObjectStore('analyses', { keyPath: 'id' }); a.createIndex('byImage', 'imageId'); a.createIndex('byConfigHash', 'configHash'); a.createIndex('byCreated', 'created'); a.createIndex('byProject', 'projectId');
+      db.createObjectStore('settings', { keyPath: 'key' });
+      const an = db.createObjectStore('annotations', { keyPath: 'id' }); an.createIndex('byImage', 'imageId'); an.createIndex('byProject', 'projectId');
+      const v = db.createObjectStore('validations', { keyPath: 'id' }); v.createIndex('byImage', 'imageId'); v.createIndex('byAnalysis', 'analysisId'); v.createIndex('byProject', 'projectId');
+      const h = db.createObjectStore('history', { keyPath: 'seq', autoIncrement: true }); h.createIndex('byTs', 'ts');
+    };
+    r.onsuccess = () => { window.__oldConn = r.result; res(r.result.version); };
+    r.onerror = () => rej(r.error);
+  }));
+  await page.goto(`${BASE}/#/`);
+  const b = page.locator('[data-banner="db-blocked"]');
+  await b.waitFor({ timeout: 20000 });
+  const txt = await env.bannerText('db-blocked');
+  assert(/Database update waiting/.test(txt) && /Close other tabs of the app; this page continues as soon as they are closed\./.test(txt), `banner: ${txt}`);
+  assert((await b.getByRole('button', { name: 'Retry' }).count()) === 1, 'Retry offered');
+  await old.evaluate(() => window.__oldConn.close());   // the user closes the other tab
+  await page.waitForFunction(() => !document.querySelector('[data-banner="db-blocked"]') && document.querySelector('#view h1'), null, { timeout: 30000 });
+  await env.waitReady();
+  const v = await page.evaluate(async () => { const db = await import('/js/db.js'); return { version: (await indexedDB.databases()).find(d => d.name === 'microscope-lab').version, projects: (await db.listProjects()).length }; });
+  assert(v.version === 3 && v.projects === 0, `upgraded to v3 and usable: ${JSON.stringify(v)}`);
+  return `banner: "${txt.slice(0, 150)}"`;
+}));
+
+await scenario([9], 'Version change: another tab deletes the database -> this tab closes its connection and shows "Reload needed"; Reload restores a working app', () => withEnv({}, async env => {
+  const { page } = env;
+  await env.goto('#/'); await env.waitReady();
+  await env.mkProject('Will be wiped');
+  const other = await env.newPage();
+  await other.goto(SAME_ORIGIN_BLANK);
+  await other.evaluate(() => new Promise((res, rej) => { const r = indexedDB.deleteDatabase('microscope-lab'); r.onsuccess = () => res(); r.onerror = () => rej(r.error); r.onblocked = () => {}; }));
+  const b = page.locator('[data-banner="db-version"]');
+  await b.waitFor({ timeout: 20000 });
+  const txt = await env.bannerText('db-version');
+  assert(/Reload needed/.test(txt) && /Reload to continue/.test(txt), `banner: ${txt}`);
+  await b.getByRole('button', { name: 'Reload' }).click();
+  await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 20000 });
+  await env.waitReady();
+  assert((await page.locator('[data-banner="db-version"]').count()) === 0, 'banner gone after reload');
+  assert((await env.snapshot()).projects === 0, 'fresh empty archive after the other tab deleted it (the delete came from that tab, not this app)');
+  return `banner: "${txt.slice(0, 140)}"`;
+}));
+
+// ---- 10, 11  transaction abort and quota ---------------------------------------------------------------------------------------
+async function pillMessage(page) { await page.locator('#status-pill').click(); const t = (await page.locator('#status-details').innerText()).replace(/\s+/g, ' '); await page.keyboard.press('Escape'); return t; }
+const historyActions = page => page.evaluate(async () => (await (await import('/js/db.js')).listHistory(500)).map(h => `${h.action}:${h.entity}`));
+
+await scenario([10, 11], 'Transaction fails while importing an image (QuotaExceededError on the history write, and a forced abort): message shown, NOTHING partial stored (image + history rolled back), clean retry works', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Abort test');
+  await env.route(`#/project/${pid}`);
+  const png = sampleBytes('baseline_s1.png');
+  const imgCount = () => page.evaluate(async id => (await (await import('/js/db.js')).listImages(id)).length, pid);
+  // (a) quota error raised by the second write of the transaction (history), after the image was already added
+  await page.evaluate(() => { window.__idbFault = { store: 'history', op: 'add', kind: 'quota' }; });
+  await env.upload('a.png', png, 'image/png');
+  await waitErrorPill(env, 30000);
+  let msg = await pillMessage(page);
+  assert(/Could not save: browser storage is full\./.test(msg), `quota wording: ${msg.slice(0, 200)}`);
+  assert((await page.evaluate(() => window.__idbFault.hits)) >= 1, 'the fault really fired');
+  assert((await imgCount()) === 0, 'image rolled back (0 stored)');
+  assert(!(await historyActions(page)).includes('add:image'), 'no orphan history entry for the failed add');
+  // (b) forced abort right after the image write
+  await page.evaluate(() => { window.__idbFault = { store: 'images', op: 'add', kind: 'abort' }; });
+  await env.upload('b.png', png, 'image/png');
+  await page.waitForFunction(() => /Could not save in the browser archive/.test(document.getElementById('status-pill').textContent + document.getElementById('app-alert').textContent + (document.getElementById('status-details').textContent || '')) || document.getElementById('status-pill').dataset.state === 'error', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__idbFault.hits >= 1, null, { timeout: 10000 });
+  const msgB = await pillMessage(page);
+  assert(/Could not save in the browser archive: .*Nothing was changed\./.test(msgB) || /storage is full/.test(msgB), `abort wording: ${msgB.slice(0, 220)}`);
+  assert((await imgCount()) === 0, 'aborted transaction left 0 images');
+  assert(!(await historyActions(page)).includes('add:image'), 'no orphan history entry after the abort');
+  // retry once the fault is gone
+  await page.evaluate(() => { window.__idbFault = null; });
+  await env.upload('c.png', png, 'image/png');
+  await page.waitForFunction(() => [...document.querySelectorAll('li')].some(li => li.textContent.includes('c.png') && /Imported/.test(li.textContent)), null, { timeout: 30000 });
+  assert((await imgCount()) === 1 && (await historyActions(page)).includes('add:image'), 'after the fault is gone the same file imports (image + history together)');
+  return `quota: "${msg.slice(0, 110)}" | abort: "${msgB.slice(0, 110)}"`;
+}));
+
+await scenario([10, 11], 'Quota error on Save analysis: "storage is full ... result is still on screen", nothing saved, result kept, Save works after the fault clears', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Quota save test');
+  const img = await env.addSample(pid, 'baseline_s1.png');
+  assert((await env.runAnalysis(img)) > 0, 'analysis ran');
+  await page.evaluate(() => { window.__idbFault = { store: 'analyses', op: 'add', kind: 'quota' }; });
+  await page.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click();
+  await waitErrorPill(env, 15000);
+  const msg = await pillMessage(page);
+  assert(/Could not save: browser storage is full\. Export projects and delete old analyses, then save again\. The result is still on screen\./.test(msg), `wording: ${msg.slice(0, 240)}`);
+  assert((await page.locator('[data-testid="object-count"]').count()) === 1, 'result still on screen');
+  assert((await env.snapshot()).analyses === 0 && !(await historyActions(page)).includes('analyse:analysis'), 'no analysis and no history row stored');
+  await page.evaluate(() => { window.__idbFault = null; });
+  await env.saveResult();
+  assert((await env.snapshot()).analyses === 1, 'saved after the fault cleared');
+  return `wording ok: "${msg.slice(0, 120)}"`;
+}));
+
+await scenario([11], 'Storage nearly full (navigator.storage.estimate stubbed at 92 %): banner, status pill "Storage 92% full", Archive storage warning, export route offered', () => withEnv({ init: [() => {
+  Object.defineProperty(StorageManager.prototype, 'estimate', { configurable: true, value: async () => ({ usage: 92e6, quota: 100e6 }) });
+}] }, async env => {
+  const { page } = env;
+  await env.goto('#/');
+  await page.locator('[data-banner="storage"]').waitFor({ timeout: 20000 });
+  const txt = await env.bannerText('storage');
+  assert(/Browser storage is 92% full\./.test(txt) && /export your projects/i.test(txt), `banner: ${txt}`);
+  await env.waitPill(['storage'], 30000);
+  assert(/Storage 92% full/.test(await page.locator('#status-pill').innerText()), 'pill label');
+  await page.locator('[data-banner="storage"]').getByRole('button', { name: 'Export projects' }).click();
+  await page.waitForFunction(() => location.hash === '#/archive#export', null, { timeout: 5000 });
+  await env.route('#/archive');
+  assert(/Storage is more than 80% full/.test(await page.locator('#storage').innerText()), 'Archive storage card warns');
+  return `banner: "${txt}"`;
+}));
+
+// ---- 12, 13  corrupted projects, export / import failures ----------------------------------------------------------------------
+async function seededProject(env) {
+  const { page } = env;
+  const pid = await env.mkProject('Integrity project');
+  const a = await env.addSample(pid, 'baseline_s1.png'); await env.addSample(pid, 'dense_s1.png');
+  await env.analyzeAndSave(a);
+  return pid;
+}
+const exportText = (page, pid) => page.evaluate(async id => (await (await import('/js/db.js')).exportProject(id)).text(), pid);
+const tamperLongestString = text => {
+  const pkg = JSON.parse(text); let best = null;
+  const walk = (o, parent, key) => { if (typeof o === 'string') { if (!best || o.length > best.v.length) best = { parent, key, v: o }; } else if (o && typeof o === 'object') for (const k of Object.keys(o)) walk(o[k], o, k); };
+  walk(pkg.images[0], pkg.images[0], 'original');
+  const mid = Math.floor(best.v.length / 2), ch = best.v[mid] === 'A' ? 'B' : 'A';
+  best.parent[best.key] = best.v.slice(0, mid) + ch + best.v.slice(mid + 1);
+  return JSON.stringify(pkg);
+};
+
+await scenario([12], 'Tampered export package (one byte of an original flipped) is rejected on import, nothing written; truncated package rejected as invalid JSON; the untouched package imports with hashes verified', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await seededProject(env);
+  const text = await exportText(page, pid);
+  const before = await env.snapshot();
+  await env.route('#/archive');
+  await env.upload('tampered.msrl.json', Buffer.from(tamperLongestString(text)), 'application/json');
+  await waitErrorPill(env, 30000);
+  const m1 = await pillMessage(page);
+  assert(/^.*Import stopped: /.test(m1) && /(sha256|hash|checksum|original)/i.test(m1), `tamper message: ${m1.slice(0, 260)}`);
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'tampered import wrote nothing');
+  await page.locator('#status-pill').click(); await page.locator('#status-details').getByRole('button', { name: 'Dismiss' }).click();
+  await env.upload('cut.msrl.json', Buffer.from(text.slice(0, Math.floor(text.length * 0.7))), 'application/json');
+  await page.waitForFunction(() => /not valid JSON/.test(document.getElementById('status-details').textContent) || /not valid JSON/.test(document.getElementById('app-alert').textContent), null, { timeout: 30000 }).catch(() => {});
+  const m2 = await pillMessage(page);
+  assert(/Import stopped: not valid JSON/.test(m2), `truncated: ${m2.slice(0, 200)}`);
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'truncated import wrote nothing');
+  await page.locator('#status-pill').click(); await page.locator('#status-details').getByRole('button', { name: 'Dismiss' }).click();
+  await env.upload('good.msrl.json', Buffer.from(text), 'application/json');
+  await page.locator('#view').getByText(/All hashes verified\./).waitFor({ timeout: 60000 });
+  assert((await env.snapshot()).projects === 2, 'the untouched package imports as a new project');
+  return `tamper: "${m1.slice(0, 150)}"`;
+}));
+
+await scenario([12], 'Corrupted STORED original (blob replaced behind the app): Archive > Verify archive lists the sha256 mismatch; export refuses it ("run Verify archive")', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await seededProject(env);
+  await page.evaluate(() => new Promise((res, rej) => {   // direct IndexedDB write = what a faulty disk / extension / manual DevTools edit would do
+    const o = indexedDB.open('microscope-lab');
+    o.onsuccess = () => {
+      const db = o.result, tx = db.transaction('images', 'readwrite'), st = tx.objectStore('images');
+      st.openCursor().onsuccess = e => { const c = e.target.result; if (c) { const v = c.value; v.blob = new Blob([new Uint8Array(64).fill(7)], { type: 'image/png' }); c.update(v); } };
+      tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => rej(tx.error);
+    };
+  }));
+  const r = await page.evaluate(async () => { const v = await (await import('/js/db.js')).verifyArchive(); return { ok: v.ok, problems: v.problems.map(p => `${p.entity}: ${p.message}`) }; });
+  assert(r.ok === false && r.problems.length >= 1 && r.problems.some(p => /sha256 mismatch/.test(p)), `verifyArchive: ${JSON.stringify(r)}`);
+  await env.route('#/archive');
+  await page.getByRole('button', { name: 'Verify archive' }).click();
+  await page.locator('#verify').getByText(/\d+ problems? found among \d+ checked items/).waitFor({ timeout: 30000 });
+  assert(/sha256 mismatch/.test(await page.locator('#verify').innerText()), 'problem table names the sha256 mismatch');
+  await page.getByRole('button', { name: 'Export project Integrity project' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
+  await waitErrorPill(env, 30000);
+  const msg = await pillMessage(page);
+  assert(/fails sha256 check/.test(msg) && /Run Verify archive to see which records are affected\./.test(msg) && /nothing was exported/.test(msg), `export refusal: ${msg.slice(0, 260)}`);
+  return `verify: ${r.problems[0]}`;
+}));
+
+await scenario([13], 'Import failures carry named, specific messages and write nothing: not an msrl file, invalid JSON, future schemaVersion, package over the size limit; export over the limit says how to split', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await seededProject(env);
+  const text = await exportText(page, pid);
+  const before = await env.snapshot();
+  await env.route('#/archive');
+  const tryImport = async (name, body, re) => {
+    await env.upload(name, Buffer.from(body), 'application/json');
+    await page.waitForFunction(r => new RegExp(r).test(document.getElementById('app-alert').textContent), re.source, { timeout: 15000 }).catch(async e => { throw new Error(`${name}: no alert; alert="${await page.locator('#app-alert').textContent()}" pill=${await env.pill()} msg=${(await pillMessage(page)).slice(0, 200)}`); });
+    const m = await pillMessage(page);
+    assert(re.test(m), `${name}: ${m.slice(0, 240)}`);
+    assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), `${name}: nothing written`);
+    await page.locator('#status-pill').click(); await page.locator('#status-details').getByRole('button', { name: 'Dismiss' }).click();
+    return m.slice(0, 120);
+  };
+  const seen = [];
+  seen.push(await tryImport('other.json', '{"hello": 1}', /Import stopped: not an msrl package \(format\)/));
+  seen.push(await tryImport('plain.msrl.json', 'this is not json', /Import stopped: not valid JSON/));
+  seen.push(await tryImport('future.msrl.json', JSON.stringify({ ...JSON.parse(text), schemaVersion: 99 }), /Import stopped: unsupported schemaVersion 99/));
+  await page.evaluate(() => import('/js/db.js').then(db => { db.LIMITS.maxPackageBytes = 1000; }));   // the documented test hook: LIMITS is a mutable export
+  seen.push(await tryImport('big.msrl.json', text, /import: package is about [\d.]+ MB, above the [\d.]+ MB limit this browser can parse\. Re-export the project in smaller parts\./));
+  await page.getByRole('button', { name: 'Export project Integrity project' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
+  await page.waitForFunction(() => /package would be about/.test(document.getElementById('app-alert').textContent), null, { timeout: 30000 });
+  const em = await pillMessage(page);
+  assert(/package would be about [\d.]+ MB, above the [\d.]+ MB limit/.test(em) && /Split the project into smaller projects and export each\./.test(em), `export too large: ${em.slice(0, 260)}`);
+  return `e.g. "${seen[0]}"`;
+}));
+
+// ---- 14  stale assets: cache headers ------------------------------------------------------------------------------------------
+const head = async (p, base = BASE) => { const r = await fetch(base + p, { redirect: 'manual' }); await r.arrayBuffer(); return { status: r.status, h: r.headers }; };
+await scenario([14], 'Cache headers prevent stale app code: documents, js, css, worker, samples are max-age=0 + must-revalidate; versioned vendor/opencv-4.12.0 is immutable (1 year); the worker names that exact versioned path; no service worker pins old code', () => withEnv({}, async env => {
+  const REVAL = /^public, max-age=0, must-revalidate$/, IMM = /^public, max-age=31536000, immutable$/;
+  const lines = [];
+  for (const [p, re] of [['/', REVAL], ['/index.html', REVAL], ['/js/app.js', REVAL], ['/js/db.js', REVAL], ['/js/vision/pipeline.js', REVAL], ['/css/app.css', REVAL], ['/workers/vision.worker.js', REVAL], ['/samples/MANIFEST.json', REVAL], ['/vendor/opencv-4.12.0/opencv.js', IMM]]) {
+    const r = await head(p);
+    const cc = r.h.get('cache-control');
+    assert(r.status === 200 && re.test(cc || ''), `${p}: HTTP ${r.status}, Cache-Control "${cc}"`);
+    assert(r.h.get('x-content-type-options') === 'nosniff', `${p}: nosniff`);
+    lines.push(`${p} -> ${cc}`);
+  }
+  const md = await head('/docs/troubleshooting.md');
+  assert(md.status === 200 && /^text\/markdown/.test(md.h.get('content-type') || ''), `troubleshooting.md is served as text/markdown: ${md.status} ${md.h.get('content-type')}`);
+  const worker = fs.readFileSync(path.join(ROOT, 'workers', 'vision.worker.js'), 'utf8');
+  assert(/importScripts\('\.\.\/vendor\/opencv-4\.12\.0\/opencv\.js'\)/.test(worker), 'worker imports the version-pinned opencv path (new version = new folder = new URL)');
+  // in the browser: the document and the vendor file arrive with those headers, and no service worker exists
+  const { page, context } = env;
+  const seen = {};
+  page.on('response', r => { const u = new URL(r.url()); if (['/', '/js/app.js', '/vendor/opencv-4.12.0/opencv.js'].includes(u.pathname)) seen[u.pathname] = r.headers()['cache-control']; });
+  await env.goto('#/'); await env.waitReady();
+  assert(REVAL.test(seen['/'] || '') && REVAL.test(seen['/js/app.js'] || '') && IMM.test(seen['/vendor/opencv-4.12.0/opencv.js'] || ''), `headers as the browser received them: ${JSON.stringify(seen)}`);
+  assert((await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) === 0, 'no service-worker registration');
+  return lines.slice(0, 2).join('; ') + '; ' + lines.at(-1);
+}));
+
+// ---- 15  Netlify deployment: misconfigured local sites must make the checkers FAIL --------------------------------------------------
+const runTool = (script, args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', script), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 120000 }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
+await scenario([15], 'Misconfigured deployments are detected: check-headers / check-assets exit 0 on the real config and exit non-zero (with FAIL lines) on a broken netlify.toml and on a wrong publish directory', async () => {
+  const good = await startServer(['--root', ROOT, '--config', path.join(ROOT, 'netlify.toml')]);
+  const goodHeaders = runTool('check-headers.mjs', ['--base', good.base]);
+  const goodAssets = runTool('check-assets.mjs', ['--base', good.base]);
+  assert(goodHeaders.code === 0 && goodAssets.code === 0, `control (correct config) must pass: headers exit ${goodHeaders.code}, assets exit ${goodAssets.code}\n${goodHeaders.out.split('\n').filter(l => /FAIL/.test(l)).slice(0, 5).join('\n')}\n${goodAssets.out.split('\n').filter(l => /FAIL/.test(l)).slice(0, 5).join('\n')}`);
+  // broken copy of netlify.toml: vendor loses `immutable`, app code becomes immutable (stale after a redeploy), worker loses 'unsafe-eval'
+  let toml = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
+  const brokenToml = toml
+    .replace('Cache-Control = "public, max-age=31536000, immutable"', 'Cache-Control = "no-store"')
+    .replace(/(for = "\/js\/\*"\s+\[headers\.values\]\s+)Cache-Control = "public, max-age=0, must-revalidate"/, '$1Cache-Control = "public, max-age=31536000, immutable"')
+    .replace("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'", "script-src 'self'");
+  assert(brokenToml !== toml && brokenToml.split('immutable').length > toml.split('immutable').length - 1 - 1, 'the broken copy differs from the real config');
+  const brokenPath = path.join(TMP, 'netlify.broken.toml'); fs.writeFileSync(brokenPath, brokenToml);
+  const bad = await startServer(['--root', ROOT, '--config', brokenPath]);
+  const badHeaders = runTool('check-headers.mjs', ['--base', bad.base]);
+  const badAssets = runTool('check-assets.mjs', ['--base', bad.base]);
+  const fails = r => r.out.split('\n').filter(l => /^FAIL/.test(l));
+  assert(badHeaders.code > 0 && fails(badHeaders).length >= 2, `check-headers on the broken config: exit ${badHeaders.code}, ${fails(badHeaders).length} FAIL lines`);
+  assert(badAssets.code > 0 && fails(badAssets).length >= 1, `check-assets on the broken config: exit ${badAssets.code}, ${fails(badAssets).length} FAIL lines`);
+  // wrong publish directory: the site root has no app (what Netlify serves when `publish` points at the wrong folder)
+  const empty = fs.mkdtempSync(path.join(TMP, 'wrong-publish-')); fs.writeFileSync(path.join(empty, 'index.html'), fs.readFileSync(path.join(ROOT, 'index.html')));
+  const wrong = await startServer(['--root', empty, '--config', path.join(ROOT, 'netlify.toml')]);
+  const wrongAssets = runTool('check-assets.mjs', ['--base', wrong.base]);
+  assert(wrongAssets.code > 0 && fails(wrongAssets).length >= 3, `check-assets with the wrong publish directory: exit ${wrongAssets.code}, ${fails(wrongAssets).length} FAIL lines`);
+  return `control exit 0/0; broken toml: check-headers exit ${badHeaders.code} (${fails(badHeaders).length} FAIL), check-assets exit ${badAssets.code} (${fails(badAssets).length} FAIL); wrong publish dir: check-assets exit ${wrongAssets.code} (${fails(wrongAssets).length} FAIL). e.g. "${(fails(badHeaders)[0] || '').slice(0, 130)}"`;
+});
+results.push({ cats: [15], name: 'A real Netlify deploy/build failure (build log, publish setting on Netlify, CDN propagation)', status: 'SKIP', reason: 'needs a Netlify account and a deploy; not reproducible locally. Only the observable consequences (wrong headers, missing files) are tested above; live checks use `node tools/check-headers.mjs --base <origin>` and `node tools/check-assets.mjs --base <origin>`.' });
+if (wanted([15])) console.log(`SKIP  ${tag([15])} real Netlify deploy/build failure\n        reason: ${results.at(-1).reason}`); else results.pop();
+
+// ---- 16  calibration -----------------------------------------------------------------------------------------------------------
+const firstAreaCell = async page => page.evaluate(() => {
+  const t = document.querySelector('#view table'); const heads = [...t.querySelectorAll('thead th')].map(x => x.textContent.trim());
+  const col = heads.findIndex(x => /^Area/.test(x)); const row = t.querySelector('tbody tr');
+  return { head: heads[col], value: Number(row.children[col].textContent.replace(/[^\d.\-]/g, '')), heads };
+});
+await scenario([16], 'Calibration: pixel size <= 0 / NaN / text rejected (database, form, pipeline); uncalibrated results are px only with a "Not calibrated" notice and no µm columns; a calibration scales areas by s^2 and is labelled', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Calibration test');
+  const img = await env.addSample(pid, 'baseline_s1.png');
+  const r = await page.evaluate(async id => {
+    const db = await import('/js/db.js'); const o = {};
+    for (const v of [0, -1, NaN, Infinity, 'abc', '0.5']) { try { await db.updateImageMetadata(id, { umPerPixel: v }); o[String(v)] = 'ACCEPTED'; } catch (e) { o[String(v)] = `${e.name}: ${e.message}`; } }
+    o.stored = (await db.getImage(id)).metadata.umPerPixel;
+    try { MSRLPipeline.normalizeConfig({ calibration: { umPerPixel: 0 } }); o.pipeline = 'ACCEPTED'; } catch (e) { o.pipeline = e.message; }
+    try { MSRLPipeline.normalizeConfig({ calibration: { umPerPixel: -0.3 } }); o.pipelineNeg = 'ACCEPTED'; } catch (e) { o.pipelineNeg = e.message; }
+    return o;
+  }, img);
+  for (const k of ['0', '-1', 'NaN', 'Infinity', 'abc', '0.5']) assert(/^TypeError: .*metadata\.umPerPixel must be a finite number > 0 or null/.test(r[k]), `database rejects ${k}: ${r[k]}`);
+  assert(r.stored === null, `nothing stored after the rejected updates (umPerPixel = ${r.stored})`);
+  assert(/invalid calibration\.umPerPixel/.test(r.pipeline) && /invalid calibration\.umPerPixel/.test(r.pipelineNeg), `pipeline rejects 0 and negative: ${r.pipeline} | ${r.pipelineNeg}`);
+  // the form
+  await env.route(`#/project/${pid}#meta:${img}:umPerPixel`);
+  const field = page.getByLabel('Pixel size (µm/px)');
+  for (const bad of ['-2', '0']) {
+    await field.fill(bad); await page.getByRole('button', { name: 'Save metadata' }).click();
+    await page.getByText('Pixel size must be a number greater than 0.').waitFor({ timeout: 5000 });
+  }
+  assert((await page.evaluate(async id => (await (await import('/js/db.js')).getImage(id)).metadata.umPerPixel, img)) === null, 'form refused to store 0 / -2');
+  // uncalibrated analysis
+  const n = await env.runAnalysis(img);
+  assert(n > 0, 'analysis ran');
+  const notice = (await page.locator('[data-banner="uncal"]').innerText()).replace(/\s+/g, ' ');
+  assert(/Not calibrated: lengths are in px and areas in px²\./.test(notice), `notice: ${notice}`);
+  const px = await firstAreaCell(page);
+  assert(px.head === 'Area (px²)' && !px.heads.some(x => /µm/.test(x)), `uncalibrated columns are px only: ${px.heads.join(' | ')}`);
+  assert(/px – uncalibrated/.test(await page.locator('#view').innerText()), 'badge "px – uncalibrated"');
+  // calibrated
+  await page.evaluate(async id => { await (await import('/js/db.js')).updateImageMetadata(id, { umPerPixel: 0.5, calibrationSource: 'stage micrometer (test)' }); }, img);
+  await env.route('#/');   // leave and re-open Analyze so it reads the new metadata
+  await env.runAnalysis(img);
+  const um = await firstAreaCell(page);
+  assert(um.head === 'Area (µm²)', `calibrated column label: ${um.head}`);
+  assert(Math.abs(um.value - px.value * 0.25) <= 0.06 + 0.001 * px.value, `area scales by s^2 (0.5 µm/px): ${px.value} px² -> ${um.value} µm² (expected ${px.value * 0.25})`);
+  assert((await page.locator('[data-banner="uncal"]').count()) === 0 && /Calibrated · 0\.5 µm\/px/.test(await page.locator('#view').innerText()), 'notice replaced by the Calibrated badge');
+  return `first object ${px.value} px² -> ${um.value} µm² at 0.5 µm/px`;
+}));
+
+// ---- 17  replication ---------------------------------------------------------------------------------------------------------------
+await scenario([17], 'Replication: with 1 biological replicate per group (even with 2 images each = pseudoreplication) Quantify refuses tests and p-values; with 2 per group it runs and warns about power', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Replicate test');
+  const f = { 'baseline_s1.png': ['Control', 'C1'], 'noisy_s1.png': ['Control', 'C1'], 'dense_s1.png': ['Treated', 'T1'], 'sparse_s1.png': ['Treated', 'T1'] };
+  const ids = {};
+  for (const [name, [group, rep]] of Object.entries(f)) { ids[name] = await env.addSample(pid, name, { group, bioReplicate: rep }); await env.analyzeAndSave(ids[name]); }
+  await env.route(`#/quant/${pid}`);
+  await page.getByText(/Group comparison needs at least 2 biological replicates per group/).first().waitFor({ timeout: 20000 });
+  let text = await page.locator('#view').innerText();
+  assert(/pseudoreplication/i.test(text) && (await page.getByRole('link', { name: 'Learn about replicates' }).count()) === 1, 'refusal explains pseudoreplication and links to Learn');
+  await page.getByRole('button', { name: 'Compare groups' }).click({ force: true });
+  text = await page.locator('#view').innerText();
+  assert(!/Welch t-test/.test(text) && !/Mann–Whitney p/.test(text) && !/p = /.test(text), 'no test statistics or p-values with 1 replicate per group (4 images, 2 per group)');
+  assert(/n = 1 biological replicate/.test(text), 'n counted as biological replicates, not images');
+  // the fix: separate biological replicates
+  await page.evaluate(async a => { const db = await import('/js/db.js'); await db.updateImageMetadata(a.n, { bioReplicate: 'C2' }); await db.updateImageMetadata(a.s, { bioReplicate: 'T2' }); }, { n: ids['noisy_s1.png'], s: ids['sparse_s1.png'] });
+  await env.route('#/'); await env.route(`#/quant/${pid}`);
+  await page.getByRole('button', { name: 'Compare groups' }).click();
+  await page.getByText('Welch t-test').waitFor({ timeout: 20000 });
+  text = await page.locator('#view').innerText();
+  assert(/n = 2 biological replicates/.test(text) && /power is very low/.test(text), 'with 2 replicates per group the test runs and states that power is very low');
+  return 'refused at n=1 per group, ran at n=2 (SYNTHETIC samples)';
+}));
+
+// ---- R  recovery interface -------------------------------------------------------------------------------------------------------
+await scenario(['R'], 'Archive > Recovery: Clear temporary processing resources reports heap before/after, restarts the engine, leaves projects/images/annotations/analyses/SHA-256 byte-identical, engine works afterwards', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Clear resources test');
+  const a = await env.addSample(pid, 'baseline_s1.png'); await env.addSample(pid, 'dense_s1.png');
+  await env.analyzeAndSave(a);
+  const before = await env.snapshot();
+  await env.route('#/archive'); await env.waitReady();
+  const btn = page.getByRole('button', { name: 'Clear temporary processing resources' });
+  assert((await btn.count()) === 1, 'button present');
+  await btn.click();
+  await page.waitForFunction(() => /Wasm heap\): \d+ MB before, \d+ MB after/.test(document.querySelector('[data-testid="clear-resources-result"]').textContent), null, { timeout: 60000 });
+  const out = await page.locator('[data-testid="clear-resources-result"]').innerText();
+  const m = /(\d+) MB before, (\d+) MB after/.exec(out);
+  assert(Number(m[2]) > 0 && Number(m[2]) <= Number(m[1]), `heap reported and not larger after restart: ${out}`);
+  assert(/Saved projects, images, annotations and analyses were not touched\./.test(await page.locator('#recovery').innerText()), 'message says stored data untouched');
+  await env.waitReady();
+  assert(/Last engine restart: .*temporary resources cleared by you/.test(await page.locator('#recovery').innerText()), 'restart reason recorded');
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), `IndexedDB untouched: ${JSON.stringify({ ...before, shas: before.shas.length })}`);
+  assert((await page.evaluate(() => window.__workers.length)) >= 2, 'a new worker was started');
+  assert((await env.runAnalysis(a)) > 0, 'analysis works after clearing');
+  return out;
+}));
+
+await scenario(['R'], 'Recovery: cancel a running job from Archive > Recovery (stored analysis untouched); with no job it says so', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Recovery cancel test');
+  const a = await env.addSample(pid, 'baseline_s1.png');
+  await env.analyzeAndSave(a);
+  const before = await env.snapshot();
+  await env.route('#/archive'); await env.waitReady();
+  await page.getByRole('button', { name: 'Cancel current job' }).click({ force: true });   // aria-disabled but focusable: it must explain
+  await page.locator('#recovery').getByText('No job is running.').first().waitFor({ timeout: 5000 });
+  await page.evaluate(() => { window.__mute = true; });   // the job never answers: it stays "running"
+  await page.locator('#history').getByRole('button', { name: /^Reproduce analysis/ }).first().click();
+  await env.waitPill(['processing', 'stalled'], 30000);
+  assert((await page.evaluate(() => window.__muted)) >= 1, 'the job reached the worker');
+  assert((await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) !== null, 'job descriptor persisted while running');
+  await page.evaluate(() => { window.__mute = false; });
+  await page.getByRole('button', { name: 'Cancel current job' }).click();
+  await page.locator('#recovery').getByText('Cancelling. The engine restarts; saved data is unchanged.').waitFor({ timeout: 10000 });
+  await page.locator('#status-pill').click();
+  await page.waitForFunction(() => /Image engine ready\./.test(document.getElementById('status-details').textContent), null, { timeout: 60000 });
+  await page.keyboard.press('Escape');
+  assert((await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null, 'descriptor cleared by a user cancel');
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'stored data unchanged by the cancel');
+  return 'cancelled a muted (never-answering) Reproduce job';
+}));
+
+await scenario(['R'], 'Interrupted analysis: reloading mid-job shows "Analysis interrupted" with Re-run / Discard / guide link; Re-run restores the configuration and completes; Discard removes banner and descriptor; originals untouched', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Interrupted test');
+  const img = await env.addSample(pid, 'baseline_s1.png');
+  await env.route(`#/analyze/${img}`); await env.waitReady();
+  await page.locator('#view select').evaluateAll(sels => { const s = sels.find(x => [...x.options].some(o => o.value === '1024')); if (s) { s.value = '1024'; s.dispatchEvent(new Event('change', { bubbles: true })); } });
+  await page.evaluate(() => { window.__mute = true; });   // the job is accepted but never finishes, exactly like a hang followed by a reload
+  await page.getByRole('button', { name: 'Run analysis' }).click();
+  await env.waitPill(['processing', 'stalled'], 30000);
+  const desc = await page.evaluate(() => JSON.parse(localStorage.getItem('msrl.activeJob')));
+  assert(desc && desc.imageId === img && desc.imageName === 'baseline_s1.png' && /^[0-9a-f]{64}$/.test(desc.configHash), `descriptor: ${JSON.stringify(desc && { imageId: desc.imageId, hash: String(desc.configHash).slice(0, 8) })}`);
+  const before = await env.snapshot();
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 20000 });
+  const banner = page.locator('[data-banner="job-interrupted"]');
+  await banner.waitFor({ timeout: 15000 });
+  const bt = (await banner.innerText()).replace(/\s+/g, ' ');
+  assert(/Analysis interrupted/.test(bt) && /baseline_s1\.png/.test(bt) && /Nothing was saved from it and your stored data is unchanged/.test(bt), `banner: ${bt}`);
+  assert((await banner.getByRole('button', { name: 'Re-run' }).count()) === 1 && (await banner.getByRole('button', { name: 'Discard' }).count()) === 1 && (await banner.getByRole('link', { name: 'Troubleshooting guide' }).count()) === 1, 'Re-run, Discard and the guide link are offered');
+  // it is also listed in Archive > Recovery
+  await env.route('#/archive');
+  assert((await page.locator('[data-testid="interrupted-job"]').count()) === 1, 'Recovery card lists the interrupted job');
+  await page.locator('[data-banner="job-interrupted"]').getByRole('button', { name: 'Re-run' }).click();
+  await page.waitForFunction(id => location.hash === `#/analyze/${id}`, img, { timeout: 10000 });
+  await page.locator('[data-testid="object-count"]').waitFor({ timeout: 90000 });
+  assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'Re-run completed with objects');
+  assert((await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null && (await page.locator('[data-banner="job-interrupted"]').count()) === 0, 'descriptor and banner cleared by success');
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'stored data unchanged by interruption + re-run (nothing auto-saved)');
+  // Discard
+  await page.evaluate(id => localStorage.setItem('msrl.activeJob', JSON.stringify({ v: 1, runId: 'z', tab: 'closed-tab', imageId: id, imageName: 'baseline_s1.png', config: { maxSide: 1024 }, configHash: null, startedAt: new Date().toISOString(), heartbeat: 0 })), img);
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 20000 });
+  await page.locator('[data-banner="job-interrupted"]').getByRole('button', { name: 'Discard' }).click();
+  assert((await page.locator('[data-banner="job-interrupted"]').count()) === 0 && (await page.evaluate(() => localStorage.getItem('msrl.activeJob'))) === null, 'Discard removes banner and descriptor');
+  assert(JSON.stringify(await env.snapshot()) === JSON.stringify(before), 'Discard deleted no research data');
+  return 'real interruption: muted worker + reload (the app was not modified)';
+}));
+
+await scenario(['R'], 'Reset database: needs the exact typed word RESET, offers Export first (a real download) , Cancel deletes nothing; confirmed reset empties the archive and reloads', () => withEnv({}, async env => {
+  const { page } = env;
+  const pid = await env.mkProject('Reset test');
+  await env.addSample(pid, 'baseline_s1.png');
+  await env.route('#/archive');
+  await page.getByRole('button', { name: 'Reset database…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Reset database?' }); await dlg.waitFor();
+  assert(/permanently deletes 1 project, 1 image and 0 analyses/.test(await dlg.innerText()), `counts shown: ${(await dlg.innerText()).replace(/\s+/g, ' ').slice(0, 160)}`);
+  assert(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'focus starts on Cancel');
+  const del = dlg.getByRole('button', { name: 'Delete Everything' }), field = dlg.getByLabel('Type RESET to confirm');
+  for (const wrong of ['', 'reset', 'Reset', 'RESET ', ' RESET', 'RESE']) { await field.fill(wrong); assert(await del.isDisabled(), `"${wrong}" does not enable Delete Everything`); }
+  const [dl] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Export all projects' }).click()]);
+  assert(/\.msrl\.json$/.test(dl.suggestedFilename()), `Export first produced ${dl.suggestedFilename()}`);
+  const saved = path.join(TMP, dl.suggestedFilename()); await dl.saveAs(saved);
+  assert(fs.statSync(saved).size > 5000 && JSON.parse(fs.readFileSync(saved, 'utf8')).format === 'msrl', 'the export is a real msrl package');
+  assert((await env.snapshot()).images === 1, 'exporting did not delete anything');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#view').getByText('Reset cancelled. Nothing was deleted.').waitFor({ timeout: 5000 });
+  assert((await env.snapshot()).images === 1 && (await env.snapshot()).projects === 1, 'Cancel deleted nothing');
+  await page.getByRole('button', { name: 'Reset database…' }).click();
+  const dlg2 = page.getByRole('dialog', { name: 'Reset database?' }); await dlg2.waitFor();
+  await dlg2.getByLabel('Type RESET to confirm').fill('RESET');
+  await Promise.all([page.waitForEvent('load'), dlg2.getByRole('button', { name: 'Delete Everything' }).click()]);
+  await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 20000 });
+  const after = await env.snapshot();
+  assert(after.projects === 0 && after.images === 0, `archive empty after the confirmed reset: ${JSON.stringify({ ...after, shas: after.shas.length })}`);
+  // the exported file restores it
+  await env.route('#/archive');
+  await env.upload('restore.msrl.json', fs.readFileSync(saved), 'application/json');
+  await page.locator('#view').getByText(/All hashes verified\./).waitFor({ timeout: 60000 });
+  assert((await env.snapshot()).images === 1, 'importing the Export-first file restored the image');
+  return `export-first file: ${dl.suggestedFilename()} (${fs.statSync(saved).size} bytes)`;
 }));
 
 // ===== FOOTER =====

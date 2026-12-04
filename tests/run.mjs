@@ -1,7 +1,8 @@
 // node tests/run.mjs — runs every automated test and prints a summary; exit code 0 only if all pass.
 //   1. unit tests:  node --test "tests/*.test.mjs"   (glob is quoted so Node expands it, not the shell)
 //   2. browser:     node tests/db.browser.mjs, node tests/worker.browser.mjs   (Playwright Chromium)
-// The end-to-end suite is separate (node tests/e2e/e2e.mjs) because it is slower; pass --e2e to include it.
+// The end-to-end suite and the troubleshooting suite (STEP 12: one scenario per failure category + recovery UI) are separate
+// because they are slower; pass --e2e to include both (node tests/e2e/e2e.mjs, node tests/troubleshooting.browser.mjs).
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,8 @@ const steps = [
   { name: 'unit (node --test tests/*.test.mjs)', args: ['--test', 'tests/*.test.mjs'] },
   { name: 'IndexedDB + PNG labels in Chromium (tests/db.browser.mjs)', args: ['tests/db.browser.mjs'] },
   { name: 'Worker + OpenCV.js in Chromium (tests/worker.browser.mjs)', args: ['tests/worker.browser.mjs'] },
-  ...(withE2E ? [{ name: 'end-to-end (tests/e2e/e2e.mjs)', args: ['tests/e2e/e2e.mjs'] }] : []),
+  ...(withE2E ? [{ name: 'end-to-end (tests/e2e/e2e.mjs)', args: ['tests/e2e/e2e.mjs'] },
+    { name: 'troubleshooting: 18 failure categories + recovery UI in Chromium (tests/troubleshooting.browser.mjs)', args: ['tests/troubleshooting.browser.mjs'] }] : []),
 ];
 
 const results = [];
