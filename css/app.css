@@ -1096,3 +1096,199 @@ a.card .text-secondary { color: var(--text-secondary); }
 .breadcrumb__list a { display: inline-flex; align-items: center; min-height: 24px; }
 .table th[aria-sort] button { min-height: 24px; min-width: 24px; }
 input[type="checkbox"]:not(.switch), input[type="radio"] { width: 24px; height: 24px; flex: none; }
+
+/* =====================================================================================================================
+   20. MASTERCLASS ADDITIONS (Sable, D21-D24): Edge Lab, "How this page computes", connectivity status.
+   Class contract + markup: docs/notes/edge-lab-classes.md (names are stable). Tokens only: no hex literals here, so both
+   themes, forced-colors and the contrast gate (tools/contrast-check.mjs, "masterclass" pairs) stay valid.
+   Status is never colour-only: every state carries a word (time cell / chip / label) and, where useful, a glyph.
+   ===================================================================================================================== */
+
+/* ---- 20.1 Edge Lab layout ------------------------------------------------------------------------------------------ */
+.edge-lab { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
+.edge-lab__main, .edge-lab__side { min-width: 0; }
+@media (max-width: 1023.98px) { .edge-lab { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- 20.2 Pipeline strip: imread > cvtColor > GaussianBlur > Canny > imshow ----------------------------------------- */
+.pipe { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4);
+  grid-template-columns: repeat(5, minmax(0, 1fr)); counter-reset: pipe; }
+.pipe__step {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); min-width: 0;
+  padding: var(--space-2); background: var(--fill-subtle); color: var(--text);
+  border: 1px solid var(--separator); border-radius: var(--radius-card);
+  transition: border-color var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease);
+}
+/* connector arrow between steps (decorative) */
+.pipe__step + .pipe__step::before {
+  content: "\2192"; content: "\2192" / ""; position: absolute; top: 40%; inset-inline-start: calc(-1 * var(--space-4));
+  width: var(--space-4); text-align: center; color: var(--text-secondary); font-size: var(--fs-body); line-height: 1; pointer-events: none;
+}
+.pipe__num {
+  position: absolute; top: var(--space-1); inset-inline-start: var(--space-1); z-index: 1;
+  min-width: 20px; height: 20px; padding: 0 4px; display: inline-grid; place-items: center;
+  border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
+  font-size: var(--fs-caption); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.pipe__frame { position: relative; aspect-ratio: 4 / 3; background: var(--canvas-backdrop); color: var(--on-canvas);
+  border-radius: var(--radius-control); overflow: hidden; display: grid; place-items: center; }
+.pipe__thumb { display: block; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.pipe__name { font-family: var(--font-mono); font-size: var(--fs-small); font-weight: 600; color: var(--text);
+  overflow-wrap: anywhere; background: none; padding: 0; }
+.pipe__desc { font-size: var(--fs-caption); color: var(--text-secondary); }
+.pipe__time { font-size: var(--fs-small); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.pipe__total { font-size: var(--fs-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.pipe__total output { color: var(--text); }
+.pipe__step.is-active { background: var(--accent-bg); border-color: var(--accent); }
+.pipe__step.is-active .pipe__time { color: var(--accent); }
+.pipe__step.is-done .pipe__time::before { content: "\2713\00a0"; content: "\2713\00a0" / ""; color: var(--success); }
+.pipe__step.is-error { background: var(--danger-bg); border-color: var(--danger); }
+.pipe__step.is-error .pipe__time { color: var(--danger); }
+.pipe__step.is-error .pipe__time::before { content: "\2715\00a0"; content: "\2715\00a0" / ""; }
+@media (max-width: 1023.98px) {
+  .pipe { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--space-4); }
+  .pipe__step:nth-child(3n + 1)::before { display: none; }
+}
+@media (max-width: 599.98px) {
+  .pipe { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-5); }
+  .pipe__step { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; }
+  .pipe__frame { grid-row: 1 / span 3; }
+  .pipe__step + .pipe__step::before { content: "\2193"; content: "\2193" / ""; display: block; top: calc(-1 * var(--space-5)); inset-inline-start: 0;
+    width: 100%; height: var(--space-5); }
+  .pipe__step:nth-child(3n + 1)::before { display: block; }
+  .pipe__step:first-child::before { display: none; }
+}
+
+/* ---- 20.3 Large result canvas ------------------------------------------------------------------------------------- */
+.edge-result { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.edge-result__stage { background: var(--canvas-backdrop); border-radius: var(--radius-card); padding: var(--space-2);
+  display: grid; place-items: center; min-height: 240px; overflow: hidden; }
+.edge-result__canvas { display: block; max-width: 100%; height: auto; max-height: min(70vh, 720px); image-rendering: auto; }
+.edge-result__caption { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); font-size: var(--fs-small); color: var(--text-secondary); }
+.edge-result__stat { display: inline-flex; gap: var(--space-2); align-items: baseline; }
+.edge-result__stat-label { color: var(--text-secondary); }
+.edge-result__stat-value { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---- 20.4 Threshold group + detail <-> noise scale ---------------------------------------------------------------- */
+.edge-controls { display: flex; flex-direction: column; gap: var(--space-4); background: var(--surface); }
+.edge-control { margin: 0; }
+.edge-actions { gap: var(--space-2); }
+.edge-scale { --pos: 50%; display: flex; flex-direction: column; gap: var(--space-1); }
+.edge-scale__bar {
+  position: relative; height: 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong);
+  background: linear-gradient(to right, var(--accent), var(--warning));   /* decorative: the two end WORDS carry the meaning */
+}
+.edge-scale__marker {
+  position: absolute; top: 50%; inset-inline-start: var(--pos); width: 16px; height: 16px; border-radius: 50%;
+  background: var(--text); box-shadow: 0 0 0 2px var(--surface); transform: translate(-50%, -50%);
+  transition: inset-inline-start var(--dur-fast) var(--ease);
+}
+.edge-scale__ends { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--fs-small); font-weight: 600; color: var(--text); }
+.edge-scale__end--start::before { content: "\2190\00a0"; content: "\2190\00a0" / ""; color: var(--text-secondary); }
+.edge-scale__end--end::after { content: "\00a0\2192"; content: "\00a0\2192" / ""; color: var(--text-secondary); }
+.edge-scale__hint { margin: 0; font-size: var(--fs-small); color: var(--text-secondary); }
+
+/* ---- 20.5 Saved experiments list ---------------------------------------------------------------------------------- */
+.exp-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--separator); border-radius: var(--radius-card);
+  background: var(--surface); overflow: hidden; }
+.exp-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3);
+  border-bottom: 1px solid var(--separator); min-height: 56px; color: var(--text); }
+.exp-item:last-child { border-bottom: 0; }
+.exp-item:hover { background: var(--fill-subtle); }
+.exp-item.is-selected { background: var(--accent-bg); box-shadow: inset 4px 0 0 var(--accent); }
+.exp-item__pick { flex: none; }
+.exp-item__thumb { flex: none; width: 64px; height: 48px; border-radius: var(--radius-control); background: var(--canvas-backdrop);
+  object-fit: contain; }
+.exp-item__main { flex: 1 1 120px; min-width: 0; }
+.exp-item__title { font-weight: 600; overflow-wrap: anywhere; }
+.exp-item__time { margin-inline-start: var(--space-2); font-size: var(--fs-small); font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.exp-item__meta { font-size: var(--fs-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.exp-item__actions { display: flex; gap: var(--space-1); flex: none; }
+.exp-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-card);
+  color: var(--text-secondary); font-size: var(--fs-small); text-align: center; }
+
+/* ---- 20.6 Side-by-side compare ------------------------------------------------------------------------------------ */
+.exp-compare { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); min-width: 0; }
+.exp-compare__title { margin: 0; font-size: var(--fs-title3); }
+.exp-compare__grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.exp-compare__pane { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+  padding: var(--space-3); background: var(--surface); border: 1px solid var(--separator); border-radius: var(--radius-card); }
+.exp-compare__label { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.exp-compare__stage { background: var(--canvas-backdrop); border-radius: var(--radius-control); padding: var(--space-2);
+  display: grid; place-items: center; min-height: 160px; overflow: hidden; }
+.exp-compare__canvas { display: block; max-width: 100%; height: auto; max-height: 480px; }
+.exp-compare__params { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: var(--space-1) var(--space-3); margin: 0; }
+.exp-compare__params dt { font-size: var(--fs-caption); color: var(--text-secondary); }
+.exp-compare__params dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.exp-compare__delta { margin: 0; padding: var(--space-3); background: var(--fill-subtle); border-radius: var(--radius-control);
+  color: var(--text); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+@media (max-width: 759.98px) { .exp-compare__grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- 20.7 "Edges are clues, not understanding" callout ----------------------------------------------------------- */
+.edge-callout { border-left-width: 6px; padding: var(--space-4) var(--space-5); }
+.edge-callout .callout__title { font-size: var(--fs-title3); line-height: var(--lh-tight); }
+.edge-callout .callout__body { font-size: var(--fs-small); }
+
+/* ---- 20.8 "How this page computes": JavaScript <-> WebAssembly <-> IndexedDB, live numbers ------------------------- */
+.how { display: flex; flex-direction: column; gap: var(--space-4); }
+.how__layers { display: grid; gap: var(--space-2); align-items: stretch; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); }
+.how__layer { --layer-tone: var(--accent); --layer-bg: var(--accent-bg);
+  display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-4);
+  background: var(--fill-subtle); color: var(--text); border: 1px solid var(--separator); border-top: 4px solid var(--layer-tone);
+  border-radius: var(--radius-card); }
+.how__layer--js   { --layer-tone: var(--accent);  --layer-bg: var(--accent-bg); }
+.how__layer--wasm { --layer-tone: var(--success); --layer-bg: var(--success-bg); }
+.how__layer--idb  { --layer-tone: var(--warning); --layer-bg: var(--warning-bg); }
+.how__chip { align-self: flex-start; padding: 2px var(--space-2); border-radius: var(--radius-pill);
+  border: 1px solid var(--layer-tone); background: var(--layer-bg); color: var(--layer-tone);
+  font-size: var(--fs-small); font-weight: 700; line-height: 1.3; }
+.how__role { margin: 0; font-size: var(--fs-body); font-weight: 600; }
+.how__desc { margin: 0; font-size: var(--fs-small); color: var(--text-secondary); }
+.how__link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 72px;
+  color: var(--text-secondary); text-align: center; }
+.how__link-arrow { font-size: var(--fs-title2); line-height: 1; }
+.how__link-text { font-size: var(--fs-caption); }
+.how__metrics { display: grid; gap: var(--space-3); margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.how__metric { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); background: var(--fill-subtle);
+  border: 1px solid var(--separator); border-radius: var(--radius-control); min-width: 0; }
+.how__metric-label { margin: 0; font-size: var(--fs-small); color: var(--text-secondary); }
+.how__metric-value { margin: 0; font-size: var(--fs-title2); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text); }
+.how__metric-value output { font-size: inherit; font-weight: inherit; color: inherit; }
+.how__metric-unit { margin-inline-start: 0.2em; font-size: var(--fs-small); font-weight: 400; color: var(--text-secondary); }
+.how__metric.is-na .how__metric-value { color: var(--text-secondary); }
+.how__note { margin: 0; font-size: var(--fs-small); color: var(--text-secondary); }
+@media (max-width: 899.98px) {
+  .how__layers { grid-template-columns: minmax(0, 1fr); }
+  .how__link { flex-direction: row; min-width: 0; padding-block: var(--space-1); }
+  .how__link-arrow { transform: rotate(90deg); }
+}
+
+/* ---- 20.9 Connectivity: Offline (cached copy) and Update available - Reload -------------------------------------- */
+.status-pill.is-offline { --tone: var(--warning); --tone-bg: var(--warning-bg); }
+.status-pill.is-update  { --tone: var(--accent);  --tone-bg: var(--accent-bg); }
+.status-pill.is-offline .status-pill__icon:empty::before { content: "\25CB"; content: "\25CB" / ""; font-size: 12px; }   /* ○ */
+.status-pill.is-update  .status-pill__icon:empty::before { content: "\2191"; content: "\2191" / ""; }                    /* ↑ */
+@media (max-width: 759.98px) {
+  .status-pill.is-offline .status-pill__detail, .status-pill.is-update .status-pill__detail { display: inline; white-space: normal; }
+}
+.update-banner {
+  position: fixed; z-index: var(--z-toast); inset-inline: var(--space-4); bottom: var(--space-4); margin-inline: auto;
+  width: fit-content; max-width: calc(100vw - 2 * var(--space-4));
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  background: var(--surface-elevated); color: var(--text); border: 1px solid var(--accent); border-radius: var(--radius-card);
+  box-shadow: var(--shadow-3); font-size: var(--fs-small);
+  animation: toast-in var(--dur-base) var(--ease);
+}
+.update-banner__icon { flex: none; color: var(--accent); font-weight: 800; }
+.update-banner__icon:empty::before { content: "\2191"; content: "\2191" / ""; }
+.update-banner__text { font-weight: 600; }
+.update-banner__action, .update-banner__later { flex: none; }
+
+/* ---- 20.10 forced colours: keep frames visible, never recolour image data ----------------------------------------- */
+@media (forced-colors: active) {
+  .pipe__step, .exp-item, .exp-compare__pane, .how__layer, .how__metric, .update-banner, .edge-scale__bar { border: 1px solid CanvasText; }
+  .pipe__step.is-active, .exp-item.is-selected { border-width: 3px; }
+  .edge-scale__marker { forced-color-adjust: none; background: Highlight; box-shadow: 0 0 0 2px Canvas; }
+  .edge-scale__bar { forced-color-adjust: none; background: ButtonFace; }
+  .pipe__thumb, .edge-result__canvas, .exp-compare__canvas, .exp-item__thumb { forced-color-adjust: none; }
+}

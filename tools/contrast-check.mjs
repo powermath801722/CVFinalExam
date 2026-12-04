@@ -52,6 +52,14 @@ export const TEXT_PAIRS = [
   ['text-secondary', 'accent-bg', '.nav__sub inside the current nav link'], ['accent', 'accent-bg', '.subnav__link[aria-current=page]'],
   ['text-secondary', 'bg', '.breadcrumb list, separator and links on the page background'], ['text', 'bg', '.breadcrumb [aria-current]'],
   ['chart-text', 'chart-bg', 'tick labels'], ['text', 'chart-bg', 'axis titles, labels'],
+  // masterclass additions (css section 20): Edge Lab pipeline strip, compare, "How this page computes", connectivity status
+  ['text', 'fill-subtle', '.pipe__name / .how__role / .how__metric-value'], ['text-secondary', 'fill-subtle', '.pipe__time idle / .how__desc / .how__metric-label'],
+  ['accent', 'accent-bg', '.pipe__step.is-active .pipe__time, .how__chip--js'], ['text-secondary', 'accent-bg', '.exp-item.is-selected meta'],
+  ['text-secondary', 'danger-bg', '.pipe__step.is-error .pipe__desc'], ['danger', 'danger-bg', '.pipe__step.is-error .pipe__time'],
+  ['success', 'fill-subtle', '.pipe__step.is-done .pipe__time glyph'], ['success', 'success-bg', '.how__chip--wasm'], ['warning', 'warning-bg', '.how__chip--idb, offline pill'],
+  ['on-accent', 'accent', '.pipe__num'], ['text-secondary', 'surface', '.edge-scale__hint, .exp-item__meta, .how__note, .exp-empty'],
+  ['text', 'surface', '.edge-scale__ends, .exp-compare__label'], ['text', 'accent-bg', '.exp-item.is-selected title, .update pill label'],
+  ['accent', 'surface-elevated', '.update-banner__icon'], ['text', 'surface-elevated', '.update-banner__text'],
 ];
 // SC 1.4.11 — 3:1
 export const NONTEXT_PAIRS = [
@@ -64,6 +72,11 @@ export const NONTEXT_PAIRS = [
   ['accent', 'fill', 'progress value on track / pressed tool in group'],
   ['chart-axis', 'chart-bg', 'axes, ticks'], ['chart-bar', 'chart-bg', 'histogram bars'],
   ['chart-mark-outline', 'chart-bg', 'point/bar outlines'], ['border-strong', 'chart-bg', 'muted bars'],
+  ['border-strong', 'fill-subtle', 'masterclass: compare/metric tile edge'], ['accent', 'surface', '.pipe__step.is-active border, .edge-scale start, .update-banner border'],
+  ['warning', 'surface', '.edge-scale end'], ['danger', 'danger-bg', '.pipe__step.is-error border'],
+  ['surface', 'accent', '.edge-scale__marker ring vs bar start'], ['surface', 'warning', '.edge-scale__marker ring vs bar end'],
+  ['text', 'surface', '.edge-scale__marker vs its ring'], ['accent', 'accent-bg', '.exp-item.is-selected inset bar'],
+  ['success', 'fill-subtle', '.how__layer--wasm top border'], ['warning', 'fill-subtle', '.how__layer--idb top border'], ['accent', 'fill-subtle', '.how__layer--js top border'],
   ...TONE_BGS.map((b, i) => [['accent', 'success', 'warning', 'danger', 'neutral'][i], b, 'pill border/icon']),
 ];
 const GLASS_TEXT = ['text', 'text-secondary', 'accent'];            // sidebar / toolbar text

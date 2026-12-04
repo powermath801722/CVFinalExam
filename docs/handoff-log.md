@@ -113,3 +113,4 @@ skills and knowledge folder), started from one Claude Code session acting as Atl
 | 105 | 12 | Atlas | docs/step-12-troubleshooting-summary.md; K18 | Step 12 closed | run.mjs --e2e 5/5 (after one load-induced unit failure, K18) |
 | 106 | 13→rework | Owner → Atlas | CAI 2840 masterclass PDF (docs/notes/masterclass-slides.md) | Match all 10 slides; partial does not count | D21–D24; Step 13 agents paused |
 | 107 | rework | Atlas → Iris, Forge, Ledger, Harbor, Juno, Sable, Lumen, Scribe (parallel) | architecture §7 contracts | Edge Lab, experiments store, service worker, startup/copy measurements | in progress |
+| 108 | rework | Sable → Atlas | css/app.css §20 (Edge Lab, five-step strip, detail↔noise scale, experiments, compare, 'How this page computes', offline/update indicators), contrast-check +28 pairs, docs/notes/edge-lab-classes.md | Visual design | Accepted; contrast 243/243. Visual QA in browser pending Juno's markup; ui-design-system.md update pending |
