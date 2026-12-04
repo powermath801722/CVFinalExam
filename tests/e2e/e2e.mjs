@@ -499,8 +499,9 @@ await scenario('Scribe fixes: GIF/WebP/BMP unsupported message, 64 Mpx refusal b
     out.gif = await tryFile([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
     out.webp = await tryFile([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
     out.bmp = await tryFile([0x42, 0x4d, 0, 0, 0, 0, 0, 0, 0, 0]);
-    const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(png.buffer).setUint32(16, 20000); new DataView(png.buffer).setUint32(20, 20000); png[24] = 8; png[25] = 0;
-    out.bigPng = await tryFile(png);   // header says 400 Mpx, body is garbage: only a pre-decode refusal yields UnsupportedImageError
+    const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); const dv = new DataView(png.buffer); dv.setUint32(16, 20000); dv.setUint32(20, 20000); png[24] = 8; png[25] = 0;
+    let c = 0xffffffff; for (let i = 12; i < 29; i++) { c ^= png[i]; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } dv.setUint32(29, (c ^ 0xffffffff) >>> 0);   // valid IHDR CRC
+    out.bigPng = await tryFile(png);   // header says 400 Mpx, body is garbage: only a pre-decode refusal yields UnsupportedImageError; a bad CRC would instead give DecodeError
     out.hdr = JSON.stringify(I.headerSize(png, 'png'));
     const mk = () => { const d = document.createElement('div'); document.body.append(d); return d; };
     const els = { pill: document.createElement('button'), popover: mk(), live: mk(), alert: mk(), notices: mk(), toasts: mk() }; document.body.append(els.pill);

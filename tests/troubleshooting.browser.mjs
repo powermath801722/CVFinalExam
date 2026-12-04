@@ -317,10 +317,8 @@ await scenario([3, 6], 'Unresponsive worker (analyze swallowed) -> watchdog (tim
   await page.evaluate(() => { window.__mute = false; window.__fastWatchdog = false; });
   const actions = await engineBanner(page).getByRole('button').allInnerTexts();
   assert(actions.some(a => /Retry/.test(a)), `Retry offered: ${actions.join(' | ')}`);
-  // FINDING (reported): clicking Retry while the engine is still restarting is dropped silently (view.run() -> blockReason) and the banner is gone.
-  // So the test waits for the respawned worker and then uses the always-available Run analysis button.
-  await page.waitForFunction(() => window.__workers.length >= 2, null, { timeout: 15000 });
-  for (let i = 0; i < 60 && !(await page.locator('[data-testid="object-count"]').count()); i++) { await page.getByRole('button', { name: 'Run analysis' }).click(); await page.waitForTimeout(500); }
+  // Retry clicked while the engine is still restarting must wait for ready and then run (it used to be dropped silently).
+  await engineBanner(page).getByRole('button', { name: 'Retry', exact: true }).click();
   await page.locator('[data-testid="object-count"]').waitFor({ timeout: 60000 });
   assert(Number((await page.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) > 0, 'a new run after the watchdog restart completes with objects');
   await env.waitReady();
@@ -348,10 +346,8 @@ await scenario([4], 'Corrupt images (truncated PNG, garbage PNG/JPEG stream, tex
   const out = [];
   for (const [name, buf, mime] of [['truncated.png', FIX.truncatedPng(), 'image/png'], ['garbage.png', FIX.garbagePng(), 'image/png'], ['garbage.jpg', FIX.garbageJpeg(), 'image/jpeg'], ['notimage.png', FIX.textAsPng(), 'image/png']]) {
     const r = await importOne(env, pid, name, buf, mime);
-    // FINDING (reported): a PNG signature followed by junk makes the header-size check read garbage dimensions, so garbage.png is
-    // refused with the "above 64 megapixels" text instead of the "could not be read" text. Both refuse and store nothing; both are accepted here.
-    const okMsg = /^Not imported: .*could not be read as an 8-bit PNG or JPEG image/.test(r.meta) || (name === 'garbage.png' && /^Not imported: images above 64 megapixels are not supported/.test(r.meta));
-    assert(okMsg, `${name}: ${r.meta}`);
+    // IHDR is validated (length 13, type, CRC) before dimensions are trusted, so junk after a PNG signature is a decode failure, never "64 megapixels".
+    assert(/^Not imported: .*could not be read as an 8-bit PNG or JPEG image/.test(r.meta) && !/megapixels/.test(r.meta), `${name}: ${r.meta}`);
     assert(r.stored === 0, `${name}: nothing stored (${r.stored})`);
     assert(r.summary === 'Imported 0 of 1 images.', `${name}: summary "${r.summary}"`);
     out.push(`${name} -> "${r.meta}"`);
@@ -574,10 +570,10 @@ await scenario([10, 11], 'Transaction fails while importing an image (QuotaExcee
   // (b) forced abort right after the image write
   await page.evaluate(() => { window.__idbFault = { store: 'images', op: 'add', kind: 'abort' }; });
   await env.upload('b.png', png, 'image/png');
-  await page.waitForFunction(() => /Could not save in the browser archive/.test(document.getElementById('status-pill').textContent + document.getElementById('app-alert').textContent + (document.getElementById('status-details').textContent || '')) || document.getElementById('status-pill').dataset.state === 'error', null, { timeout: 30000 });
+  await page.waitForFunction(() => /Saving was interrupted|Could not save in the browser archive/.test(document.getElementById('status-pill').textContent + document.getElementById('app-alert').textContent + (document.getElementById('status-details').textContent || '')) || document.getElementById('status-pill').dataset.state === 'error', null, { timeout: 30000 });
   await page.waitForFunction(() => window.__idbFault.hits >= 1, null, { timeout: 10000 });
   const msgB = await pillMessage(page);
-  assert(/Could not save in the browser archive: .*Nothing was changed\./.test(msgB) || /storage is full/.test(msgB), `abort wording: ${msgB.slice(0, 220)}`);
+  assert(/Saving was interrupted; nothing was changed\. Try again\./.test(msgB) && !/transaction has finished/i.test(msgB), `abort wording: ${msgB.slice(0, 220)}`);
   assert((await imgCount()) === 0, 'aborted transaction left 0 images');
   assert(!(await historyActions(page)).includes('add:image'), 'no orphan history entry after the abort');
   // retry once the fault is gone
@@ -710,7 +706,7 @@ await scenario([13], 'Import failures carry named, specific messages and write n
   seen.push(await tryImport('plain.msrl.json', 'this is not json', /Import stopped: not valid JSON/));
   seen.push(await tryImport('future.msrl.json', JSON.stringify({ ...JSON.parse(text), schemaVersion: 99 }), /Import stopped: unsupported schemaVersion 99/));
   await page.evaluate(() => import('/js/db.js').then(db => { db.LIMITS.maxPackageBytes = 1000; }));   // the documented test hook: LIMITS is a mutable export
-  seen.push(await tryImport('big.msrl.json', text, /import: package is about [\d.]+ MB, above the [\d.]+ MB limit this browser can parse\. Re-export the project in smaller parts\./));
+  seen.push(await tryImport('big.msrl.json', text, /Import stopped: package is about [\d.]+ MB, above the [\d.]+ MB limit this browser can parse\. Re-export the project in smaller parts\./));
   await page.getByRole('button', { name: 'Export project Integrity project' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click();
   await page.waitForFunction(() => /package would be about/.test(document.getElementById('app-alert').textContent), null, { timeout: 30000 });

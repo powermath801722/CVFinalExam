@@ -25,8 +25,16 @@ export function sniffImage(b) {
 }
 
 /** Width/height from the file header (PNG IHDR, JPEG SOFn) without decoding; null when not found. */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (u, a, b) => { let c = 0xffffffff; for (let i = a; i < b; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 export function headerSize(u, kind) {
-  if (kind === 'png') return u.length >= 24 ? { width: ((u[16] << 24) | (u[17] << 16) | (u[18] << 8) | u[19]) >>> 0, height: ((u[20] << 24) | (u[21] << 16) | (u[22] << 8) | u[23]) >>> 0 } : null;
+  if (kind === 'png') {
+    // IHDR must be a well-formed first chunk (length 13, type IHDR, valid CRC); otherwise the file is corrupt: let decoding report it
+    const be = i => ((u[i] << 24) | (u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]) >>> 0;
+    if (u.length < 33 || be(8) !== 13 || String.fromCharCode(u[12], u[13], u[14], u[15]) !== 'IHDR' || crc32(u, 12, 29) !== be(29)) return null;
+    const w = be(16), h = be(20);
+    return w > 0 && h > 0 ? { width: w, height: h } : null;
+  }
   if (kind === 'jpeg') {
     let i = 2;
     while (i + 9 < u.length) {
@@ -35,7 +43,11 @@ export function headerSize(u, kind) {
       if (m === 0xff) { i++; continue; }
       if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
       const len = (u[i + 2] << 8) | u[i + 3];
-      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { height: (u[i + 5] << 8) | u[i + 6], width: (u[i + 7] << 8) | u[i + 8] };
+      if (len < 2) return null;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+        const height = (u[i + 5] << 8) | u[i + 6], width = (u[i + 7] << 8) | u[i + 8], prec = u[i + 4], nc = u[i + 9];
+        return len >= 8 && prec >= 2 && prec <= 16 && nc >= 1 && nc <= 4 && width > 0 && height > 0 ? { width, height } : null;   // implausible SOF = corrupt
+      }
       i += 2 + len;
     }
   }

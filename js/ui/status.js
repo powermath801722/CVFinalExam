@@ -142,6 +142,7 @@ export class StatusController {
       unsupported: [`“${cleanText(v.name, 60)}” was not imported: ${v.what || 'this format is'} not supported in this version. 8-bit PNG or JPEG only — convert it first, then import it again.`, ['learn-limits']],
       quota: ['Could not save: browser storage is full. Export projects and delete old analyses, then save again. The result is still on screen.', ['export', 'storage']],
       db: [`Could not ${v.verb || 'save'} in the browser archive: ${msg}. Nothing was changed.`, ['retry', 'troubleshoot']],
+      'db-interrupted': [`${({ save: 'Saving', delete: 'Deleting', read: 'Reading', import: 'Importing' })[v.verb] || 'The operation'} was interrupted; nothing was changed. Try again.`, ['retry', 'troubleshoot']],
       'import-integrity': [`Import stopped: ${raw}`, ['dismiss']],
       worker: [`The image engine stopped unexpectedly${v.stage ? ` during ${stageLabel(v.stage).toLowerCase()}` : ''}${msg ? ` (${msg})` : ''}. Your stored data is unchanged.`, ['restart', 'copy']],
       integrity: [`${raw} Run Verify archive to see which records are affected.`, ['verify', 'copy']],
@@ -166,7 +167,9 @@ export class StatusController {
     if (name === 'DecodeError') return ['decode', { name: extra.name }];
     if (name === 'UnsupportedImageError') return ['unsupported', { name: extra.name, what: err.what }];
     if (name === 'IntegrityError') return ['integrity', { message }];
-    if (name === 'ExportTooLargeError' || name === 'ImportTooLargeError') return ['named', { message }];
+    if (name === 'ImportTooLargeError') return ['import-integrity', { message: message.replace(/^import:\s*/, '') }];
+    if (name === 'ExportTooLargeError') return ['named', { message }];
+    if (name === 'AbortError' || name === 'InvalidStateError') return ['db-interrupted', { verb: extra.verb }];
     if (name === 'UnsupportedPngError' || name === 'InvalidPngError') return ['named', { message: `${message}. Reference masks must be PNG: convert the mask to a lossless PNG and import it again.` }];
     if (name === 'ImportError') return ['import-integrity', { message: message.replace(/^import:\s*/, '') }];
     if (name === 'NotFoundError' || name === 'TypeError' || name === 'RangeError' || name === 'InvalidStateError' || name === 'AbortError' || name === 'DataError') return ['db', { message, verb: extra.verb }];
@@ -309,8 +312,8 @@ export class StatusController {
       case 'cancel': return B('Cancel', () => hk.cancel && hk.cancel(), 'btn btn--sm btn--secondary');
       case 'keep': return B('Keep waiting', () => { if (this.job) { this.job.lastProgressAt = Date.now(); this.job.stalled = false; this.render(); } });
       case 'restart': return B('Restart engine', () => { this.clearError(); hk.restartEngine && hk.restartEngine(); });
-      case 'retry': return B('Retry', () => { const r = ctx.retry; this.clearError(); if (r) r({}); else hk.restartEngine && hk.restartEngine(); }, 'btn btn--sm btn--primary');
-      case 'retry1024': return B('Retry at 1024 px', () => { const r = ctx.retry; this.clearError(); if (r) r({ maxSide: 1024 }); else hk.restartEngine && hk.restartEngine(); });
+      case 'retry': return B('Retry', () => { const r = ctx.retry; this.clearError(); if (r) this._whenReady(() => r({})); else hk.restartEngine && hk.restartEngine(); }, 'btn btn--sm btn--primary');
+      case 'retry1024': return B('Retry at 1024 px', () => { const r = ctx.retry; this.clearError(); if (r) this._whenReady(() => r({ maxSide: 1024 })); else hk.restartEngine && hk.restartEngine(); });
       case 'retry-last': case 'run-again': return B('Run again', () => { this.acknowledge(); hk.runAgain && hk.runAgain(); });
       case 'review': case 'adjust': return B(id === 'adjust' ? 'Adjust parameters' : 'Review parameters', () => { this.acknowledge(); this.togglePopover(false); hk.focusParams && hk.focusParams(); });
       case 'browse': return B('Browse projects', () => { this.togglePopover(false); hk.navigate('#/'); });
@@ -329,6 +332,17 @@ export class StatusController {
       case 'dismiss': return B('Dismiss', () => { this.clearError(); this.togglePopover(false, true); });
       default: return null;
     }
+  }
+
+  /** Run fn once the engine is ready and idle (a Retry clicked while the engine is still restarting must not be dropped). */
+  _whenReady(fn) {
+    if (this.engine === 'ready' && !this.job) { fn(); return; }
+    this.announce('Waiting for the image engine…');
+    this.pending = { kind: 'cancelled', message: 'Waiting for the image engine… the analysis will run again as soon as it is ready.' }; this.cancelHold = true; this.render();
+    const t0 = Date.now(), iv = setInterval(() => {
+      if (this.engine === 'ready' && !this.job) { clearInterval(iv); this.cancelHold = false; this.pending = null; this.render(); fn(); }
+      else if (Date.now() - t0 > 60000) { clearInterval(iv); this.cancelHold = false; this.pending = null; this.render(); this.announce('The image engine did not become ready. Use Restart engine.'); }
+    }, 150);
   }
 
   errorDetails() {
