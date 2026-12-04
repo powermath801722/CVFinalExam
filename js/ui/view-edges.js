@@ -449,7 +449,8 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     sSize.v.textContent = `${w} × ${hh} px${res.scale && res.scale < 1 ? ` (scaled ${res.scale.toFixed(2)})` : ''}`;
     cur = { edges: res.edges, width: w, height: hh, scale: res.scale, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
     if (res.preview !== main) closeIf(res.preview); else closeIf(res.preview);
-    // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blur and low:high ratio class
+    // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blurKsize (only blur is
+    // checked, not the low:high ratio); the 15 % "still falling" cut-off is per slider move, so it depends on the step size
     const fr = res.edgeFraction;
     if (lastPoint && lastPoint.blur === thresholds.blurKsize && lastPoint.high !== thresholds.high && lastPoint.frac > 0) {
       const drop = (lastPoint.frac - fr) / lastPoint.frac, dir = thresholds.high > lastPoint.high ? 'raised' : 'lowered';

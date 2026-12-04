@@ -886,7 +886,63 @@
       notes.push(`low (${o.low}) was above high (${o.high}); swapped so that low ≤ high`);
       const tmp = o.low; o.low = o.high; o.high = tmp;
     }
+    // Lumen NB8: σ is NOT clamped (the stored value is what was asked for), but a k×k kernel only holds ±(k−1)/2 px. When that
+    // half-width is below 1.5σ the kernel is a truncated Gaussian (≥ ~13 % of the mass cut off) that behaves more like a k×k box.
+    if (o.blurSigma > 0 && o.blurKsize === 1) notes.push(`blurSigma ${o.blurSigma} has no effect with blurKsize 1 (a 1×1 kernel is the identity: no blur)`);
+    else if (o.blurSigma > 0 && (o.blurKsize - 1) / 2 < 1.5 * o.blurSigma) {
+      notes.push(`blurSigma ${o.blurSigma} is truncated by the ${o.blurKsize}×${o.blurKsize} kernel (half-width ${(o.blurKsize - 1) / 2} px < 1.5σ), so the blur is closer to a ${o.blurKsize}×${o.blurKsize} box than a Gaussian of σ ${o.blurSigma}; use blurKsize ≥ ${2 * Math.ceil(3 * o.blurSigma) + 1} for a full Gaussian`);
+    }
     return o;
+  }
+
+  // Lumen NB1: RGBA2GRAY weights (BT.601) — the share of a single channel's contrast that survives the grey conversion.
+  const GRAY_WEIGHTS = Object.freeze({ red: 0.299, green: 0.587, blue: 0.114 });
+  const DOMINANT_SHARE = 0.8;      // one channel holds ≥ 80 % of the summed per-channel variance
+  const COLOR_SAMPLE_PX = 65536;   // strided sample of the RGBA input (deterministic, no Mat)
+
+  /**
+   * Which colour channel carries the signal? Per-channel variance of R, G, B on a strided sample of the RGBA input (alpha
+   * ignored). Returns {dominantChannel: 'red'|'green'|'blue'|null, share, sd: {red, green, blue}}. Grey images (R = G = B)
+   * give shares of 1/3 each → null. Near-constant images (summed variance < 1) → null.
+   */
+  function colourDominance(rgba, nPx) {
+    const step = Math.max(1, Math.floor(nPx / COLOR_SAMPLE_PX));
+    const s = [0, 0, 0], q = [0, 0, 0];
+    let n = 0;
+    for (let p = 0; p < nPx; p += step, n++) {
+      const j = p * 4;
+      for (let c = 0; c < 3; c++) { const v = rgba[j + c]; s[c] += v; q[c] += v * v; }
+    }
+    const v = s.map((sum, c) => Math.max(0, q[c] / n - (sum / n) ** 2));
+    const tot = v[0] + v[1] + v[2];
+    const names = ['red', 'green', 'blue'];
+    const sd = { red: Math.sqrt(v[0]), green: Math.sqrt(v[1]), blue: Math.sqrt(v[2]) };
+    if (!(tot >= 1)) return { dominantChannel: null, share: null, sd };
+    const c = v.indexOf(Math.max(...v)), share = v[c] / tot;
+    return { dominantChannel: share >= DOMINANT_SHARE ? names[c] : null, share, sd };
+  }
+
+  /**
+   * Lumen NB6: block-MAX reduction of an 8-bit edge map (0/255) to w×h, so a 1-px edge stays visible (255) in the thumbnail.
+   * Target pixel (x, y) = max over source columns [⌊x·W/w⌋, ⌈(x+1)·W/w⌉) × rows [⌊y·H/h⌋, ⌈(y+1)·H/h⌉) (blocks may overlap by one
+   * pixel when W/w is not an integer). Separable (rows, then columns), O(W·H), pure JS (no Mat). Returns RGBA.
+   */
+  function maxPoolEdges(src, W, H, w, h) {
+    const lo = (i, S, s) => Math.floor(i * S / s), hi = (i, S, s) => Math.max(lo(i, S, s) + 1, Math.floor(((i + 1) * S + s - 1) / s));
+    const rows = new Uint8Array(H * w);
+    for (let y = 0; y < H; y++) {
+      const r = y * W;
+      for (let x = 0; x < w; x++) { let m = 0; for (let i = lo(x, W, w), e = hi(x, W, w); i < e; i++) if (src[r + i] > m) m = src[r + i]; rows[y * w + x] = m; }
+    }
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const y0 = lo(y, H, h), y1 = hi(y, H, h);
+      for (let x = 0; x < w; x++) {
+        let m = 0; for (let i = y0; i < y1; i++) if (rows[i * w + x] > m) m = rows[i * w + x];
+        const j = (y * w + x) * 4; out[j] = out[j + 1] = out[j + 2] = m; out[j + 3] = 255;
+      }
+    }
+    return out;
   }
 
   const isCanvasLike = x => !!x && typeof x === 'object' && typeof x.getContext === 'function' && typeof x.width === 'number' && typeof x.height === 'number';
@@ -946,7 +1002,7 @@
       if (nw !== W || nh !== H) { small = t(new cv.Mat()); cv.resize(m, small, new cv.Size(nw, nh), 0, 0, cv.INTER_AREA); }
       if (small.channels() === 4) rgba = small;
       else { rgba = t(new cv.Mat()); cv.cvtColor(small, rgba, cv.COLOR_GRAY2RGBA); }
-      return { data: new Uint8ClampedArray(rgba.data), width: nw, height: nh };   // copy via a fresh view
+      return { data: new Uint8ClampedArray(rgba.data), width: nw, height: nh, reduce: 'area' };   // copy via a fresh view
     } finally {
       if (rgba && rgba !== small && rgba !== m && !rgba.isDeleted()) rgba.delete();
       if (small !== m && !small.isDeleted()) small.delete();
@@ -959,8 +1015,9 @@
    *   opts:  see EDGE_SCHEMA; plus optional `outCanvas` (OffscreenCanvas / HTMLCanvasElement) → cv.imshow(outCanvas, edges).
    * Steps: read → cvtColor(RGBA2GRAY) → [resize INTER_AREA to maxSide] → GaussianBlur → Canny(low, high, 3, L2) → show.
    * Returns {edges: Uint8Array (w*h, 0/255), width, height, scale, edgeCount, edgeFraction, timings (ms), opts, notes, io,
-   * inputWidth, inputHeight, opencv, pipelineVersion, steps}. `steps` (row 116) = {imread, cvtColor, blur, canny}, each
-   * {data: Uint8ClampedArray RGBA, width, height} with the longer side ≤ 160 px, or null when opts.thumbnails === false.
+   * inputWidth, inputHeight, dominantChannel ('red'|'green'|'blue'|null, NB1), channelStats, opencv, pipelineVersion, steps}. `steps` (row 116) = {imread, cvtColor, blur, canny}, each
+   * {data: Uint8ClampedArray RGBA, width, height, reduce} with the longer side ≤ 160 px (imread/cvtColor/blur: INTER_AREA,
+   * reduce 'area'; canny: block-max, reduce 'max', so thin edges stay visible — NB6), or null when opts.thumbnails === false.
    * Thumbnail time is excluded from the step timings and reported as timings.thumbnails. Every Mat is deleted in `finally`.
    */
   function edgeDetect(cv, input, opts, onProgress) {
@@ -981,6 +1038,14 @@
     const timings = { read: 0, cvtColor: 0, resize: 0, blur: 0, canny: 0, show: 0, thumbnails: 0, total: 0 };
     const steps = o.thumbnails ? {} : null;
     const thumb = (key, m) => { if (!steps) return; const s0 = now(); steps[key] = stepThumbnail(cv, t, m, EDGE_THUMB_SIDE); timings.thumbnails += now() - s0; };
+    // Canny thumbnail: block-max of the edge map (NB6), so thin edges stay visible; same size rule as the other thumbnails.
+    const thumbEdges = (e, W, H) => {
+      if (!steps) return;
+      const s0 = now(), f = Math.min(1, EDGE_THUMB_SIDE / Math.max(W, H));
+      const w = Math.max(1, Math.round(W * f)), h = Math.max(1, Math.round(H * f));
+      steps.canny = { data: maxPoolEdges(e, W, H, w, h), width: w, height: h, reduce: w === W && h === H ? 'none' : 'max' };
+      timings.thumbnails += now() - s0;
+    };
     const io = { read: null, show: null };
     const progress = (s) => { if (typeof onProgress === 'function') { try { onProgress(s, EDGE_PROGRESS[s]); } catch (_) { /* UI errors must not break the job */ } } };
     let stage = 'read';
@@ -1003,6 +1068,15 @@
       } else { src = t(cv.matFromImageData(input)); io.read = 'cv.matFromImageData'; }
       const inW = src.cols, inH = src.rows;
       timings.read = now() - t0;
+      // NB1: is most of the signal in one colour channel? (cheap strided sample of the RGBA input; no Mat)
+      t0 = now();
+      const colour = colourDominance(src.data, inW * inH);
+      const dominantChannel = colour.dominantChannel;
+      if (dominantChannel && GRAY_WEIGHTS[dominantChannel] < 0.5) {
+        const keep = Math.round(100 * GRAY_WEIGHTS[dominantChannel]);
+        notes.push(`Most signal is in one colour channel (${dominantChannel}); grey conversion keeps ~${keep}% of its contrast — edges may be missing. Lower the thresholds or use a grey export of that channel.`);
+      }
+      timings.colorCheck = now() - t0;
       thumb('imread', src);
 
       // ② RGBA → grey (BT.601 weights 0.299 R + 0.587 G + 0.114 B)
@@ -1044,7 +1118,7 @@
       const edgeCount = cv.countNonZero(edgesMat);
       const edges = new Uint8Array(edgesMat.data);   // copy via a fresh view (taken after the last allocation)
       timings.canny = now() - t0;
-      thumb('canny', edgesMat);
+      thumbEdges(edges, W, H);
 
       // ⑤ show
       stage = 'show'; progress('show'); t0 = now();
@@ -1063,6 +1137,7 @@
       return {
         edges, width: W, height: H, scale, inputWidth: inW, inputHeight: inH,
         edgeCount, edgeFraction: N ? edgeCount / N : 0,
+        dominantChannel, channelStats: { share: colour.share, sd: colour.sd },
         timings, opts: o, notes, io,
         opencv: opencvVersion(cv), pipelineVersion: VERSION, steps,
       };

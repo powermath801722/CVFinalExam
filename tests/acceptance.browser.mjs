@@ -462,6 +462,8 @@ check('A8', 'Image-quality analysis works (known inputs: noise sigma ordering, b
 check('A9', 'Results are visualized (overlay outlines, label colours, SVG histogram with axes/units, data-table alternative)', async () => {
   await A.route(`#/analyze/${state['id:dense_s1.png']}`); await A.waitReady();
   const n = await A.runAnalysis();
+  await pageA.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click();
+  await pageA.locator('#view').getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 });
   const alpha = await pageA.evaluate(() => { const c = document.querySelector('.viewer__layer--overlay'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) k++; return { k, w: c.width, h: c.height, hidden: c.classList.contains('is-hidden') }; });
   assert(!alpha.hidden && alpha.k > 500, `overlay canvas is shown with ${alpha.k} drawn pixels (outlines of ${n} objects)`);
   await pageA.getByRole('radio', { name: 'Labels' }).click();
@@ -478,11 +480,10 @@ check('A9', 'Results are visualized (overlay outlines, label colours, SVG histog
 }, { needs: ['X0'] });
 
 check('A10', 'Annotations and reference masks can be used for validation (import 24-bit label, grey-value and binary PNG masks through the UI)', async () => {
-  const dense = state['id:dense_s1.png'];
+  const dense = state['id:touching_s1.png'];
   await A.route(`#/validate/${dense}`); await A.waitReady();
-  const gt = path.join(SAMPLES, 'dense_s1_labels.png');
   const variants = await pageA.evaluate(async () => {
-    const L = await import('/js/labels.js'); const r = await (await fetch('/samples/synthetic/dense_s1_labels.png')).blob(); const g = await L.pngBlobToLabels(r, { mode: 'rgb24' });
+    const L = await import('/js/labels.js'); const r = await (await fetch('/samples/synthetic/touching_s1_labels.png')).blob(); const g = await L.pngBlobToLabels(r, { mode: 'rgb24' });
     const png = async (fn) => { const c = new OffscreenCanvas(g.width, g.height); const x = c.getContext('2d'); const id = x.createImageData(g.width, g.height); for (let i = 0; i < g.labels.length; i++) { const v = fn(g.labels[i]); id.data[4 * i] = v[0]; id.data[4 * i + 1] = v[1]; id.data[4 * i + 2] = v[2]; id.data[4 * i + 3] = 255; } x.putImageData(id, 0, 0); return Array.from(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())); };
     let maxId = 0; const ids = new Set(); for (const v of g.labels) if (v > 0) ids.add(v);
     return { n: ids.size, w: g.width, h: g.height, maxId: Math.max(...ids), grey: ids.size <= 255 ? await png(v => [v, v, v]) : null, binary: await png(v => (v > 0 ? [255, 255, 255] : [0, 0, 0])), rgb: await png(v => [v & 255, (v >> 8) & 255, (v >> 16) & 255]) };
@@ -499,10 +500,10 @@ check('A10', 'Annotations and reference masks can be used for validation (import
   }
   assert(imports.rgb24.n === variants.n && imports.rgb24.source === 'imported' && imports.rgb24.w === variants.w, `24-bit label PNG keeps all ${variants.n} instances: ${JSON.stringify(imports.rgb24)}`);
   assert(imports.grey.n === variants.n, `grey-value PNG: one grey value per object -> ${imports.grey.n} of ${variants.n}`);
-  assert(imports.binary.n >= 1 && imports.binary.n <= variants.n && /binary mask|connected/i.test(imports.binary.note || ''), `binary PNG converted by connected components: ${imports.binary.n} objects (<= ${variants.n}; touching objects merge) note "${imports.binary.note}"`);
+  assert(imports.binary.n >= 1 && imports.binary.n < variants.n && /binary mask|connected/i.test(imports.binary.note || ''), `binary PNG converted by connected components: ${imports.binary.n} objects (< ${variants.n}: touching objects merge) note "${imports.binary.note}"`);
   const opts = await pageA.locator('#val-ref option').allInnerTexts();
-  assert(opts.filter(o => /Annotation #/.test(o)).length >= 3 && opts.some(o => /Synthetic ground truth/.test(o)), `reference dropdown lists the stored references: ${opts.join(' | ')}`);
-  return `SYNTHETIC dense_s1 reference (${variants.n} objects) re-imported through the Validate "Import a PNG mask" input as 24-bit labels (${imports.rgb24.n} objects), grey-value (${imports.grey.n}) and binary (${imports.binary.n} after 8-connected components, touching objects merged, user is told); stored in the annotations store with source "imported" + SHA-256; all offered as "Reference mask" in Validate`;
+  assert(opts.filter(o => /Annotation #/.test(o)).length >= 4, `reference dropdown lists the stored references: ${opts.join(' | ')}`);
+  return `SYNTHETIC touching_s1 reference (${variants.n} objects) re-imported through the Validate "Import a PNG mask" input as 24-bit labels (${imports.rgb24.n} objects), grey-value (${imports.grey.n}) and binary (${imports.binary.n} after 8-connected components, touching objects merged, user is told); stored in the annotations store with source "imported" + SHA-256; all offered as "Reference mask" in Validate`;
 }, { needs: ['X0'] });
 
 check('A11', 'Segmentation metrics are calculated correctly (analytic known answers; UI == js/validation.js == independent recount; identical mask -> 1)', async () => {
@@ -554,9 +555,9 @@ check('A11', 'Segmentation metrics are calculated correctly (analytic known answ
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const sx = x - shift; if (sx >= 0 && sx < W) out[y * W + x] = P[y * W + sx]; }
       return Array.from(new Uint8Array(await (await L.labelsToPngBlob(out, W, H)).arrayBuffer()));
     }, fnBody);
+    const prev = await pageA.evaluate(() => document.querySelector('table')?.caption?.textContent || '');
     await pageA.locator('#val-file').setInputFiles({ name: `ref-shift${fnBody}.png`, mimeType: 'image/png', buffer: Buffer.from(bytes) });
-    await pageA.locator('#view').getByText(/^Reference imported/).waitFor({ timeout: 20000 });
-    await pageA.waitForFunction(() => document.querySelector('table')?.caption?.textContent.includes('Annotation #'), null, { timeout: 20000 });
+    await pageA.waitForFunction(p => { const c = document.querySelector('table')?.caption?.textContent || ''; return c.includes('Annotation #') && c !== p; }, prev, { timeout: 20000 });
   };
   await importMask(0);
   const uiId = await readUI(); const cId = await compare();
@@ -569,6 +570,130 @@ check('A11', 'Segmentation metrics are calculated correctly (analytic known answ
   assert(Math.abs(uiS.dice - 2 * uiS.iou / (1 + uiS.iou)) < 2e-3, `identity Dice = 2J/(1+J): ${uiS.dice} vs ${(2 * uiS.iou / (1 + uiS.iou)).toFixed(4)}`);
   return `analytic: half-overlap squares Dice ${lib.half.dice} / IoU ${lib.half.iou.toFixed(6)}; identical -> 1; disjoint -> 0; merge counted once. SYNTHETIC baseline_s1: UI vs synthetic ground truth Dice ${ui0.dice}, IoU ${ui0.iou}, object F1 ${ui0.objF1}, DSB ${ui0.dsb} == js/validation.js == independent recount (pixel + strict IoU>0.5 matching); identical imported mask Dice ${uiId.dice} F1 ${uiId.objF1}; 4 px shifted mask Dice ${uiS.dice} IoU ${uiS.iou} F1 ${uiS.objF1} (identity Dice = 2J/(1+J) holds)`;
 }, { needs: ['A7'] });
+
+
+// ---- shared helpers for the metadata / statistics / reproducibility checks
+const inspector = () => pageA.locator('section[aria-labelledby="meta-h"]');
+async function setMetaViaUI(imageName, fields, { modalityIndex = null } = {}) {
+  await A.route(`#/project/${state.pid}`);
+  const cb = pageA.getByRole('checkbox', { name: `Select ${imageName} for metadata editing` });
+  await cb.check();
+  await inspector().getByRole('button', { name: 'Save metadata' }).waitFor();
+  for (const [label, val] of Object.entries(fields)) await inspector().getByLabel(label, { exact: true }).fill(val);
+  if (modalityIndex !== null) await inspector().getByLabel('Modality', { exact: true }).selectOption({ index: modalityIndex });
+  await inspector().getByRole('button', { name: 'Save metadata' }).click();
+  await pageA.getByText('Metadata saved for 1 image.').first().waitFor({ timeout: 15000 });
+  await cb.uncheck();
+}
+const saveAnalysisUI = async () => { await pageA.getByRole('button', { name: /^Save (to archive|as new analysis)$/ }).click(); await pageA.locator('#view').getByText(/^Saved as analysis #/).waitFor({ timeout: 15000 }); };
+/** Independent statistics (own code; Student t tail by Simpson integration after u = 1/(1+x)); NOT js/stats.js. */
+const lg = z => { let acc = 0; while (z < 30) { acc -= Math.log(z); z += 1; } return acc + (z - 0.5) * Math.log(z) - z + 0.5 * Math.log(2 * Math.PI) + 1 / (12 * z) - 1 / (360 * z ** 3) + 1 / (1260 * z ** 5); };
+function tTailTwoSided(t, nu) {
+  const c = Math.exp(lg((nu + 1) / 2) - lg(nu / 2)) / Math.sqrt(nu * Math.PI), f = x => c * (1 + x * x / nu) ** (-(nu + 1) / 2);
+  const u0 = 1 / (1 + Math.abs(t)), N = 400000, hh = u0 / N; let sum = 0;
+  const g = u => (u === 0 ? 0 : f(1 / u - 1) / (u * u));
+  for (let i = 0; i <= N; i++) sum += g(i * hh) * (i === 0 || i === N ? 1 : i % 2 ? 4 : 2);
+  return 2 * (sum * hh / 3);
+}
+const meanOf = x => x.reduce((s, v) => s + v, 0) / x.length, varOf = x => { const m = meanOf(x); return x.reduce((s, v) => s + (v - m) ** 2, 0) / (x.length - 1); };
+function welchIndep(a, b) { const va = varOf(a) / a.length, vb = varOf(b) / b.length, se = Math.sqrt(va + vb), t = (meanOf(a) - meanOf(b)) / se, df = (va + vb) ** 2 / (va ** 2 / (a.length - 1) + vb ** 2 / (b.length - 1)); return { diff: meanOf(a) - meanOf(b), t, df, p: tTailTwoSided(t, df) }; }
+function hedgesIndep(a, b) { const sp = Math.sqrt(((a.length - 1) * varOf(a) + (b.length - 1) * varOf(b)) / (a.length + b.length - 2)), d = (meanOf(a) - meanOf(b)) / sp; return d * (1 - 3 / (4 * (a.length + b.length) - 9)); }
+function mwExactIndep(a, b) {   // brute-force enumeration of all C(N, n1) rank assignments (mid-ranks), two-sided
+  const all = [...a, ...b], N = all.length, n1 = a.length, rk = all.map(v => { const less = all.filter(x => x < v).length, eq = all.filter(x => x === v).length; return less + (eq + 1) / 2; });
+  const R1 = rk.slice(0, n1).reduce((s, v) => s + v, 0), E = n1 * (N + 1) / 2; let ext = 0, tot = 0;
+  const rec = (st, left, sum) => { if (left === 0) { tot++; if (Math.abs(sum - E) >= Math.abs(R1 - E) - 1e-9) ext++; return; } for (let i = st; i <= N - left; i++) rec(i + 1, left - 1, sum + rk[i]); };
+  rec(0, n1, 0); return ext / tot;
+}
+const medianOf = x => { const s = [...x].sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+check('A12', 'Quantitative statistics are documented (in-app page + docs; assumptions, replicates, tests) AND js/stats.js reproduces independent known values', async () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', '10-statistics-and-quantitative-analysis.md'), 'utf8');
+  for (const k of ['pseudoreplication', 'Welch', 'Mann', 'Holm', 'Hedges', 'replicate']) assert(new RegExp(k, 'i').test(doc), `docs/10 mentions ${k}`);
+  assert(fs.existsSync(path.join(ROOT, 'docs', '11-experimental-design.md')) && fs.existsSync(path.join(ROOT, 'docs', '22-mathematical-reference.md')), 'docs/11 and docs/22 exist');
+  await ensureMain();
+  await A.route('#/learn/statistics');
+  const txt = await pageA.locator('#view').innerText();
+  for (const [k, re] of [['unit of analysis / biological replicate', /biological replicate/i], ['pseudoreplication', /pseudoreplication/i], ['Welch', /Welch/], ['Mann-Whitney', /Mann.Whitney/], ['multiple comparisons', /Holm/], ['assumptions', /assumption/i], ['segmentation uncertainty excluded', /segmentation uncertainty/i], ['effect size / CI', /Hedges|effect size/i], ['sources', /doi\.org|Lazic|Lord/]]) assert(re.test(txt) || re.test(await pageA.locator('#view').innerHTML()), `in-app Statistics page covers: ${k}`);
+  // js/stats.js against hand-verifiable values and independent implementations (Node import: the module is pure ESM)
+  const S = await import(path.join(ROOT, 'js', 'stats.js'));
+  const near = (x, y, tol, w) => assert(Math.abs(x - y) <= tol, `${w}: ${x} vs expected ${y}`);
+  const w1 = S.welch([1, 2, 3], [4, 5, 6]);
+  near(w1.t, -3 / Math.sqrt(2 / 3), 1e-12, 'Welch t [1,2,3] vs [4,5,6] = -3/sqrt(2/3)'); near(w1.df, 4, 1e-12, 'Welch df'); near(w1.p, tTailTwoSided(w1.t, 4), 2e-6, 'Welch p vs numerical integration of the t density (nu=4, closed-form density 3/8 (1+x^2/4)^-2.5)');
+  near(S.hedgesG([1, 2, 3], [4, 5, 6]).g, -3 * 0.8, 1e-12, 'Hedges g = d * (1 - 3/(4*6-9)) = -3 * 0.8');
+  near(S.mannWhitney([1, 2, 3], [4, 5, 6]).p, 2 / 20, 1e-12, 'exact Mann-Whitney p = 2/C(6,3) = 0.1');
+  const A2 = [2.1, 3.4, 2.9, 3.8, 4.4], B2 = [5.0, 6.2, 5.5, 7.1, 6.0, 5.8], wi = welchIndep(A2, B2), ws = S.welch(A2, B2);
+  near(ws.t, wi.t, 1e-9, 'Welch t (unequal n)'); near(ws.df, wi.df, 1e-9, 'Welch-Satterthwaite df'); near(ws.p, wi.p, 5e-7, 'Welch p (unequal n) vs numerical integration');
+  near(S.hedgesG(A2, B2).g, hedgesIndep(A2, B2), 1e-12, 'Hedges g (unequal n)');
+  near(S.mannWhitney(A2, B2).p, mwExactIndep(A2, B2), 1e-12, 'exact Mann-Whitney p vs brute-force enumeration of 462 splits');
+  const hol = S.holm([0.01, 0.04, 0.03]); [0.03, 0.06, 0.06].forEach((e, i) => near(hol[i], e, 1e-12, `Holm adjusted p[${i}]`));
+  return `docs/10 (6 sections) + docs/11 + docs/22 present; in-app Learn > Statistics covers replicates, pseudoreplication, Welch, Mann-Whitney, Holm, effect size, assumptions, segmentation-uncertainty exclusion, sources. js/stats.js: Welch t=${w1.t.toFixed(4)} df=${w1.df} p=${w1.p.toFixed(5)} (== numeric integration), Hedges g=-2.4, exact MW p=0.1, MW(5v6) == enumeration of 462 splits (p=${S.mannWhitney(A2, B2).p.toFixed(5)}), Holm [0.03,0.06,0.06]`;
+});
+
+check('A13', 'Experimental metadata is preserved (edited through the UI; persists across reload AND appears in the export JSON)', async () => {
+  await setMetaViaUI('baseline_s1.png', { Group: 'Control', 'Biological replicate': 'C1', 'Technical replicate': 'tA', Batch: 'B1', Objective: '20x/0.75 (acceptance)', Notes: 'acceptance note: C1' }, { modalityIndex: 1 });
+  await setMetaViaUI('dense_s1.png', { Group: 'Treated', 'Biological replicate': 'T1', 'Technical replicate': 'tB', Batch: 'B1', Objective: '20x/0.75 (acceptance)', Notes: 'acceptance note: T1' }, { modalityIndex: 1 });
+  const before = await A.dbCall(async pid => { const db = await import('/js/db.js'); const o = {}; for (const i of await db.listImages(pid)) if (['baseline_s1.png', 'dense_s1.png'].includes(i.name)) o[i.name] = i.metadata; return o; }, state.pid);
+  assert(before['baseline_s1.png'].group === 'Control' && before['baseline_s1.png'].bioReplicate === 'C1' && before['dense_s1.png'].group === 'Treated', `stored: ${JSON.stringify(before['baseline_s1.png'])}`);
+  state.meta = before;
+  await pageA.reload(); await pageA.waitForSelector('#view:not([aria-busy="true"])');
+  await A.route(`#/project/${state.pid}`);
+  await pageA.getByRole('checkbox', { name: 'Select baseline_s1.png for metadata editing' }).check();
+  const uiVals = await inspector().evaluate(el => Object.fromEntries([...el.querySelectorAll('label')].map(l => [l.textContent.trim(), l.control ? l.control.value : null])));
+  assert(uiVals.Group === 'Control' && uiVals['Biological replicate'] === 'C1' && uiVals.Batch === 'B1' && uiVals.Notes === 'acceptance note: C1' && uiVals['Technical replicate'] === 'tA', `inspector after reload shows the saved values: ${JSON.stringify(uiVals).slice(0, 300)}`);
+  const after = await A.dbCall(async pid => { const db = await import('/js/db.js'); const o = {}; for (const i of await db.listImages(pid)) if (['baseline_s1.png', 'dense_s1.png'].includes(i.name)) o[i.name] = i.metadata; return o; }, state.pid);
+  assert(JSON.stringify(after) === JSON.stringify(before), 'metadata identical in IndexedDB after reload');
+  const file = await A.exportProjectViaUI('Acceptance A');
+  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const im = Object.fromEntries(pkg.images.map(i => [i.name, i]));
+  assert(JSON.stringify(im['baseline_s1.png'].metadata) === JSON.stringify(before['baseline_s1.png']) && JSON.stringify(im['dense_s1.png'].metadata) === JSON.stringify(before['dense_s1.png']), 'export JSON carries the exact metadata objects');
+  assert(im['baseline_s1.png'].metadata.notes === 'acceptance note: C1' && im['baseline_s1.png'].metadata.objective === '20x/0.75 (acceptance)', 'free-text fields exported');
+  return `edited via the project inspector (Group, Biological/Technical replicate, Batch, Objective, Notes, Modality=${before['baseline_s1.png'].modality}); after page reload the inspector and IndexedDB show identical values; export package ${path.basename(file)} (${(fs.statSync(file).size / 1024).toFixed(0)} KiB) images[].metadata deep-equals the stored metadata`;
+}, { needs: ['X0'] });
+
+check('A12b', 'Statistics are replicate-aware: refused with 1 biological replicate per group, run with 2; UI replicate table, Welch, Hedges g == independent calculation; SuperPlot SVG', async () => {
+  // saved analyses: baseline + dense exist (A7, A9). Only 1 replicate per group so far.
+  await A.route(`#/quant/${state.pid}`);
+  await pageA.getByText(/Group comparison needs at least 2 biological replicates per group/).first().waitFor({ timeout: 20000 });
+  let text = await pageA.locator('#view').innerText();
+  assert(/pseudoreplication/i.test(text) && /n = 1 biological replicate/.test(text), 'refusal explains pseudoreplication and reports n = 1');
+  assert((await pageA.getByRole('link', { name: 'Learn about replicates' }).count()) === 1, 'refusal links to Learn about replicates');
+  await pageA.getByRole('button', { name: 'Compare groups' }).click({ force: true });
+  text = await pageA.locator('#view').innerText();
+  assert(!/Welch t-test/.test(text) && !/ p = /.test(text), 'no test statistics or p-values are produced with 1 replicate per group');
+  const cellN = await A.dbCall(async pid => { const db = await import('/js/db.js'); let n = 0; for (const a of await db.listAnalyses({ projectId: pid })) n += (a.objects || []).length; return n; }, state.pid);
+  assert(cellN > 50, `there are ${cellN} objects: cell-level n is large, but the UI still refuses (objects are not replicates)`);
+  // second replicate per group, again through the metadata UI, plus saved analyses for them
+  await setMetaViaUI('noisy_s1.png', { Group: 'Control', 'Biological replicate': 'C2', Batch: 'B1' });
+  await setMetaViaUI('sparse_s1.png', { Group: 'Treated', 'Biological replicate': 'T2', Batch: 'B1' });
+  for (const f of ['noisy_s1.png', 'sparse_s1.png']) { await A.route(`#/analyze/${state['id:' + f]}`); await A.waitReady(); await A.runAnalysis(); await saveAnalysisUI(); }
+  await A.route(`#/quant/${state.pid}`);
+  await pageA.getByRole('button', { name: 'Compare groups' }).click();
+  await pageA.getByText('Welch t-test').waitFor({ timeout: 20000 });
+  text = await pageA.locator('#view').innerText();
+  assert(/n = 2 biological replicates/.test(text) && /power is very low/i.test(text), 'n = 2 per group with the low-power warning');
+  assert(/These intervals do not include segmentation uncertainty/.test(text) && /Exploratory/.test(text) && /Confounding checklist/.test(text), 'limitations + checklist displayed');
+  // independent numbers: per-replicate medians of the saved analyses' object areas
+  const meds = await A.dbCall(async pid => { const db = await import('/js/db.js'); const imgs = await db.listImages(pid); const byId = Object.fromEntries(imgs.map(i => [i.id, i])); const latest = new Map(); for (const a of await db.listAnalyses({ projectId: pid })) latest.set(a.imageId, a); const o = {}; for (const [iid, a] of latest) { const m = byId[iid].metadata; if (m.bioReplicate) o[`${m.group}/${m.bioReplicate}`] = a.objects.map(x => x.area); } return o; }, state.pid);
+  const med = k => medianOf(meds[k]);
+  const grpC = [med('Control/C1'), med('Control/C2')], grpT = [med('Treated/T1'), med('Treated/T2')];
+  const tab = await pageA.locator('table:has(caption:has-text("Each row is one biological replicate"))').locator('tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(c => c.innerText.trim())));
+  for (const row of tab) { const key = `${row[0]}/${row[1]}`; assert(meds[key] && Math.abs(Number(row[3].replace(/,/g, '')) - medianOf(meds[key])) < 0.0006 && Number(row[2].replace(/,/g, '')) === meds[key].length, `replicate row ${key}: UI ${row[3]} (${row[2]} objects) vs independent median ${medianOf(meds[key])} (${meds[key].length} objects)`); }
+  const wi = welchIndep(grpC, grpT), hg = hedgesIndep(grpC, grpT), mwp = mwExactIndep(grpC, grpT);
+  const parseNum = (re, t) => { const m = re.exec(t); assert(m, `UI text has ${re}`); return Number(m[1].replace(/,/g, '')); };
+  const welchLine = (/Welch t-test\s+(t = [^\n]+)/.exec(text) || [])[1] || '';
+  assert(Math.abs(parseNum(/t = (-?[\d.,]+),/, welchLine) - wi.t) < 0.006 && Math.abs(parseNum(/df = ([\d.,]+),/, welchLine) - wi.df) < 0.06, `UI Welch "${welchLine}" vs independent t=${wi.t.toFixed(3)} df=${wi.df.toFixed(2)}`);
+  const pUi = parseNum(/p [=<] ?([\d.]+)/, welchLine); assert(Math.abs(pUi - wi.p) < 0.0011 || (/p </.test(welchLine) && wi.p < pUi), `UI Welch p "${welchLine}" vs independent ${wi.p.toFixed(4)}`);
+  assert(Math.abs(parseNum(/Hedges g\s+(-?[\d.]+)/, text) - hg) < 0.006, `UI Hedges g vs independent ${hg.toFixed(3)}`);
+  assert(Math.abs(parseNum(/Difference of group means[^\n]*?\s(-?[\d.,]+) \[95% CI/, text) - wi.diff) < 0.0006, `UI group-mean difference vs independent ${wi.diff.toFixed(3)}`);
+  assert(Math.abs(mwp - 2 / 6) < 1e-9, `exact MW for 2 vs 2 can only reach p = 1/3 (independent enumeration ${mwp}); UI states the floor`);
+  assert(/smallest possible exact Mann–Whitney p is 0\.33/.test(text), 'Mann–Whitney floor line shown');
+  const svgOk = await pageA.evaluate(() => { const s = document.querySelector('figure.chart svg[role="img"]'); return !!s && s.querySelectorAll('circle, path, rect, polygon').length > 4 && !!s.querySelector('title'); });
+  assert(svgOk, 'SuperPlot SVG with accessible name and marks');
+  await pageA.getByRole('button', { name: /Compare all features/ }).click();
+  await pageA.getByText(/Holm-adjusted/).first().waitFor();
+  assert((await pageA.locator('#view').innerText()).includes('Exploratory'), 'multi-feature run is labelled exploratory');
+  return `Control {C1,C2} vs Treated {T1,T2} on SYNTHETIC samples: n=1/group refused (${cellN} objects do not count as replicates); n=2: replicate medians ${grpC.map(x => x.toFixed(1))} vs ${grpT.map(x => x.toFixed(1))}; UI Welch "${welchLine}" == independent t=${wi.t.toFixed(2)} df=${wi.df.toFixed(1)} p=${wi.p.toFixed(3)}; Hedges g ${hg.toFixed(2)}; MW floor 0.33; SuperPlot SVG; Holm-adjusted multi-feature table labelled exploratory`;
+}, { needs: ['A13'] });
 
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 

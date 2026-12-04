@@ -65,8 +65,22 @@ downscale to maxSide] → G_σ * Y → Canny(low, high, aperture 3, L1|L2)`. All
    result (candidate components that contain a seed) can therefore only lose pixels, so the edge count is non-increasing in both
    thresholds. Tested on a synthetic graded-contrast image for L1 and L2 (e.g. low 20: high 20 → 500 gives 5142 → 438 pixels).
 7. **Downscaling first.** INTER_AREA averages each source block (anti-aliasing) before the blur, so kernel size and thresholds act
-   on the downscaled image. Edge counts and `edgeFraction = #edge / (w·h)` are only comparable between runs with the same
-   `maxSide`, blur and thresholds (they are stored with every experiment).
+   on the downscaled image. In input pixels this is **equivalent to blurring the original with σ × scale** and then downscaling
+   (`scale` = input px per edge-map px, reported with every run). Measured [measured, synthetic, Node v22.23.5; 1024×768 discs,
+   maxSide 512 → scale 2, default k 5 / σ 0, reference = GaussianBlur(original, σ_ref·2) → INTER_AREA → Canny 50/150]: 99.55–99.76 %
+   pixel-identical and ≥ 99.9 % of pipeline edge pixels within 1 px of the reference, for noise SD 5 and 40 and σ_ref = 1.0 (the
+   binomial k-5 table, item 1) or 1.1. So "blur 5" on a 4032-px photo analysed at 2048 px means σ ≈ 2 input px, not 1. The
+   reverse order (blur, then downscale) gives different edges on noisy images (Lumen, docs/reviews/lumen-edge-lab.md: 5× more edge
+   pixels at noise SD 40, scale 2). The order is pinned by the unit test "NB7: order pinned" in `tests/edges.test.mjs` (bit-exact
+   equality with resize → blur → Canny, and a difference from blur → resize). Edge counts and `edgeFraction = #edge / (w·h)` are
+   only comparable between runs with the same `maxSide` (hence `scale`), blur and thresholds.
+8. **Threshold range.** The sliders allow 0–500 (`EDGE_SCHEMA`), but with L1 and aperture 3 a 0 → 255 step reaches |Gx| = 1020 and
+   a diagonal step up to |Gx| + |Gy| = 2040 [derived, item 2]. **Edges stronger than 500 always remain**, whatever `high` is.
+   This is acceptable for teaching; it is stated here and should be stated next to the slider range.
+9. **σ truncated by small kernels (`blurSigma`, API only; the UI sends 0).** σ is not clamped, but a k×k kernel only holds
+   ±(k−1)/2 px. When (k−1)/2 < 1.5σ, `normalizeEdgeOptions` adds a note: the kernel is a truncated Gaussian that behaves more
+   like a k×k box (measured: k 3, σ 10 → weights within 0.002 of 1/3 each, test "NB8"), and it suggests k ≥ 2⌈3σ⌉+1. With
+   k = 1 the σ is ignored (identity) and a note says so.
 
 **Interpretation.** An edge pixel marks a local intensity gradient above a threshold: a clue, not an object boundary. Illumination,
 focus, noise, staining and blur all change `M`, and `edgeFraction` is a property of the image plus the parameters, not of the

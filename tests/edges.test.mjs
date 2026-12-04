@@ -201,6 +201,18 @@ function refThumb(buf, W, H, ch, w, h) {
     return new Uint8ClampedArray(r.data);
   } finally { t.free(); }
 }
+/** Naive 2D block-max reference (independent of the separable implementation): target (x, y) = max over the source block
+ *  [⌊x·W/w⌋, ⌈(x+1)·W/w⌉) × [⌊y·H/h⌋, ⌈(y+1)·H/h⌉). Returns RGBA. */
+function refBlockMax(src, W, H, w, h) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const x0 = Math.floor(x * W / w), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * W / w));
+    const y0 = Math.floor(y * H / h), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * H / h));
+    let m = 0; for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) m = Math.max(m, src[yy * W + xx]);
+    const j = (y * w + x) * 4; out[j] = out[j + 1] = out[j + 2] = m; out[j + 3] = 255;
+  }
+  return out;
+}
 const isGreyRGBA = d => { for (let j = 0; j < d.length; j += 4) if (d[j] !== d[j + 1] || d[j] !== d[j + 2] || d[j + 3] !== 255) return false; return true; };
 
 test('step thumbnails: dimensions (longer side ≤ 160, aspect kept, never upscaled), RGBA, null when thumbnails:false', () => {
@@ -221,15 +233,19 @@ test('step thumbnails: dimensions (longer side ≤ 160, aspect kept, never upsca
   assert.deepEqual(off.edges, P.edgeDetect(cv, square(), {}).edges, 'thumbnails do not change the edges');
 });
 
-test('step thumbnails come from the real intermediates: imread = input, gray R=G=B, blur ≠ gray for k>1, canny = downscaled edges', () => {
+test('step thumbnails come from the real intermediates: imread = input, gray R=G=B, blur ≠ gray for k>1, canny = block-max of the edges', () => {
   // Colour input so the imread thumbnail (RGBA) and the grey one must differ.
   const W = 320, H = 240, rnd = mulberry32(9), d = new Uint8ClampedArray(W * H * 4);
   for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0, inD = (x - 160) ** 2 + (y - 120) ** 2 < 70 ** 2;
     d.set([inD ? 220 : 30, (x * 0.5) | 0, inD ? 60 : 180, 255], i * 4);
     for (let c = 0; c < 3; c++) d[i * 4 + c] += (rnd() - 0.5) * 30; }
   const img = { data: d, width: W, height: H };
-  const r = P.edgeDetect(cv, img, { blurKsize: 9 });
+  // Thresholds low enough that this colour disc (grey contrast ≈ 43 levels) yields edges: an empty edge map would make the
+  // canny-thumbnail assertions vacuous (it did with the defaults — NB1 in action).
+  const r = P.edgeDetect(cv, img, { blurKsize: 9, low: 20, high: 60 });
+  assert.ok(r.edgeCount > 200, `non-empty edge map (${r.edgeCount})`);
   const { imread, cvtColor, blur, canny } = r.steps;
+  assert.equal(imread.reduce, 'area'); assert.equal(canny.reduce, 'max');
   assert.deepEqual(imread.data, refThumb(d, W, H, 4, 160, 120), 'imread thumbnail = INTER_AREA of the RGBA input');
   assert.ok(!isGreyRGBA(imread.data), 'imread thumbnail keeps colour');
   assert.ok(isGreyRGBA(cvtColor.data), 'gray thumbnail has R = G = B, alpha 255');
@@ -245,12 +261,18 @@ test('step thumbnails come from the real intermediates: imread = input, gray R=G
   assert.ok(isGreyRGBA(blur.data));
   let diff = 0; for (let j = 0; j < blur.data.length; j += 4) if (blur.data[j] !== cvtColor.data[j]) diff++;
   assert.ok(diff > 0.2 * 160 * 120, `blur thumbnail differs from gray (k = 9): ${diff} px`);
-  assert.deepEqual(canny.data, refThumb(r.edges, W, H, 1, 160, 120), 'canny thumbnail = INTER_AREA of the edge map');
+  assert.deepEqual(canny.data, refBlockMax(r.edges, W, H, 160, 120), 'canny thumbnail = block-max of the edge map (NB6)');
+  assert.notDeepEqual(canny.data, refThumb(r.edges, W, H, 1, 160, 120), 'and not the INTER_AREA average');
+  assert.ok(isGreyRGBA(canny.data));
+  for (let j = 0; j < canny.data.length; j += 4) assert.ok(canny.data[j] === 0 || canny.data[j] === 255, 'block-max of a 0/255 map stays binary');
   // k = 1 (identity blur): blur thumbnail equals the gray thumbnail exactly
   const r1 = P.edgeDetect(cv, img, { blurKsize: 1 });
   assert.deepEqual(r1.steps.blur.data, r1.steps.cvtColor.data);
-  // with a maxSide downscale, cvtColor shows the full-resolution grey, blur/canny the analysed resolution (same thumb size)
-  const r2 = P.edgeDetect(cv, img, { maxSide: 100, blurKsize: 1 });
+  // with a maxSide downscale, cvtColor shows the full-resolution grey (thumbnail 160×120), blur/canny the analysed resolution
+  // (100×75 edge map, already ≤ 160 px, so its thumbnail is 100×75 and equals the edges)
+  const r2 = P.edgeDetect(cv, img, { maxSide: 100, blurKsize: 1, low: 20, high: 60 });
+  assert.ok(r2.edgeCount > 0);
+  assert.equal(r2.steps.canny.reduce, 'none');
   assert.equal(r2.width, 100); assert.deepEqual([r2.steps.canny.width, r2.steps.canny.height], [100, 75]);
   assert.deepEqual([r2.steps.cvtColor.width, r2.steps.cvtColor.height], [160, 120]);
   assert.deepEqual(r2.steps.canny.data, refThumb(r2.edges, 100, 75, 1, 100, 75), 'no downscale needed: canny thumb = edges');
@@ -262,9 +284,9 @@ test('Mat accounting with thumbnails: zero live (on, off, downscale, error after
     const c = countingCv(cv);
     const r = P.edgeDetect(c.cv, img, v);
     assert.equal(c.live(), 0, 'live objects after ' + JSON.stringify(v));
-    // 4 pipeline Mats (src, gray, blurred, edges); at 400×300 thumbnails add 7 (imread: resize; gray/blur/canny: resize +
-    // GRAY2RGBA) → the detector really sees the thumbnail Mats.
-    if (JSON.stringify(v) === '{}') assert.equal(c.tracked.length, 11, 'tracked with thumbnails');
+    // 4 pipeline Mats (src, gray, blurred, edges); at 400×300 thumbnails add 5 (imread: resize; gray/blur: resize + GRAY2RGBA;
+    // the canny thumbnail is a pure-JS block-max, no Mat) → the detector really sees the thumbnail Mats.
+    if (JSON.stringify(v) === '{}') assert.equal(c.tracked.length, 9, 'tracked with thumbnails');
     if (v.thumbnails === false) assert.equal(c.tracked.length, 4, 'tracked without thumbnails');
     assert.equal(r.steps === null, v.thumbnails === false);
   }
@@ -272,6 +294,90 @@ test('Mat accounting with thumbnails: zero live (on, off, downscale, error after
   const outCanvas = { width: 1, height: 1, getContext: () => { throw new Error('ctx boom'); } };
   assert.throws(() => P.edgeDetect(f.cv, img, { outCanvas }), e => e.stage === 'show');
   assert.equal(f.live(), 0, 'live objects after an error');
+});
+
+test('NB6: thin edges stay visible in the canny thumbnail on a large image (block-max vs INTER_AREA)', () => {
+  // 1-px-wide grid lines every 64 px on a 2048² synthetic image → Canny edges are thin; thumbnail 160² (factor 12.8).
+  const W = 2048, img = makeImage(W, W, (x, y) => (x % 64 === 0 || y % 64 === 0 ? 255 : 0));
+  const r = P.edgeDetect(cv, img, { blurKsize: 1 });
+  const c = r.steps.canny;
+  assert.deepEqual([c.width, c.height], [160, 160]); assert.equal(c.reduce, 'max');
+  let lit = 0, maxV = 0; for (let j = 0; j < c.data.length; j += 4) { if (c.data[j] === 255) lit++; maxV = Math.max(maxV, c.data[j]); }
+  assert.equal(maxV, 255, 'edges drawn at full intensity');
+  const area = refThumb(r.edges, W, W, 1, 160, 160);
+  let areaMax = 0; for (let j = 0; j < area.length; j += 4) areaMax = Math.max(areaMax, area[j]);
+  assert.ok(areaMax < 80, `INTER_AREA would show them faint (max ${areaMax}/255)`);
+  // every thumbnail pixel whose source block holds an edge is lit, and only those
+  assert.deepEqual(c.data, refBlockMax(r.edges, W, W, 160, 160));
+  assert.ok(lit > 0.15 * 160 * 160, `grid visible: ${lit} lit thumbnail px`);
+});
+
+// ------------------------------------------------------------------ NB1: colour dominance
+test('NB1: pure-blue (and pure-red) signal is flagged with a note; grey and green are not', () => {
+  const discRGB = (rgbFg, rgbBg) => {
+    const W = 256, H = 256, d = new Uint8ClampedArray(W * H * 4), rnd = mulberry32(4);
+    for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0, inD = ((x % 64) - 32) ** 2 + ((y % 64) - 32) ** 2 < 400;
+      const c = inD ? rgbFg : rgbBg; for (let k = 0; k < 3; k++) d[i * 4 + k] = c[k] + (rnd() - 0.5) * 8; d[i * 4 + 3] = 255; }
+    return { data: d, width: W, height: H };
+  };
+  const blue = P.edgeDetect(cv, discRGB([0, 0, 200], [0, 0, 20]), {});
+  assert.equal(blue.dominantChannel, 'blue');
+  assert.ok(blue.channelStats.share > 0.95, `blue share ${blue.channelStats.share}`);
+  assert.equal(blue.edgeCount, 0, 'the documented failure: 0 edges at the defaults (grey keeps ~11 % of 180 levels)');
+  assert.ok(blue.notes.some(n => /one colour channel \(blue\).*~11%.*edges may be missing/.test(n)), blue.notes.join(' | '));
+  const red = P.edgeDetect(cv, discRGB([200, 0, 0], [20, 0, 0]), {});
+  assert.equal(red.dominantChannel, 'red'); assert.ok(red.notes.some(n => /\(red\).*~30%/.test(n)));
+  const green = P.edgeDetect(cv, discRGB([0, 200, 0], [0, 20, 0]), {});
+  assert.equal(green.dominantChannel, 'green'); assert.ok(!green.notes.some(n => /colour channel/.test(n)), 'green keeps 59 %: flag but no warning');
+  const grey = P.edgeDetect(cv, discRGB([200, 200, 200], [20, 20, 20]), {});
+  assert.equal(grey.dominantChannel, null); assert.ok(grey.edgeCount > 0); assert.deepEqual(grey.notes, []);
+  const flat = P.edgeDetect(cv, makeImage(64, 64, () => 90), {});
+  assert.equal(flat.dominantChannel, null, 'constant image: no channel dominates');
+  const mixed = P.edgeDetect(cv, discRGB([200, 0, 200], [20, 0, 20]), {});   // magenta: red and blue share the signal
+  assert.equal(mixed.dominantChannel, null);
+  assert.ok(Number.isFinite(blue.timings.colorCheck));
+});
+
+// ------------------------------------------------------------------ NB7: order resize → blur
+test('NB7: order pinned — output = resize(INTER_AREA) → blur → Canny, and differs from blur → resize on a noisy image', () => {
+  const img = makeImage(512, 384, (x, y) => ((((x % 96) - 48) ** 2 + ((y % 96) - 48) ** 2) < 900 ? 150 : 60), { noise: 40, seed: 11 });
+  const r = P.edgeDetect(cv, img, { maxSide: 256 });   // scale 2
+  assert.equal(r.scale, 2);
+  const manual = (order) => {
+    const t = P.scope();
+    try {
+      const rgba = t(cv.matFromImageData(img)), g = t(new cv.Mat()), a = t(new cv.Mat()), b = t(new cv.Mat()), e = t(new cv.Mat());
+      cv.cvtColor(rgba, g, cv.COLOR_RGBA2GRAY);
+      if (order === 'resize-blur') { cv.resize(g, a, new cv.Size(256, 192), 0, 0, cv.INTER_AREA); cv.GaussianBlur(a, b, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT); }
+      else { cv.GaussianBlur(g, a, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT); cv.resize(a, b, new cv.Size(256, 192), 0, 0, cv.INTER_AREA); }
+      cv.Canny(b, e, 50, 150, 3, false);
+      return new Uint8Array(e.data);
+    } finally { t.free(); }
+  };
+  assert.deepEqual(r.edges, manual('resize-blur'), 'pipeline = resize then blur (bit-exact)');
+  const other = manual('blur-resize');
+  let diff = 0; for (let i = 0; i < other.length; i++) if (other[i] !== r.edges[i]) diff++;
+  assert.ok(diff > 0.01 * other.length, `blur → resize gives different edges (${diff} px differ)`);
+});
+
+// ------------------------------------------------------------------ NB8: σ truncated by small kernels
+test('NB8: blurSigma larger than the kernel can hold → note (value not clamped); k = 1 → σ ignored note', () => {
+  const n1 = []; const o1 = P.normalizeEdgeOptions({ blurKsize: 3, blurSigma: 10 }, n1);
+  assert.equal(o1.blurSigma, 10, 'not clamped'); assert.ok(n1.some(n => /truncated by the 3×3 kernel.*blurKsize ≥ 61/.test(n)), n1.join(' | '));
+  const n2 = []; P.normalizeEdgeOptions({ blurKsize: 9, blurSigma: 2 }, n2);    // half-width 4 ≥ 3 → fine
+  assert.deepEqual(n2, []);
+  const n3 = []; P.normalizeEdgeOptions({ blurKsize: 5, blurSigma: 2 }, n3);    // half-width 2 < 3 → note
+  assert.equal(n3.length, 1);
+  const n4 = []; P.normalizeEdgeOptions({ blurKsize: 1, blurSigma: 4 }, n4);
+  assert.ok(/no effect with blurKsize 1/.test(n4[0]));
+  const n5 = []; P.normalizeEdgeOptions({}, n5); assert.deepEqual(n5, [], 'defaults (σ 0 = auto) produce no note');
+  // measured basis: at k 3, σ 10 the kernel is within 0.002 of a 3×3 box per weight
+  const t = P.scope();
+  try {
+    const imp = t(new cv.Mat(1, 9, cv.CV_32F, new cv.Scalar(0))); imp.data32F[4] = 1; const out = t(new cv.Mat());
+    cv.GaussianBlur(imp, out, new cv.Size(3, 1), 10, 10, cv.BORDER_CONSTANT);
+    for (const w of out.data32F.slice(3, 6)) assert.ok(Math.abs(w - 1 / 3) < 0.002, `weight ${w}`);
+  } finally { t.free(); }
 });
 
 // ------------------------------------------------------------------ canvas paths, simulated in Node
