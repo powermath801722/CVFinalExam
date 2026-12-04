@@ -7,8 +7,12 @@ https://docs.opencv.org/4.x/d0/d43/tutorial_js_table_of_contents_contours.html ;
 https://docs.opencv.org/4.x/d7/d1c/tutorial_js_watershed.html ; npm package https://www.npmjs.com/package/@techstark/opencv-js .
 
 > Note: `docs.opencv.org` was not reachable from the build sandbox (proxy policy). The API facts below were therefore
-> **measured directly** by loading the vendored `opencv.js` in Node 22 (`tests/opencv-api.test.mjs`, script
-> `tools/probe-opencv.mjs`). Tutorial links are given for readers.
+> **measured directly** by loading the vendored `opencv.js` in Node 22. Every API fact on this page is asserted by
+> `node --test tests/opencv-api.test.mjs` (written 2026-12-04 after audit N2 found that this note named two files that never
+> existed; there is no `tools/probe-opencv.mjs`). Facts that need a real browser worker (`cv.imread`/`cv.imshow` on
+> OffscreenCanvas) are asserted in Chromium by `node tests/edges.browser.mjs`. The functions the app calls are exported as
+> `MSRLPipeline.OPENCV_FUNCTIONS_USED` (43 names; the test checks each exists here and that the list is complete).
+> Tutorial links are given for readers. [D] OpenCV 4.13.0 reference pages were reachable on 2026-12-04 (see docs/22 §Edge detection).
 
 ## Build used
 `vendor/opencv-4.12.0/opencv.js` from `@techstark/opencv-js@4.12.0-release.1` (Apache-2.0). OpenCV 4.12.0, Emscripten,

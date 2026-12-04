@@ -17,7 +17,7 @@
  *   every reply to it carries timing {sentAt, recvAt, toWorkerMs, decodeMs, replyAt} for the slide-5 copy/transfer cost.
  *   The ready reply carries startup {workerBootMs, scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs,
  *   pipelineLoadMs, firstReadyMs, opencvTransferSize, opencvFromServiceWorker} (ms since this worker's time origin = its creation)
- *   and api {checked, available, missing, kinds, opencv, listProvided}: MSRLPipeline.OPENCV_FUNCTIONS_USED checked against this build.
+ *   and api {checked: [names], available: [names], missing: [names], kinds, opencv, listProvided}: MSRLPipeline.OPENCV_FUNCTIONS_USED checked against this build.
  *   any failure                                            ← {id, type:'error', message, stage, heap, fatal?, code?}
  * Every request receives exactly one `result`/`ready` or `error`.
  *
@@ -156,17 +156,21 @@ function pipeline() {
  * reported in `kinds`. Anything else (undefined) is missing. Names may carry a 'cv.' prefix. Pure JS, no Wasm call. */
 function apiCheck(P) {
   var list = P && P.OPENCV_FUNCTIONS_USED;
-  var out = { checked: 0, available: [], missing: [], kinds: {}, opencv: opencvVersion(), listProvided: Array.isArray(list) };
+  var out = { checked: [], available: [], missing: [], kinds: {}, opencv: opencvVersion(), listProvided: Array.isArray(list) };
   if (!Array.isArray(list)) return out;
   var seen = {};
   list.forEach(function (raw) {
     var name = String(raw).replace(/^cv\./, '');
     if (seen[name]) return;
     seen[name] = true;
-    out.checked++;
+    out.checked.push(name);
     var t;
     try { t = typeof self.cv[name]; } catch (_) { t = 'undefined'; }
-    if (t === 'function' || t === 'number') { out.available.push(name); out.kinds[name] = t === 'number' ? 'constant' : (/^[A-Z]/.test(name) ? 'class' : 'function'); }
+    if (t === 'function' || t === 'number') {
+      var isClass = false;   // Embind classes (Mat, Size, CLAHE …) carry instance methods such as delete() on their prototype
+      if (t === 'function') { try { isClass = !!(self.cv[name].prototype && typeof self.cv[name].prototype.delete === 'function'); } catch (_) {} }
+      out.available.push(name); out.kinds[name] = t === 'number' ? 'constant' : (isClass ? 'class' : 'function');
+    }
     else out.missing.push(name);
   });
   return out;

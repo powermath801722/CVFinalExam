@@ -326,16 +326,16 @@ try {
   const listLen = await wkA.evaluate(() => { const l = self.MSRLPipeline.OPENCV_FUNCTIONS_USED; return Array.isArray(l) ? new Set(l.map((n) => String(n).replace(/^cv\./, ''))).size : null; });
   const neg = await wkA.evaluate(() => apiCheck({ OPENCV_FUNCTIONS_USED: ['cv.imread', 'Canny', 'Mat', 'COLOR_RGBA2GRAY', 'createCLAHE', 'noSuchFunction', 'imread'] }));
   check('A2 API check can fail: absent names (createCLAHE, noSuchFunction) reported missing; function/class/constant classified; duplicates counted once',
-    neg.checked === 6 && neg.missing.join() === 'createCLAHE,noSuchFunction' && neg.kinds.imread === 'function' && neg.kinds.Mat === 'class' && neg.kinds.COLOR_RGBA2GRAY === 'constant',
+    Array.isArray(neg.checked) && neg.checked.length === 6 && neg.missing.join() === 'createCLAHE,noSuchFunction' && neg.kinds.imread === 'function' && neg.kinds.Canny === 'function' && neg.kinds.Mat === 'class' && neg.kinds.COLOR_RGBA2GRAY === 'constant',
     JSON.stringify({ checked: neg.checked, missing: neg.missing, kinds: neg.kinds }));
   await page.evaluate(() => ca.dispose());
   if (listLen === null) {
     console.log('INFO  A1 verified OpenCV.js API: PENDING — js/vision/pipeline.js does not export OPENCV_FUNCTIONS_USED yet; not counted. info.api = ' + JSON.stringify(ra.api));
   } else {
     const a = ra.api || {};
-    check('A1 info.api: every name in OPENCV_FUNCTIONS_USED present in the loaded 4.12.0 build (missing empty, checked = list length)',
-      a.listProvided === true && a.checked === listLen && a.checked > 0 && Array.isArray(a.missing) && a.missing.length === 0 && a.available.length === a.checked && a.opencv === '4.12.0',
-      `checked ${a.checked}/${listLen}, missing [${(a.missing || []).join(', ')}], available: ${(a.available || []).join(', ')}`);
+    check('A1 info.api {checked, available, missing} name arrays: every name in OPENCV_FUNCTIONS_USED present in the loaded 4.12.0 build (missing empty, checked.length = list length)',
+      a.listProvided === true && Array.isArray(a.checked) && a.checked.length === listLen && listLen > 0 && Array.isArray(a.missing) && a.missing.length === 0 && Array.isArray(a.available) && a.available.length === a.checked.length && a.opencv === '4.12.0',
+      `checked ${(a.checked || []).length}/${listLen}, missing [${(a.missing || []).join(', ')}], available: ${(a.available || []).join(', ')}`);
   }
 
   // ---------------- D15 / Probe regression tests ----------------

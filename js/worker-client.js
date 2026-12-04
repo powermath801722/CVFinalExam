@@ -22,7 +22,7 @@
 //   info.startup = { scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs, pipelineLoadMs, firstReadyMs,
 //     workerBootMs, importScriptsMs, opencvTransferSize, opencvFromServiceWorker  (worker clock, ms since worker creation),
 //     clientInitMs (main thread: new Worker → ready received) }
-//   info.api = { checked, available: [names], missing: [names], kinds: {name: 'function'|'class'|'constant'}, opencv, listProvided }
+//   info.api = { checked: [names], available: [names], missing: [names], kinds: {name: 'function'|'class'|'constant'}, opencv, listProvided }
 //     (slide 6, audit N11): every name in MSRLPipeline.OPENCV_FUNCTIONS_USED checked against the loaded build at worker init;
 //     null if the worker sent none. Refreshed on every (re)spawn.
 //   Per job (slide 5 "copies cost time"): result.transferMs = toWorkerMs + toMainMs for analyze and edges results, and

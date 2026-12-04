@@ -323,10 +323,15 @@ check('X0', 'Setup: bundled SYNTHETIC samples added through the "Add samples" bu
   await A.route(`#/project/${state.pid}`);
   await pageA.getByRole('button', { name: 'Add samples' }).click();
   await pageA.getByRole('link', { name: 'baseline_s1.png' }).first().waitFor({ timeout: 90000 });
+  const touch = (await A.imageByName('touching_s1.png')).id;
+  // touching_s1.png was uploaded by hand in A3 (no reference): attach its exact SYNTHETIC mask through the Validate page's "Import a PNG mask" input
+  await A.route(`#/validate/${touch}`);
+  await pageA.locator('#val-file').setInputFiles(path.join(SAMPLES, 'touching_s1_labels.png'));
+  await pageA.locator('#view').getByText(/^Reference imported/).waitFor({ timeout: 20000 });
   const n = await A.dbCall(async pid => { const db = await import('/js/db.js'); const imgs = await db.listImages(pid); let anns = 0; for (const i of imgs) anns += (await db.listAnnotations(i.id)).length; return { imgs: imgs.length, anns, syn: imgs.filter(i => i.metadata.synthetic === true).length }; }, state.pid);
-  assert(n.imgs >= 10 && n.anns >= 9 && n.syn >= 9, `samples imported: ${JSON.stringify(n)}`);
+  assert(n.imgs >= 10 && n.anns >= 9 && n.syn >= 8, `samples imported: ${JSON.stringify(n)}`);
   for (const f of ['baseline_s1.png', 'dense_s1.png', 'sparse_s1.png', 'noisy_s1.png', 'blurred_s1.png', 'very-noisy_s1.png', 'touching_s1.png']) state['id:' + f] = (await A.imageByName(f)).id;
-  return `${n.imgs} images, ${n.anns} reference masks, ${n.syn} flagged synthetic (all labelled SYNTHETIC in the UI)`;
+  return `${n.imgs} images, ${n.anns} reference masks (8 from the samples button, 1 imported by hand through the Validate PNG input), ${n.syn} flagged synthetic (labelled SYNTHETIC in the UI)`;
 }, { needs: ['A3'] });
 
 check('A5', 'Image preprocessing works (known input: no smoothing + no background == grey original; Gaussian smooths; top-hat removes background)', async () => {

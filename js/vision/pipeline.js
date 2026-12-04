@@ -67,6 +67,22 @@
     'instance.smoothSigma': [0, 20, 'num'],
   });
 
+  /**
+   * Every cv.* function and constructor the app calls (js/vision/pipeline.js + workers/vision.worker.js), sorted. Shown in
+   * the app for masterclass slide 6 ("selected functions, build-dependent"). tests/opencv-api.test.mjs asserts that each one
+   * exists in the vendored 4.12.0 build, that the source calls nothing outside this list (static scan) and that a run of every
+   * pipeline/option calls nothing outside it (dynamic Proxy). Constants (cv.CV_8UC1, cv.THRESH_OTSU, …), Mat methods and
+   * cv.HEAPU8 are not listed. cv.watershed and cv.exceptionFromPtr are deliberately NOT called (D12, D15).
+   */
+  const OPENCV_FUNCTIONS_USED = Object.freeze([
+    'CLAHE', 'Canny', 'GaussianBlur', 'Laplacian', 'Mat', 'MatVector', 'Point', 'Scalar', 'Size', 'Sobel',
+    'adaptiveThreshold', 'add', 'arcLength', 'bilateralFilter', 'bitwise_not', 'connectedComponents',
+    'connectedComponentsWithStats', 'contourArea', 'convexHull', 'copyMakeBorder', 'countNonZero', 'cvtColor', 'dilate',
+    'distanceTransform', 'divide', 'erode', 'fillConvexPoly', 'findContours', 'floodFill', 'getBuildInformation',
+    'getStructuringElement', 'imread', 'imshow', 'matFromArray', 'matFromImageData', 'mean', 'meanStdDev', 'medianBlur',
+    'minMaxLoc', 'morphologyEx', 'resize', 'subtract', 'threshold',
+  ]);
+
   const SMALL_AREA_PX = 30;          // objects below this many ANALYSIS pixels: shape descriptors unreliable (docs/07)
   const BILATERAL_SIGMA_COLOR = 25;  // fixed intensity sigma for the bilateral filter (8-bit grey levels)
   // N8: bilateral cost explodes for large windows with small sigmaSpace (2048², measured in Node: d=21 σ=1 2.1 s,
@@ -831,7 +847,8 @@
   // [min, max, kind]; out-of-range values are clamped (with a note), non-finite / wrong type throws (like normalizeConfig).
   const EDGE_SCHEMA = deepFreeze({
     blurKsize: [1, 31, 'odd'],   // 1 = no blur: a 1×1 Gaussian kernel is the identity (measured bit-exact, σ = 0, 3, 10)
-    blurSigma: [0, 10, 'num'],   // 0 = auto: σ = 0.3((ksize−1)/2 − 1) + 0.8 (OpenCV getGaussianKernel)
+    blurSigma: [0, 10, 'num'],   // 0 = auto. Measured in this build: k = 3/5/7 use fixed tables ([1,2,1]/4, [1,4,6,4,1]/16,
+                                 // [2,7,14,18,14,7,2]/64), not the documented σ = 0.3((k−1)/2 − 1) + 0.8 (docs/22 §Edge detection 1)
     low: [0, 500, 'num'],
     high: [0, 500, 'num'],
     maxSide: [64, 4096, 'int'],
@@ -1057,5 +1074,5 @@
   }
 
   return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, BILATERAL_KSIZE_MAX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException,
-    EDGE_DEFAULTS, EDGE_SCHEMA, normalizeEdgeOptions, edgeDetect };
+    EDGE_DEFAULTS, EDGE_SCHEMA, normalizeEdgeOptions, edgeDetect, OPENCV_FUNCTIONS_USED };
 });
