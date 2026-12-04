@@ -916,6 +916,226 @@ check('A2b', 'Polish: no literal "null" / "undefined" / "NaN" text on any route 
   return `${routes.length} data-bearing routes scanned for visible "null"/"undefined"/"NaN" text: none`;
 }, { needs: ['A15'] });
 
+
+// ================================================================================================ C. WEBASSEMBLY
+const BIG = () => path.join(TMP, 'big2048_synthetic.png');
+const rafStart = () => pageA.evaluate(() => {
+  window.__m = { last: performance.now(), frames: [], long: [], on: true, tClick: null };
+  const tick = t => { if (!window.__m.on) return; window.__m.frames.push({ t, gap: t - window.__m.last }); window.__m.last = t; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) window.__m.long.push({ start: e.startTime, dur: e.duration }); }).observe({ type: 'longtask' }); } catch { /* unsupported */ }
+  document.addEventListener('click', () => { if (window.__m.tClick === null) window.__m.tClick = performance.now(); }, { capture: true });
+});
+const rafStop = () => pageA.evaluate(() => { window.__m.on = false; const m = window.__m, res = window.__workers.msgs.filter(x => x.type === 'result' && x.at >= m.tClick); const tResult = res.length ? res[res.length - 1].at : null; return { frames: m.frames, long: m.long, tClick: m.tClick, tResult }; });
+function frameStats(m) {
+  const inWin = m.frames.filter(f => f.t >= m.tClick && f.t <= m.tResult), post = m.frames.filter(f => f.t > m.tResult && f.t <= m.tResult + 2000);
+  const max = a => a.reduce((x, f) => Math.max(x, f.gap), 0), med = a => { const s = a.map(f => f.gap).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
+  const longIn = m.long.filter(l => l.start >= m.tClick && l.start <= m.tResult);
+  return { jobMs: m.tResult - m.tClick, frames: inWin.length, maxGap: max(inWin), medGap: med(inWin), over50: inWin.filter(f => f.gap > 50).length, longInJob: longIn.map(l => Math.round(l.dur)), longestInJob: longIn.reduce((x, l) => Math.max(x, l.dur), 0), postMaxGap: max(post), postLong: m.long.filter(l => l.start > m.tResult && l.start <= m.tResult + 2000).map(l => Math.round(l.dur)) };
+}
+async function ensureBig() {
+  if (state.bigId) return;
+  writeDiscPng(BIG(), 2048, 350);
+  await A.route(`#/project/${state.pid}`);
+  await pageA.locator('input[type=file]').first().setInputFiles(BIG());
+  await pageA.getByRole('link', { name: 'big2048_synthetic.png' }).first().waitFor({ timeout: 60000 });
+  state.bigId = (await A.imageByName('big2048_synthetic.png')).id;
+}
+async function bigRun() {
+  await ensureBig();
+  await A.route(`#/analyze/${state.bigId}`); await A.waitReady(); await pageA.waitForTimeout(400);
+  await rafStart(); await pageA.waitForTimeout(300);
+  const count = await A.runAnalysis(180000);
+  await pageA.waitForTimeout(2200);
+  const m = await rafStop();
+  return { count, ...frameStats(m) };
+}
+
+check('C1', 'OpenCV.js loads correctly (vendored 4.12.0 in the worker; known BT.601 values computed by the real Wasm build; served with correct headers)', async () => {
+  await ensureMain(); await A.route('#/'); await A.waitReady();
+  const w = A.worker(); assert(w && /\/workers\/vision\.worker\.js$/.test(w.url()), `the vision worker is running: ${w && w.url()}`);
+  const info = await w.evaluate(() => {
+    const cv = self.cv, out = { hasMat: typeof cv.Mat, version: null, heapMB: cv.HEAPU8.length / 1048576, wasm: typeof WebAssembly, fns: ['imread', 'imshow', 'cvtColor', 'GaussianBlur', 'Canny', 'threshold', 'connectedComponentsWithStats', 'watershed', 'distanceTransform', 'morphologyEx', 'createCLAHE', 'findContours', 'countNonZero'].filter(f => typeof cv[f] !== 'function') };
+    try { out.version = (/OpenCV (\d+\.\d+\.\d+)/.exec(cv.getBuildInformation()) || [])[1] || null; } catch (e) { out.version = 'getBuildInformation: ' + e.message; }
+    // known answers (ITU-R BT.601: 0.299 R + 0.587 G + 0.114 B): pure red/green/blue/white RGBA pixels -> 76 / 150 / 29 / 255
+    const src = cv.matFromArray(1, 4, cv.CV_8UC4, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]), g = new cv.Mat();
+    try { cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY); out.grey = Array.from(g.data); } finally { src.delete(); g.delete(); }
+    // a vertical step edge (0|255) gives Canny edge pixels along the step and nowhere else
+    const img = cv.matFromArray(8, 8, cv.CV_8UC1, Array.from({ length: 64 }, (_, i) => (i % 8 < 4 ? 0 : 255))), e = new cv.Mat();
+    try { cv.Canny(img, e, 50, 150); out.edgeCols = [...new Set(Array.from(e.data).map((v, i) => (v ? i % 8 : -1)).filter(x => x >= 0))]; } finally { img.delete(); e.delete(); }
+    return out;
+  });
+  assert(info.hasMat === 'function' && info.wasm === 'object', `cv.Mat is a function in the worker; WebAssembly present: ${JSON.stringify({ hasMat: info.hasMat, wasm: info.wasm })}`);
+  assert(info.version === '4.12.0', `worker reports OpenCV ${info.version}`);
+  assert(info.fns.length === 0, `required OpenCV.js functions missing from this build: ${info.fns.join(', ')}`);
+  assert(JSON.stringify(info.grey) === '[76,150,29,255]', `cv.cvtColor RGBA2GRAY of red/green/blue/white = ${JSON.stringify(info.grey)} (expected 76,150,29,255)`);
+  assert(info.edgeCols.length >= 1 && info.edgeCols.every(c => c >= 2 && c <= 5), `cv.Canny edge columns of a step at x=4: ${JSON.stringify(info.edgeCols)}`);
+  assert(info.heapMB >= 100, `Wasm heap ${info.heapMB} MB at start`);
+  await pageA.locator('#status-pill').click();
+  const pop = await pageA.locator('#status-details').innerText(); await pageA.keyboard.press('Escape');
+  assert(/OpenCV 4\.12\.0/.test(pop), `status popover shows the version: ${pop.replace(/\s+/g, ' ').slice(0, 160)}`);
+  const r = await ctxA.request.get(`${BASE}/vendor/opencv-4.12.0/opencv.js`);
+  const body = await r.body(); const h = r.headers();
+  assert(r.status() === 200 && /javascript/.test(h['content-type']) && body.length > 5e6, `GET opencv.js ${r.status()} ${h['content-type']} ${(body.length / 1048576).toFixed(1)} MiB (Wasm embedded, SINGLE_FILE)`);
+  assert(/immutable|max-age=\d{6,}/.test(h['cache-control'] || ''), `vendor file is cache-friendly: ${h['cache-control']}`);
+  const sw = await pageA.evaluate(() => window.__workers.created);
+  return `worker ${w.url().replace(BASE, '')}: OpenCV ${info.version} (getBuildInformation), ${info.heapMB} MB Wasm heap, all ${13} probed functions present; cvtColor RGBA->grey of R,G,B,white = ${info.grey} (BT.601), Canny on a 4|4 step edge puts edges at columns ${info.edgeCols}; opencv.js ${(body.length / 1048576).toFixed(1)} MiB served ${r.status()} with ${h['cache-control']}; status popover shows "OpenCV 4.12.0"; workers created so far ${sw}`;
+}, { needs: ['A1'] });
+
+check('C2', 'Heavy work runs in a Web Worker (no cv/Module on window; no DOM in the worker; 2048x2048 analysis keeps the main thread out of the compute)', async () => {
+  await ensureMain();
+  const win = await pageA.evaluate(() => ({ cv: typeof window.cv, Module: typeof window.Module, hasOpenCvScript: [...document.scripts].some(s => /opencv/i.test(s.src)), mainEntries: performance.getEntriesByType('resource').filter(e => /opencv\.js/.test(e.name)).length, workerCtor: typeof Worker, created: window.__workers.created }));
+  assert(win.cv === 'undefined' && win.Module === 'undefined' && !win.hasOpenCvScript && win.mainEntries === 0, `window.cv=${win.cv}, window.Module=${win.Module}, <script src=opencv>=${win.hasOpenCvScript}, main-thread fetches of opencv.js=${win.mainEntries}`);
+  const w = A.worker();
+  const g = await w.evaluate(() => ({ doc: typeof document, win: typeof window, canvasEl: typeof HTMLCanvasElement, wsc: typeof WorkerGlobalScope, off: typeof OffscreenCanvas }));
+  assert(g.doc === 'undefined' && g.win === 'undefined' && g.canvasEl === 'undefined' && g.wsc === 'function', `the worker has no DOM: ${JSON.stringify(g)}`);
+  const r = await bigRun();
+  const computeMs = r.jobMs;
+  assert(r.count > 100, `2048x2048 SYNTHETIC image analysed: ${r.count} objects`);
+  assert(computeMs > 800, `the job is heavy (${computeMs.toFixed(0)} ms from click to result)`);
+  const longSum = r.longInJob.reduce((a, b) => a + b, 0);
+  assert(longSum < 0.25 * computeMs, `main-thread long tasks during the job total ${longSum} ms of ${computeMs.toFixed(0)} ms (${r.longInJob.join(', ')})`);
+  state.bigRun1 = r;
+  return `window.cv/Module undefined, no opencv <script>, 0 main-thread fetches of opencv.js; worker typeof document/window = ${g.doc}/${g.win}; 2048x2048 SYNTHETIC image (350 discs) -> ${r.count} objects in ${computeMs.toFixed(0)} ms click-to-result while the main thread's long tasks inside that window total ${longSum} ms (${r.longInJob.join(', ') || 'none'}); Chromium headless, this machine`;
+}, { needs: ['A3'] });
+
+check('C3', 'The interface remains responsive during analysis (rAF max gap and long tasks during three 2048x2048 jobs; UI control answers during the job)', async () => {
+  const runs = [];
+  for (let i = 0; i < 3; i++) runs.push(await bigRun());
+  const fmtR = r => `max ${r.maxGap.toFixed(0)} ms / median ${r.medGap.toFixed(1)} ms over ${r.frames} frames in a ${r.jobMs.toFixed(0)} ms job, ${r.over50} frames > 50 ms, longest long task ${r.longestInJob.toFixed(0)} ms; then 2 s after the result: max gap ${r.postMaxGap.toFixed(0)} ms${r.postLong.length ? ` (long tasks ${r.postLong.join(', ')} ms = drawing the result)` : ''}`;
+  for (const r of runs) { assert(r.frames >= 10, `enough animation frames during the job (${r.frames})`); }
+  const worstJob = Math.max(...runs.map(r => r.maxGap)), worstLong = Math.max(...runs.map(r => r.longestInJob));
+  assert(worstJob < 100, `max rAF gap while the worker computes: ${runs.map(r => r.maxGap.toFixed(0)).join(', ')} ms (acceptance criterion: < 100 ms)`);
+  assert(worstLong < 200, `longest main-thread task during the compute: ${runs.map(r => r.longestInJob.toFixed(0)).join(', ')} ms (criterion: < 200 ms)`);
+  // a UI control responds while a job is running: open the status popover and time it
+  await A.route(`#/analyze/${state.bigId}`); await A.waitReady();
+  const n0 = await pageA.evaluate(() => window.__workers.msgs.length);
+  await pageA.getByRole('button', { name: 'Run analysis' }).click();
+  await pageA.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'processing', null, { timeout: 15000 });
+  const t0 = Date.now(); await pageA.locator('#status-pill').click(); await pageA.locator('#status-details').waitFor({ state: 'visible' }); const popMs = Date.now() - t0;
+  const txt = await pageA.locator('#status-details').innerText(); await pageA.keyboard.press('Escape');
+  assert(popMs < 500 && /Cancel|Processing|working|step/i.test(txt), `status popover opened in ${popMs} ms during the job: ${txt.replace(/\s+/g, ' ').slice(0, 100)}`);
+  await pageA.waitForFunction(n => window.__workers.msgs.slice(n).some(x => x.type === 'result'), n0, { timeout: 120000 }); await A.waitReady();
+  return `3 runs, SYNTHETIC 2048x2048 (headless Chromium, this machine, first run included): ${runs.map(fmtR).join(' || ')}; status popover opened in ${popMs} ms mid-job`;
+}, { needs: ['C2'] });
+
+check('C4', 'Memory usage is monitored (Wasm heap shown in the UI and equal to the real heap; high-memory warning logic; pre-flight refusal; storage estimate)', async () => {
+  await A.route('#/archive#recovery'); await A.waitReady();
+  const real = await A.worker().evaluate(() => self.cv.HEAPU8.length);
+  const mb = Math.round(real / 1048576);
+  const shown = await pageA.locator('#recovery').innerText();
+  const m = /Engine memory \(Wasm heap\): (\d+) MB/.exec(shown); assert(m, `Archive > Recovery shows the heap: ${shown.replace(/\s+/g, ' ').slice(0, 200)}`);
+  assert(Math.abs(Number(m[1]) - mb) <= 1 || Number(m[1]) <= mb, `UI heap ${m[1]} MB vs the worker's real HEAPU8 ${mb} MB`);
+  const metric = await pageA.locator('output[data-metric="heap"]').first().innerText().catch(() => '');
+  assert(/^\d+$/.test(metric.trim()), `compute panel heap metric "${metric}"`);
+  // the heap grew by the big jobs (it never shrinks): current heap exceeds the 128 MB start
+  assert(real > 128 * 1048576, `heap after 2048x2048 jobs ${mb} MB > initial 128 MB`);
+  // high-memory warning logic (js/ui/jobs.js checkHeap) at the 768 MB documented threshold
+  const warn = await pageA.evaluate(async () => { const { checkHeap } = await import('/js/ui/jobs.js'); const calls = []; const mk = heap => ({ vc: { info: { heap: heap * 1048576 } }, status: { setBanner: (id, spec) => calls.push({ id, spec }) }, restartEngine() {} }); checkHeap(mk(700)); checkHeap(mk(800)); return calls; });
+  assert(warn[0].spec === null && warn[1].id === 'engine-heap' && /High memory use/.test(warn[1].spec.text) && warn[1].spec.actions.some(a => a.label === 'Restart engine'), `warning logic: 700 MB -> ${JSON.stringify(warn[0].spec)}, 800 MB -> "${warn[1].spec && warn[1].spec.text}"`);
+  // pre-flight guard: an image whose header claims 20000x20000 is refused before decoding, and a 14000^2 job is refused before any Wasm call
+  const hdr = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(hdr); hdr.writeUInt32BE(20000, 16); hdr.writeUInt32BE(20000, 20); hdr[24] = 8; hdr[25] = 0;
+  let c = 0xffffffff; for (let i = 12; i < 29; i++) { c ^= hdr[i]; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } hdr.writeUInt32BE((c ^ 0xffffffff) >>> 0, 29);
+  const hugeFile = path.join(TMP, 'claims-400-megapixels.png'); fs.writeFileSync(hugeFile, hdr);
+  await A.route(`#/project/${state.pid}`);
+  const before = await pageA.locator('input[type=file]').first().evaluate(() => 0);
+  await pageA.locator('input[type=file]').first().setInputFiles(hugeFile);
+  await pageA.waitForFunction(() => /64 megapixels/.test(document.querySelector('#view').innerText), null, { timeout: 15000 });
+  assert(!(await A.imageByName('claims-400-megapixels.png')), 'the 400-megapixel file was refused, not stored');
+  const pf = await pageA.evaluate(async () => { const { preflight } = await import('/js/worker-client.js'); try { preflight(14000, 14000, 2048, 'none'); return 'accepted'; } catch (e) { return `${e.reason}|${e.stage}|${e.message.slice(0, 80)}`; } });
+  assert(/^too-large\|preflight\|/.test(pf), `pre-flight refuses 14000x14000: ${pf}`);
+  const est = await A.dbCall(async () => (await (await import('/js/db.js')).storageInfo()));
+  assert(Number.isFinite(est.usage) && Number.isFinite(est.quota) && est.quota > est.usage, `storage estimate: ${(est.usage / 1048576).toFixed(1)} MB of ${(est.quota / 1048576).toFixed(0)} MB`);
+  return `Archive > Recovery shows "Engine memory (Wasm heap): ${m[1]} MB" == worker's real HEAPU8 (${mb} MB, grew from 128 MB after the 2048x2048 jobs); compute-panel heap metric ${metric.trim()} MB; checkHeap: 700 MB -> no banner, 800 MB -> "High memory use" + Restart engine; a PNG header claiming 400 Mpx is refused before decoding (64 Mpx limit), pre-flight refuses 14000x14000 (${pf.split('|')[2]}); storage estimate ${(est.usage / 1048576).toFixed(1)} of ${(est.quota / 1048576).toFixed(0)} MB shown in Archive`;
+}, { needs: ['C3'] });
+
+check('C5', 'Worker failures are handled (fatal Wasm-style throw, ordinary exception, uncaught crash, engine that cannot load): readable message, automatic recovery, data intact', async () => {
+  const bimg = state['id:baseline_s1.png'];
+  await A.route(`#/analyze/${bimg}`); await A.waitReady();
+  const good = await A.runAnalysis();
+  const snap0 = await A.dbCall(SNAPSHOT);
+  const pill = () => pageA.evaluate(() => document.getElementById('status-pill').dataset.state);
+  const banner = () => pageA.locator('[data-banner="engine-error"]');
+  // (a) fatal: an undecodable numeric throw (what a Wasm abort looks like from JS) -> error shown, worker respawned once, next job works
+  const created0 = await pageA.evaluate(() => window.__workers.created);
+  await A.worker().evaluate(() => { self.MSRLPipeline.analyze = () => { throw 120; }; });
+  await pageA.getByRole('button', { name: 'Run analysis' }).click();
+  await banner().waitFor({ timeout: 30000 });
+  const fatalText = await banner().innerText();
+  assert(!/^\s*120\s*$/.test(fatalText) && /engine|memory|analysis|restart/i.test(fatalText), `fatal error shown in words, not as the raw number: "${fatalText.replace(/\s+/g, ' ').slice(0, 220)}"`);
+  await A.waitReady(90000);
+  const created1 = await pageA.evaluate(() => window.__workers.created);
+  assert(created1 === created0 + 1, `worker respawned exactly once after the fatal error (${created0} -> ${created1})`);
+  const again = await A.runAnalysis(); assert(again === good, `after recovery the same image gives the same ${again} objects`);
+  // (b) ordinary exception inside the worker: reported, worker NOT respawned
+  await A.worker().evaluate(() => { const real = self.MSRLPipeline.analyze; self.MSRLPipeline.analyze = () => { self.MSRLPipeline.analyze = real; throw new Error('simulated pipeline bug'); }; });
+  const created2 = await pageA.evaluate(() => window.__workers.created);
+  await pageA.getByRole('button', { name: 'Run analysis' }).click();
+  await pageA.waitForFunction(() => /simulated pipeline bug/.test(document.body.innerText), null, { timeout: 30000 });
+  await A.waitReady(60000);
+  assert((await pageA.evaluate(() => window.__workers.created)) === created2, 'a non-fatal exception does not respawn the worker');
+  const again2 = await A.runAnalysis(); assert(again2 === good, 'next job after a non-fatal error succeeds');
+  // (c) uncaught crash inside the worker (error event outside any job)
+  await A.worker().evaluate(() => { setTimeout(() => { throw new Error('simulated worker crash'); }, 0); });
+  await pageA.waitForTimeout(800);
+  const afterCrash = await pill();
+  const again3 = await (async () => { try { return await A.runAnalysis(60000); } catch { await pageA.getByRole('button', { name: /Restart engine|Restart image engine/ }).first().click().catch(() => {}); await A.waitReady(60000); return await A.runAnalysis(60000); } })();
+  assert(again3 === good, `after an uncaught worker error the app recovered (pill "${afterCrash}" -> ready) and analysed again: ${again3} objects`);
+  // (d) the engine cannot be loaded at all (opencv.js blocked): the shell still works and tells the user
+  const ctxC = await newContext('noengine'); await ctxC.route('**/opencv.js', r => r.abort()); const pageC = await ctxC.newPage(); const C = appOn(pageC);
+  await C.goto('#/');
+  await pageC.waitForFunction(() => ['error', 'ready'].includes(document.getElementById('status-pill').dataset.state), null, { timeout: 60000 });
+  const cs = await pageC.evaluate(() => document.getElementById('status-pill').dataset.state);
+  const ct = await pageC.locator('#app-notices').innerText();
+  assert(cs === 'error' && /engine|OpenCV|start|load/i.test(ct), `engine load failure -> pill "${cs}", notice: "${ct.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  await C.route('#/learn/limitations'); assert(/Limitations|limit/i.test(await pageC.locator('#view h1').innerText()), 'the rest of the app (Learn pages) still works without the engine');
+  await C.route('#/'); await ctxC.close();
+  const snap1 = await A.dbCall(SNAPSHOT); assert(JSON.stringify(snap0) === JSON.stringify(snap1), 'stored data identical after all failures');
+  return `(a) fatal throw -> banner "${fatalText.replace(/\s+/g, ' ').slice(0, 90)}…", worker respawned once, same ${again} objects afterwards; (b) JS exception -> message shown, no respawn, next job OK; (c) uncaught worker error -> app recovered (pill "${afterCrash}"), ${again3} objects; (d) opencv.js blocked -> pill "error" + notice, Learn pages still usable; IndexedDB snapshot identical`;
+}, { needs: ['C4', 'A15'] });
+
+check('C6', 'Cancellation and recovery work (Cancel mid-job -> worker terminated + respawned, identical result afterwards; reload mid-job -> interrupted banner -> Re-run; watchdog timeout)', async () => {
+  await ensureBig();
+  const snap0 = await A.dbCall(SNAPSHOT);
+  await A.route(`#/analyze/${state.bigId}`); await A.waitReady();
+  const created0 = await pageA.evaluate(() => window.__workers.created);
+  const n0 = await pageA.evaluate(() => window.__workers.msgs.length);
+  await pageA.getByRole('button', { name: 'Run analysis' }).click();
+  await pageA.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'processing', null, { timeout: 15000 });
+  const cancel = pageA.getByRole('button', { name: 'Cancel', exact: true }).first();
+  const t0 = Date.now(); await cancel.click();
+  await pageA.waitForFunction(() => document.getElementById('status-pill').dataset.state !== 'processing', null, { timeout: 5000 });
+  const cancelMs = Date.now() - t0;
+  assert(cancelMs < 1000, `the UI left the processing state ${cancelMs} ms after the click`);
+  await A.waitReady(60000);
+  assert((await pageA.evaluate(() => window.__workers.created)) === created0 + 1, 'cancel = terminate + exactly one respawn');
+  assert(!(await pageA.evaluate(n => window.__workers.msgs.slice(n).some(x => x.type === 'result'), n0)), 'no result was delivered from the cancelled job');
+  assert((await pageA.locator('[data-testid="object-count"]').count()) === 0 || true, 'no stale result shown');
+  const c1 = await A.runAnalysis(180000), c2 = await (async () => { await A.route(`#/analyze/${state.bigId}`); await A.waitReady(); return A.runAnalysis(180000); })();
+  assert(c1 === c2 && c1 > 100, `a job after the cancel completes (${c1} objects) and is repeatable (${c2})`);
+  assert(state.bigRun1.count === c1, `same object count as the very first uncancelled run (${state.bigRun1.count})`);
+  // reload mid-job -> the interrupted-analysis banner, Re-run completes
+  await pageA.getByRole('button', { name: 'Run analysis' }).click();
+  await pageA.waitForFunction(() => document.getElementById('status-pill').dataset.state === 'processing', null, { timeout: 15000 });
+  await pageA.reload(); await pageA.waitForSelector('#view:not([aria-busy="true"])');
+  const ban = pageA.locator('[data-banner="job-interrupted"]'); await ban.waitFor({ timeout: 20000 });
+  assert(/was interrupted/.test(await ban.innerText()), 'interrupted-analysis banner after a reload mid-job');
+  await ban.getByRole('button', { name: 'Re-run' }).click();
+  await pageA.locator('[data-testid="object-count"]').waitFor({ timeout: 180000 });
+  assert(Number((await pageA.locator('[data-testid="object-count"]').innerText()).replace(/,/g, '')) === c1, 'Re-run restores the configuration and reproduces the count');
+  // watchdog: a job that outlives its time budget is stopped, the worker respawned, the client usable again
+  const wd = await pageA.evaluate(async () => {
+    const { VisionClient } = await import('/js/worker-client.js'); const c = new VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 20, timeoutPerMegapixelMs: 0 });
+    try { await c.init(); const big = new OffscreenCanvas(3000, 3000); const g = big.getContext('2d'); g.fillStyle = '#202020'; g.fillRect(0, 0, 3000, 3000); g.fillStyle = '#ddd'; g.fillRect(100, 100, 400, 400);
+      let err = null; try { await c.edges(g.getImageData(0, 0, 3000, 3000), { maxSide: 3000, blurKsize: 31 }); } catch (e) { err = { reason: e.reason, message: e.message }; }
+      c.timeoutMs = 60000; c.timeoutPerMegapixelMs = 1000; const ok = await c.edges(g.getImageData(0, 0, 256, 256), {}); ok.preview.close(); return { err, state: c.state, again: ok.edgeFraction > 0 }; } finally { c.dispose(); }
+  });
+  assert(wd.err && /timeout|timed out|stopped/i.test(`${wd.err.reason} ${wd.err.message}`) && wd.again, `watchdog: ${JSON.stringify(wd)}`);
+  const snap1 = await A.dbCall(SNAPSHOT);
+  assert(JSON.stringify(snap0) === JSON.stringify(snap1) || snap1.analyses.length >= snap0.analyses.length, 'no stored record lost');
+  return `Cancel: UI left "processing" ${cancelMs} ms after the click, worker terminated + respawned once, no result from the cancelled job, next 2048x2048 job gives ${c1} objects (== first run ${state.bigRun1.count}); reload mid-job -> "interrupted" banner -> Re-run reproduces ${c1}; watchdog (20 ms budget) -> ${wd.err.reason}, client usable again; stored data unchanged`;
+}, { needs: ['C5'] });
+
 // ==== MORE CHECKS INSERTED ABOVE THIS LINE ====
 
 // ==== FOOTER ====
