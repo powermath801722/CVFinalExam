@@ -321,13 +321,13 @@ try {
   check('E8 edges result without steps (optional) still works: no steps key, edges + preview delivered', !rNo.has && rNo.frac > 0 && rNo.len === 256 * 256, JSON.stringify(rNo));
 
   // A1 verified OpenCV.js API (slide 6, audit N11): MSRLPipeline.OPENCV_FUNCTIONS_USED checked against the loaded build at init
-  const ra = await page.evaluate(async () => {
-    const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); const inf = await c.init(); c.dispose();
-    const list = self.MSRLPipeline && self.MSRLPipeline.OPENCV_FUNCTIONS_USED;   // the page loads no pipeline; read it from the worker reply
-    return { api: inf.api, list: Array.isArray(list) ? list.length : null };
-  });
+  const ra = await page.evaluate(async () => { const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); const inf = await c.init(); c.dispose(); return { api: inf.api }; });
   const wkA = await newWorkerOf(page, () => page.evaluate(async () => { window.ca = new T.VisionClient({ url: '/workers/vision.worker.js' }); await ca.init(); }));
   const listLen = await wkA.evaluate(() => { const l = self.MSRLPipeline.OPENCV_FUNCTIONS_USED; return Array.isArray(l) ? new Set(l.map((n) => String(n).replace(/^cv\./, ''))).size : null; });
+  const neg = await wkA.evaluate(() => apiCheck({ OPENCV_FUNCTIONS_USED: ['cv.imread', 'Canny', 'Mat', 'COLOR_RGBA2GRAY', 'createCLAHE', 'noSuchFunction', 'imread'] }));
+  check('A2 API check can fail: absent names (createCLAHE, noSuchFunction) reported missing; function/class/constant classified; duplicates counted once',
+    neg.checked === 6 && neg.missing.join() === 'createCLAHE,noSuchFunction' && neg.kinds.imread === 'function' && neg.kinds.Mat === 'class' && neg.kinds.COLOR_RGBA2GRAY === 'constant',
+    JSON.stringify({ checked: neg.checked, missing: neg.missing, kinds: neg.kinds }));
   await page.evaluate(() => ca.dispose());
   if (listLen === null) {
     console.log('INFO  A1 verified OpenCV.js API: PENDING — js/vision/pipeline.js does not export OPENCV_FUNCTIONS_USED yet; not counted. info.api = ' + JSON.stringify(ra.api));
