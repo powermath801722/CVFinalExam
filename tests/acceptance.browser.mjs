@@ -1701,16 +1701,17 @@ check('S8', 'Slide 8: IndexedDB "experiments" store (id, imageBlob, edgesBlob, t
   // transactions: all-or-nothing. A failing save leaves neither an experiment nor a history entry; a manual aborted transaction leaves nothing
   const tx = await pageA.evaluate(async id => {
     const db = await import('/js/db.js'); const count = async () => ({ e: (await db.listExperiments({})).length, h: (await db.listHistory(10000)).length });
-    const c0 = await count(); let err = null;
+    const h0 = new Set((await db.listHistory(10000)).map(x => x.seq)); const c0 = await count(); let err = null;
     try { await db.saveExperiment({ imageId: id, imageBlob: new Blob(['x']), edgesBlob: new Blob(['not a png']), thresholds: { low: 1, high: 2, blurKsize: 3 } }); } catch (e) { err = e.message; }
     const c1 = await count();
     const raw = await new Promise((res, rej) => { const r = indexedDB.open('microscope-lab'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     const aborted = await new Promise(res => { const t = raw.transaction(['experiments', 'history'], 'readwrite'); t.objectStore('history').add({ ts: 'x', action: 'probe', entity: 'x' }); t.objectStore('experiments').add({ id: 'probe-abort', createdAt: new Date().toISOString() }); t.onabort = () => res('aborted'); t.oncomplete = () => res('committed'); t.abort(); });
     raw.close(); const c2 = await count(); const got = await db.getExperiment('probe-abort');
-    return { c0, c1, c2, err, aborted, probe: got };
+    const extra = (await db.listHistory(10000)).filter(x => !h0.has(x.seq)).map(x => `${x.action}/${x.entity}`);
+    return { c0, c1, c2, err, aborted, probe: got, extra };
   }, bimg);
   assert(tx.err && tx.c1.e === tx.c0.e && tx.c1.h === tx.c0.h, `failed save rolled back completely (experiments ${tx.c0.e} -> ${tx.c1.e}, history ${tx.c0.h} -> ${tx.c1.h}; error "${(tx.err || '').slice(0, 60)}")`);
-  assert(tx.aborted === 'aborted' && tx.c2.e === tx.c0.e && tx.c2.h === tx.c0.h && tx.probe === null, 'an aborted multi-store transaction leaves nothing behind');
+  assert(tx.aborted === 'aborted' && tx.c2.e === tx.c0.e && tx.c2.h === tx.c0.h && tx.probe === null, `an aborted multi-store transaction leaves nothing behind: ${JSON.stringify(tx)}`);
   const ok = await pageA.evaluate(async () => { const db = await import('/js/db.js'); const h0 = (await db.listHistory(10000)).filter(x => x.action === 'experiment').length; const e = (await db.listExperiments({})).length; return { h0, e }; });
   assert(ok.h0 >= ok.e - 1 && ok.h0 > 0, `each successful save wrote one history entry in the same transaction (${ok.h0} "experiment" entries for ${ok.e} experiments)`);
   // not localStorage
