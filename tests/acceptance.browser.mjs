@@ -1701,16 +1701,23 @@ check('S8', 'Slide 8: IndexedDB "experiments" store (id, imageBlob, edgesBlob, t
   // transactions: all-or-nothing. A failing save leaves neither an experiment nor a history entry; a manual aborted transaction leaves nothing
   const tx = await pageA.evaluate(async id => {
     const db = await import('/js/db.js'); const count = async () => ({ e: (await db.listExperiments({})).length, h: (await db.listHistory(10000)).length });
-    const h0 = new Set((await db.listHistory(10000)).map(x => x.seq)); const c0 = await count(); let err = null;
-    try { await db.saveExperiment({ imageId: id, imageBlob: new Blob(['x']), edgesBlob: new Blob(['not a png']), thresholds: { low: 1, high: 2, blurKsize: 3 } }); } catch (e) { err = e.message; }
+    let c0 = await count(); for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 250)); const c = await count(); if (c.e === c0.e && c.h === c0.h) break; c0 = c; }   // let any in-flight UI save settle
+    const png = async (w, h) => { const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); g.fillStyle = '#888'; g.fillRect(0, 0, w, h); return c.convertToBlob({ type: 'image/png' }); };
+    const args = { imageId: id, imageBlob: await png(64, 64), edgesBlob: await png(64, 64), thresholds: { low: 1, high: 2, blurKsize: 3, blurSigma: 0, L2gradient: false }, edgeFraction: 0.1 };
+    // (1) a save that passes validation and fails INSIDE the transaction: history.add is queued first, then experiments.add throws (simulated QuotaExceededError)
+    const realAdd = IDBObjectStore.prototype.add; let err = null, hit = 0;
+    IDBObjectStore.prototype.add = function (...a) { if (this.name === 'experiments') { hit++; throw new DOMException('simulated quota failure', 'QuotaExceededError'); } return realAdd.apply(this, a); };
+    try { await db.saveExperiment(args); } catch (e) { err = `${e.name}: ${e.message}`; } finally { IDBObjectStore.prototype.add = realAdd; }
     const c1 = await count();
+    // (2) a hand-made multi-store transaction that is aborted after both writes were queued
     const raw = await new Promise((res, rej) => { const r = indexedDB.open('microscope-lab'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     const aborted = await new Promise(res => { const t = raw.transaction(['experiments', 'history'], 'readwrite'); t.objectStore('history').add({ ts: 'x', action: 'probe', entity: 'x' }); t.objectStore('experiments').add({ id: 'probe-abort', createdAt: new Date().toISOString() }); t.onabort = () => res('aborted'); t.oncomplete = () => res('committed'); t.abort(); });
     raw.close(); const c2 = await count(); const got = await db.getExperiment('probe-abort');
-    const extra = (await db.listHistory(10000)).filter(x => !h0.has(x.seq)).map(x => `${x.action}/${x.entity}`);
-    return { c0, c1, c2, err, aborted, probe: got, extra };
+    // (3) validation failures happen before any transaction (not counted as rollback evidence)
+    let pre = null; try { await db.saveExperiment({ ...args, edgesBlob: new Blob(['not a png']) }); } catch (e) { pre = e.message; }
+    return { c0, c1, c2, err, hit, aborted, probe: got, pre };
   }, bimg);
-  assert(tx.err && tx.c1.e === tx.c0.e && tx.c1.h === tx.c0.h, `failed save rolled back completely (experiments ${tx.c0.e} -> ${tx.c1.e}, history ${tx.c0.h} -> ${tx.c1.h}; error "${(tx.err || '').slice(0, 60)}")`);
+  assert(tx.hit === 1 && /QuotaExceeded/.test(tx.err || '') && tx.c1.e === tx.c0.e && tx.c1.h === tx.c0.h, `a valid save that fails inside its transaction (experiments.add throws after history.add was queued) rolled back completely: experiments ${tx.c0.e} -> ${tx.c1.e}, history ${tx.c0.h} -> ${tx.c1.h}; ${JSON.stringify(tx.err)} (add hit ${tx.hit}x); pre-transaction validation error for a non-PNG: "${(tx.pre || '').slice(0, 60)}"`);
   assert(tx.aborted === 'aborted' && tx.c2.e === tx.c0.e && tx.c2.h === tx.c0.h && tx.probe === null, `an aborted multi-store transaction leaves nothing behind: ${JSON.stringify(tx)}`);
   const ok = await pageA.evaluate(async () => { const db = await import('/js/db.js'); const h0 = (await db.listHistory(10000)).filter(x => x.action === 'experiment').length; const e = (await db.listExperiments({})).length; return { h0, e }; });
   assert(ok.h0 >= ok.e - 1 && ok.h0 > 0, `each successful save wrote one history entry in the same transaction (${ok.h0} "experiment" entries for ${ok.e} experiments)`);
@@ -1723,7 +1730,7 @@ check('S8', 'Slide 8: IndexedDB "experiments" store (id, imageBlob, edgesBlob, t
   const file = await A.exportProjectViaUI('Acceptance A'); const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
   const projExp = await pageA.evaluate(async pid => (await (await import('/js/db.js')).listExperiments({ projectId: pid })).length, state.pid);
   assert(pkg.experiments.length === projExp && pkg.experiments.every(e => e.image && e.edges && e.thresholds && e.createdAt && sha256Buf(Buffer.from(e.edges.base64 || e.edges.base64, 'base64')) === e.edgesSha256), `export package holds all ${pkg.experiments.length} of the project's ${projExp} experiments with image + edges PNG + thresholds + createdAt (hashes re-verified; edges keys ${Object.keys(pkg.experiments[0].edges)})`);
-  return `raw IndexedDB: store "experiments" keyPath id, index byCreatedAt on createdAt; ${raw.records.length} records each with id, imageBlob (Blob), edgesBlob (image/png), thresholds {low, high, blurKsize...}, createdAt (ISO); IDBKeyRange.lowerBound(${raw.search.mid}) on the index returns ${raw.search.got.length}/${raw.records.length}; failed save (non-PNG edges) and a manually aborted multi-store transaction leave experiments and history unchanged; each save wrote its history entry atomically; localStorage holds only ${ls.length} small flags; UI says "not a permanent backup, so export"; the export lists all ${pkg.experiments.length} experiments with both Blobs`;
+  return `raw IndexedDB: store "experiments" keyPath id, index byCreatedAt on createdAt; ${raw.records.length} records each with id, imageBlob (Blob), edgesBlob (image/png), thresholds {low, high, blurKsize...}, createdAt (ISO); IDBKeyRange.lowerBound(${raw.search.mid}) on the index returns ${raw.search.got.length}/${raw.records.length}; a valid save whose experiments.add throws inside the transaction (simulated QuotaExceededError after history.add was queued) and a manually aborted multi-store transaction leave experiments and history unchanged (non-PNG input is rejected earlier, before the transaction); each save wrote its history entry atomically; localStorage holds only ${ls.length} small flags; UI says "not a permanent backup, so export"; the export lists all ${pkg.experiments.length} experiments with both Blobs`;
 }, { needs: ['S7'] });
 
 check('S9', 'Slide 9: zero processing servers - Service Worker + Cache API (HTML, JS, Wasm assets), cache first, offline reopen, reopen + compare saved experiments', async () => {

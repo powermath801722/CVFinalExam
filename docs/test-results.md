@@ -1,4 +1,131 @@
-# Test results — Step 11 (Probe)
+# Test results (Probe): Final (Step 13), with the Step 11 record below
+
+## Final (Step 13)
+
+Fresh runs on **2026-12-04 (UTC)**, tree HEAD `9268a23` (clean except `tests/acceptance.browser.mjs`, which this run adapted to D26), after the D19-D26 work (Edge Lab, `experiments` store v4, offline service worker, bounded experiment preview). Evidence labels as in the Step 11 record: **[measured]** = produced by the command shown; all image data is **synthetic**. Raw outputs were captured to the session scratch directory (not committed); the lines below are verbatim excerpts. The Step 11 sections after this block are kept unchanged as history; where they disagree with this block (counts, HEAD) this block is current.
+
+### F1. Environment
+
+| Item | Value |
+|---|---|
+| Browser | Chromium 158.0.8127.36, headless, Playwright library mode (not the branded Chrome app); Chromium only (K4) |
+| Node / Python | v22.23.5 / 3.13.18 |
+| Machine | cloud VM, Linux 6.18.44-fc-v1252 |
+| OpenCV.js | 4.12.0 SINGLE_FILE, `vendor/opencv-4.12.0/opencv.js` |
+| Server | `tools/serve.mjs` logic with the `netlify.toml` header rules (in-process in the acceptance suite) |
+
+### F2. Result overview (every command exit 0)
+
+| # | Command | Result [measured] |
+|---|---|---|
+| 1 | `node tests/run.mjs --e2e` | **9/9 test groups passed** (374.7 s) |
+| 2 | `node --test "tests/*.test.mjs"` | 179 / 179 pass, 10 files |
+| 3 | `node tests/db.browser.mjs` | 36 passed, 0 failed |
+| 4 | `node tests/worker.browser.mjs` | 42/42 checks passed |
+| 5 | `node tests/edges.browser.mjs` | 15/15 edge browser checks passed |
+| 6 | `node tests/e2e/e2e.mjs` x2 (flake check) | 32/32 scenarios, 0 CSP violations, 0 console/network problems, both runs |
+| 7 | `node tests/troubleshooting.browser.mjs` | 34 passed, 0 failed, 1 skipped of 35 scenarios (the skip is a real Netlify deploy, cat 15) |
+| 8 | `node tests/offline.browser.mjs` | 13/13 checks passed |
+| 9 | `node tests/acceptance.browser.mjs` (inside run.mjs, then alone) | 48 checks: **47 PASS, 0 FAIL, 1 SKIP** both times (SKIP = `A1-live`, not deployed) |
+| 10 | `node tools/check-sw.mjs` | 0 FAIL, 0 WARN |
+| 11 | `node tools/check-headers.mjs` | 57 PASS, 0 WARN, 0 FAIL |
+| 12 | `node tools/check-assets.mjs` | 73 assets crawled: 73 PASS, 0 WARN, 0 FAIL, 3 UNRESOLVED dynamic references (expected: `opencv.js` wasmBinaryFile fetch, `js/ui/actions.js` sample fetch, `sw.js` `fetch(req)`) |
+| 13 | `node tools/contrast-check.mjs` | 243/243 checks pass |
+| 14 | `python3 tools/check_team.py` | TEAM CHECK PASS |
+| 15 | `python3 tests/fixtures/generate.py --check` (samples, benchmarks data) | 20 files, 0 problems; 156 files, 0 problems |
+| 16 | validation determinism (`node benchmarks/run-validation.mjs --out <scratch>`) | re-run file SHA-256 equals the committed `validation-1.2.0.json` |
+| 17 | adversarial probes in use (F5) | all exit 0; `probe-db` 5 PASS lines, `probe-ui` 46 pass 0 fail, others INFO only |
+| 18 | `knowledge` audit and relative-link check | `AUDIT PASS: 16 agent folders, 0 fail(s), 2 warning(s)`; `Checked 54 files, 428 relative links; 0 broken.` (docs/) |
+
+Flaky tests in the final runs: **none observed** (e2e twice standalone plus once inside run.mjs; acceptance three times at this HEAD, all identical).
+
+### F3. Verbatim summaries
+
+`node tests/run.mjs --e2e`:
+```
+PASS  unit (node --test tests/*.test.mjs)  (20.7 s)
+PASS  IndexedDB + PNG labels in Chromium (tests/db.browser.mjs)  (2.2 s)
+PASS  Worker + OpenCV.js in Chromium (tests/worker.browser.mjs)  (65.0 s)
+PASS  Edge Lab: cv.imread/cv.imshow on OffscreenCanvas in a worker, Chromium (tests/edges.browser.mjs)  (1.0 s)
+PASS  end-to-end (tests/e2e/e2e.mjs)  (50.1 s)
+PASS  troubleshooting: 18 failure categories + recovery UI in Chromium (tests/troubleshooting.browser.mjs)
+PASS  service worker PRECACHE + ASSET_DIGEST in sync with the app (tools/check-sw.mjs)  (0.4 s)
+PASS  STEP 13 acceptance: one check per bullet of assignment sections A, C, D and per masterclass slide S1-S10 ...
+PASS  offline: service worker cache-first, offline reload/new tab/worker/analysis/edges/IndexedDB, update flow ...
+9/9 test groups passed
+real 374.696s
+```
+Unit tests per file (`node --test tests/<file>.test.mjs`, each exit 0; total from `node --test "tests/*.test.mjs"` is `# tests 179 # pass 179 # fail 0 # skipped 0`):
+```
+advisor 22   edges 22   morphometry 18   opencv-api 14   pages 20
+provenance 21   stats 16   validation-run 4   validation 15   vision 27      = 179
+```
+Browser suites (last lines):
+```
+db.browser:            36 passed, 0 failed (Chromium 158.0.8127.36)
+worker.browser:        42/42 checks passed
+edges.browser:         15/15 edge browser checks passed
+e2e (run 1, run 2):    32/32 scenarios passed; 0 CSP violations; 0 console/network problems
+troubleshooting:       34 passed, 0 failed, 1 skipped of 35 scenarios
+offline:               13/13 checks passed
+acceptance:            48 checks: 47 PASS, 0 FAIL, 1 SKIP; 0 CSP violations; 0 console/page problems; 158.0.8127.36
+```
+Static gates:
+```
+node tools/check-sw.mjs        -> == check-sw: 0 FAIL, 0 WARN ==   (ASSET_DIGEST 5ed86520679106df, 73 precache entries)
+node tools/check-headers.mjs   -> == 57 PASS, 0 WARN, 0 FAIL ==
+node tools/check-assets.mjs    -> == 73 assets crawled: 73 PASS, 0 WARN, 0 FAIL, 3 UNRESOLVED dynamic reference(s) ==
+node tools/contrast-check.mjs  -> 243/243 checks pass
+python3 tools/check_team.py    -> TEAM CHECK PASS
+generate.py --check samples/MANIFEST.json            -> checked 20 files, 0 problems
+generate.py --check benchmarks/data/MANIFEST.json    -> checked 156 files, 0 problems
+```
+
+### F4. Validation determinism (pipeline 1.2.0)
+
+`node --test tests/validation-run.test.mjs` prints `# compared 4 rows with benchmarks/results/validation-1.2.0.json` (keyed on `pipelineVersion`, 4 / 4 pass). Full re-run, 420 runs + 135 alpha-sweep runs (68.6 s):
+```
+wrote .../validation-rerun.json  (420 runs + 135 α-sweep runs)  resultsSha256 1523e11d43d23ac3c56f37e1c55fcb94a261215bace88ed723eacd698487487a
+2c42c82f5ce7c1c16abd5e471e01557559fe34b239ab42062f371f6abe67e21b  benchmarks/results/validation-1.2.0.json
+2c42c82f5ce7c1c16abd5e471e01557559fe34b239ab42062f371f6abe67e21b  <scratch>/validation-rerun.json
+```
+The regenerated file is byte-identical to the committed one (same SHA-256), so the 1.2.0 results are deterministic [measured]; `docs/validation-report.md` (line 58, refreshed in handoff row 140) quotes exactly this file SHA-256 `2c42c82f...e21b` and resultsSha256 `1523e11d...`: **consistent**. The 1.1.0 file `validation-1.1.0.json` (`0d8c7c73...c86c`) is unchanged and was not re-run.
+
+### F5. Adversarial probes still in use (all exit 0)
+
+| Probe | Verbatim summary [measured] |
+|---|---|
+| `tests/adversarial/probe-db.mjs` | PASS A (concurrent saves from two tabs), C (deleteProject while another tab reads/exports), B (import fuzz), F (xss/validation/canonical), E (quota/pressure) |
+| `probe-db2.mjs` | JSON summary printed, exit 0 (export size limit, history flood) |
+| `probe-worker.mjs` | `0 pass, 0 fail, 11 info` |
+| `probe-worker2.mjs` | `0 pass, 0 fail, 8 info` |
+| `probe-worker3.mjs oom` / `efp` / `huge` | `0 pass, 0 fail, 1 info` / `5 info` / `3 info` |
+| `probe-worker-csp.mjs` | `0 pass, 0 fail, 9 info` |
+| `probe-worker-leakblind.mjs` | `inject=false: {"tracked":2571,"live":0,"heapMB":128} control clean`; `inject=true: {"tracked":2571,"live":191,"heapMB":128} CAUGHT by Mat accounting` |
+| `probe-ui.mjs` | `SUMMARY: 46 pass, 0 fail` |
+
+Not re-run in Step 13 (historical, unchanged since Step 11; see section 5 below): `lumen/*`, `lumen-n7/*`, `euler/*`, `wren/*`, `wren-rework/*`. They are exploratory and not part of any gate.
+
+### F6. Acceptance suite outcome (`docs/acceptance-results.md`)
+
+Independent examination of assignment sections A, C, D and slides S1-S10 (one named check each, real UI in Chromium, independent recalculation): **47 PASS, 0 FAIL, 1 SKIP** (`A1-live`: not deployed; command in the report). The first full run found two real defects (a hidden file input without an accessible name in Validate, a stray "null" under the Morphometry summary); both were fixed by the owners and the checks (A2, A2b) pass now.
+
+### F7. Failures seen during this session and their root cause
+
+| When | What failed | Root cause | Resolution |
+|---|---|---|---|
+| HEAD `0f0a301` run | acceptance A16, S8, S2; troubleshooting cat 14 | D26 changed the experiment record (`imageBlob` is a bounded preview, `imageSha256` is the archived original's hash) while the acceptance fixtures still hashed the preview against `imageSha256` (A16), and S8 relied on a validation error that now fires before the transaction; S2 depends on S8. Cat 14 failed because another agent had edited `sw.js`/`js/ui/view-edges.js` without running `check-sw --fix` yet (uncommitted tree, `ASSET_DIGEST 0a5239... != 5ed865...`) | A16 got the D26 branch (preview hash, `imageSha256 == archived original`, longer side <= 512); S8 now makes `experiments.add` throw inside a valid save (simulated QuotaExceededError after `history.add` is queued) and still aborts a hand-made multi-store transaction, then compares experiment and history counts (non-PNG input is checked separately as an early validation error). Cat 14 passes on the committed tree with the digest in sync |
+| Earlier in the acceptance work | export-button ambiguity after importing a copy of the project (A4), a flaky "last annotation" pick (A10), D9 comparing the wrong project | test harness defects, not app defects | fixed in the harness; recorded in the acceptance run log |
+
+### F8. Process notes
+
+* Other agents committed code and tests while these runs were in progress; the final runs above were started on a clean tree at `9268a23` and no app file changed while they ran.
+* No app code and no precached file was edited by Probe in Step 13; only `tests/acceptance.browser.mjs`, `tests/run.mjs`, `docs/acceptance-results.md`, this file and `docs/test-plan.md`.
+* Headless timings are environment-relative; the 2048-px responsiveness figures in `docs/acceptance-results.md` (max rAF gap 17-33 ms during the job, 83-117 ms while the page draws the result) are not benchmarks.
+
+---
+
+# Step 11 record (historical, unchanged)
 
 Date of runs: **2026-12-04T01:40:07Z** (all runs below were made in one session on 2026-12-04, after the D19 vendor-path change).
 Tree: HEAD `146ec5d` at the start of the runs; commit `77fc199` (comment/wording change in `js/worker-client.js`, `benchmarks/mem-peak.mjs`, performance-report) landed mid-session, so unit, `db.browser` and `worker.browser` were re-run on `77fc199` afterwards: 138/138, 28 passed, 30/30 checks passed. Working tree was clean at the start (only Probe's docs are uncommitted now). Nothing was committed or deployed by Probe.
