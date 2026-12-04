@@ -106,11 +106,11 @@ proc="Cap longest side (2048 interactive / 4096 full); downsample with INTER_ARE
 math="Peak ≈ 6.8 MiB + 5·W·H + ≤43.4·w·h bytes (W×H original, w×h analysis; measured sbrk high-water mark).", sci="—", std="Report median of 5 runs + environment.", mistakes="Benchmarking first (cold) run only.",
 verify="benchmarks/bench.mjs output committed in performance report.", src="docs/15; web.dev long tasks", ex="benchmarks/")
 S["indexeddb"] = dict(when="Any persistence.",
-proc="""open('microscope-lab', 3) (schema version 3, js/db.js); onupgradeneeded with `if (oldVersion < 1)`, `< 2`, `< 3`; onblocked → banner; db.onversionchange → close.
+proc="""open('microscope-lab', 4) (schema version 4, js/db.js; v4 adds the masterclass `experiments` store, D23); onupgradeneeded with `if (oldVersion < 1)`, `< 2`, `< 3`, `< 4`; onblocked → banner; db.onversionchange → close.
 Prepare Blobs/hashes before the transaction; one readwrite tx across stores for atomicity; resolve on complete.
 Quota: navigator.storage.estimate(); persist(). Reset: close → deleteDatabase → handle blocked.""",
 math="—", sci="Archive ≠ permanent storage; export.", std="All access through `js/db.js`.",
-mistakes="Awaiting fetch inside a transaction (auto-commit); forgetting onversionchange.", verify="tests/db with fake-indexeddb-free in-browser Playwright test (tests/db.browser.mjs) incl. migrations up to v3.",
+mistakes="Awaiting fetch inside a transaction (auto-commit); forgetting onversionchange.", verify="tests/db with fake-indexeddb-free in-browser Playwright test (tests/db.browser.mjs) incl. migrations up to v4.",
 src="MDN IndexedDB; Chrome DevTools IndexedDB", ex="knowledge/indexeddb-expert/examples/")
 S["scientific-visualization"] = dict(when="Charts, overlays, colour maps.",
 proc="Histogram (Freedman–Diaconis), SuperPlot, scatter; overlays with colour-blind-safe palette; label every axis/unit/error bar; provide a data table alternative.",

@@ -18,13 +18,14 @@ https://developer.chrome.com/docs/devtools/storage/indexeddb .
 | 2 | `validations` (id) | `byImage`, `byAnalysis` | metrics |
 | 2 | `history` (++auto) | `byTs` | append-only audit trail |
 | 3 | `history` | adds `byProject` | export reads only this project's audit entries |
+| 4 | `experiments` (id) | `byCreatedAt`, `byImage`, `byProject` | Edge Lab (slide 8, D23): imageBlob, edgesBlob (PNG), both SHA-256, thresholds, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv |
 
-Migrations are **incremental** in `onupgradeneeded` (`if (oldVersion < 1) …; if (oldVersion < 2) …; if (oldVersion < 3) …`), so v0, v1 and v2 databases
-upgrade to v3 without data loss (tested with hand-built v1 and v2 fixtures that are created without `db.js`).
+Migrations are **incremental** in `onupgradeneeded` (`if (oldVersion < 1) …; if (oldVersion < 2) …; if (oldVersion < 3) …; if (oldVersion < 4) …`), so v0, v1, v2 and v3 databases
+upgrade to v4 without data loss (tested with hand-built v1, v2 and v3 fixtures that are created without `db.js`; the v4 step only creates the `experiments` store and its three indexes).
 
 ## Transactions
 * All writes for one analysis (analysis record + history entry) in **one** `readwrite` transaction on both stores —
-  atomic: either both commit or neither.
+  atomic: either both commit or neither. The same holds for one experiment (`images` read + `experiments` add + `history` add).
 * Never `await` non-IDB promises inside a transaction (it auto-commits when the event loop idles) — Blobs/hashes are
   prepared **before** opening the transaction.
 * `tx.oncomplete` resolves, `tx.onerror/onabort` rejects (incl. `QuotaExceededError`).
@@ -40,7 +41,7 @@ shows usage/quota; `navigator.storage.persist()` requests persistent mode (Chrom
 requests persistence on first save, and warns at 80% of quota. **IndexedDB is not an archive** — export packages regularly.
 
 ## Integrity
-SHA-256 of each original (`crypto.subtle.digest`) stored and re-verified on export, import and on demand ("Verify archive").
+SHA-256 of each original (`crypto.subtle.digest`) stored and re-verified on export, import and on demand ("Verify archive"). Each experiment stores two hashes (`imageSha256`, `edgesSha256`), both re-verified in the same three places.
 Analyses are additionally checked for `configHash` (re-derived from `config`) and, where labels are stored, `outputHash`
 (re-derived from the decoded label array); see "Import verification" below.
 
@@ -57,15 +58,22 @@ Reset: close connections → `indexedDB.deleteDatabase('microscope-lab')` → ha
 * `configHash` is **always derived** by `saveAnalysis` (`sha256(canonicalJSON(config))`); a caller-supplied value is ignored. `config` is required (plain object). If `labelsBlob` and `outputHash` are both supplied, `outputHash` must equal the SHA-256 of the decoded Int32 label array (`IntegrityError` otherwise), so every saved analysis survives export → import.
 * Write validation (names non-empty after trim and stored trimmed, positive-integer width/height, `umPerPixel`/`na` finite > 0 or null, `setSetting(key, undefined)` deletes, by-parent lists throw `TypeError` on a falsy or present-but-empty id) — see docs/architecture.md §4.
 
+## Experiments (v4, Edge Lab) — as implemented
+* `saveExperiment` validates before opening the transaction (Blob types, PNG signature of `edgesBlob`, the five threshold keys and ranges, `edgeFraction` 0–1, `timings`), computes both SHA-256 values, then writes history + experiment in one transaction; `projectId`, `id`, `createdAt` and the hashes are always assigned here. `createdAt` is made strictly increasing within a page, so two saves in the same millisecond still sort deterministically.
+* `listExperiments({projectId}|{imageId})` walks `byCreatedAt` with a `prev` cursor (newest first) and filters; `deleteImage` and `deleteProject` delete the experiments of the image/project in their transaction.
+* Export writes `experiments[]` with `image`/`edges` base64 blobs (package `schemaVersion` 4). Import accepts `schemaVersion` 1–4, rejects experiments in a package older than 4, re-hashes both blobs, requires `edges` to be a PNG, assigns new ids with a per-kind map and remaps imported history entries.
+* `imageBlob` is the reference copy of the image that was processed (possibly the down-scaled analysis copy), so `imageSha256` identifies that copy; the archived original keeps its own `sha256`. Edge maps are clues about intensity gradients, not biological structure; stored thresholds are what makes a saved edge map reproducible.
+* Backup caveat unchanged: "Refresh survives ≠ permanent backup" — IndexedDB is evictable; use the export.
+
 ## Import verification (what `importProject` checks)
 
 - Analysis `count`: null or a non-negative safe integer (same rule as `saveAnalysis`).
 - Validation `metrics`: plain object with known keys only (`METRIC_NUMBER_KEYS` from js/db.js — the `evaluate()` output); numeric keys finite or null, `empty` ∈ both|pred|ref|none, `matched` = array of {p, r, iou}. A new metric in js/validation.js must also be added to `METRIC_NUMBER_KEYS`.
 In order, before anything is written (one transaction at the end; any failure = nothing written; errors are `ImportError`, messages start with `import:`):
 1. Size: Blob/text above `LIMITS.maxPackageBytes` → `ImportTooLargeError`. JSON parse; own `__proto__`/`constructor`/`prototype` keys are removed recursively (count stored in the import history entry as `strippedKeys`).
-2. Format `msrl`, `schemaVersion` 1..3, project is an object with a non-empty string name, `images` array; record counts ≤ `LIMITS.maxRecords` (history ≤ `LIMITS.maxHistory`); every non-blob string ≤ `LIMITS.maxStringChars`; nesting ≤ `LIMITS.maxDepth`.
+2. Format `msrl`, `schemaVersion` 1..4, project is an object with a non-empty string name, `images` array; record counts ≤ `LIMITS.maxRecords` (history ≤ `LIMITS.maxHistory`); every non-blob string ≤ `LIMITS.maxStringChars`; nesting ≤ `LIMITS.maxDepth`.
 3. Every record is an object with a unique string id **per entity kind**; references are resolved with per-kind maps (a validation's `analysisId` must be an analysis, `annotationId` an annotation, both of the validation's image); metadata is a plain object; width/height positive integers; calibration values valid; annotations carry labels.
-4. SHA-256 of **every original** and **every labels blob**; for **every analysis** `configHash` re-derived from `config` (an analysis without a `config` object, or with a missing/different `configHash`, is rejected); `outputHash`, where labels are present, re-derived from the decoded label array and compared.
+4. SHA-256 of **every original**, **every labels blob** and **both blobs of every experiment** (`edges` must also be a PNG; thresholds, `edgeFraction`, `timings`, `createdAt` re-validated); for **every analysis** `configHash` re-derived from `config` (an analysis without a `config` object, or with a missing/different `configHash`, is rejected); `outputHash`, where labels are present, re-derived from the decoded label array and compared.
 5. New ids are assigned, history entries are flagged `imported` and remapped per entity kind. Original `image/*` types are kept; any other declared type becomes `application/octet-stream`.
 `exportProject` applies the same integrity checks before writing, so this app never produces a package it would refuse; if stored data fails a check (e.g. a legacy record), export throws `IntegrityError` naming the record and `verifyArchive()` lists the same problems.
 
@@ -76,6 +84,6 @@ A package is one JSON string (base64 is 4/3 of the bytes). V8 caps strings at ab
 `pngBlobToLabels` parses the PNG itself (IHDR → chunks with CRC check → `DecompressionStream('deflate')` → unfilter, incl. Adam7) instead of using `createImageBitmap`/canvas, because those silently convert 16-bit to 8-bit, expand palettes and premultiply alpha. Mapping: grey 8/16-bit → value as id (up to 65535; Cellpose/StarDist/Fiji 16-bit exports work); grey 1/2/4-bit → scaled to 8-bit as the PNG spec defines (0/1 → 0/255); **indexed → the palette index** (palette colours ignored); RGB/RGBA 8-bit → grey mask when R=G=B everywhere, else the 24-bit encoding (R + 256·G + 65536·B); alpha 0 = background. Rejected with a named error: RGBA / grey+alpha with alpha 1–254 and 16-bit RGB/RGBA (`UnsupportedPngError`), corrupt/truncated/non-PNG data, decompression bombs, > 2^27 pixels (`InvalidPngError` / `UnsupportedPngError`). `tRNS` and colour-management chunks are ignored (the stored sample is the id). Our own 24-bit RGBA, A=255 encoding round-trips bit-exactly. JPEG/TIFF/BMP reference masks are not accepted (convert to PNG first).
 
 ## Verification status (2026-12, Chromium 158 / Node 22 only; Firefox and Safari untested)
-* `node tests/db.browser.mjs` → 28 passed, 0 failed (incl. v1→v3 and v2→v3 migrations from hand-built fixtures, blocked upgrade, rollback, tamper rejection, crafted-PNG decoding, size limits, import validation).
+* `node tests/db.browser.mjs` → 34 passed, 0 failed (incl. v1→v4, v2→v4 and v3→v4 migrations from hand-built fixtures, experiments save/list order, rollback, export/import round trip and tamper rejection for experiments, cascade delete, blocked upgrade, rollback, tamper rejection, crafted-PNG decoding, size limits, import validation).
 * `node --test tests/provenance.test.mjs` → 21 passed, 0 failed (canonicalJSON edge cases; PNG decoder on crafted 1/2/4/8/16-bit grey, indexed, grey+alpha, RGB(A), filters 0–4, Adam7, corrupt/bomb inputs).
 * Measured with the Probe scripts (Chromium, synthetic random images): a 500 MB export now fails in ~0.3 s with `ExportTooLargeError`; 58 × 5 MB (387 MB package) exports in ~5.9 s and re-imports in ~4.4 s.

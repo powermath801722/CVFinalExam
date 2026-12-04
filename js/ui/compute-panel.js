@@ -1,0 +1,87 @@
+// js/ui/compute-panel.js — "How this page computes" (masterclass slides 3, 4, 5; D21).
+// JavaScript (control, DOM) <-> WebAssembly / OpenCV.js (compute, in a Web Worker) <-> IndexedDB (storage), plus LIVE numbers
+// measured on this device: startup (fetch + compile + init, first ready), per-job copy/transfer ms, per-step compute ms,
+// Wasm heap and storage used. Nothing here is a benchmark of another computer; missing values read "n/a".
+// Markup follows docs/notes/edge-lab-classes.md section 2. Safe DOM only (no innerHTML).
+import * as db from '../db.js';
+import { h, fmt, uid } from './dom.js';
+
+const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const firstFinite = (...vs) => { for (const v of vs) { const n = finite(v); if (n !== null) return n; } return null; };
+const ms = v => (v === null ? null : v < 10 ? v.toFixed(2) : v < 1000 ? v.toFixed(1) : String(Math.round(v)));
+
+export const STEP_LABELS = { read: 'cv.imread', cvtColor: 'cv.cvtColor', blur: 'cv.GaussianBlur', canny: 'cv.Canny', show: 'cv.imshow' };
+
+/**
+ * Record the cost of the most recent worker job on ctx.metrics (read by every compute panel).
+ * Transfer = main->worker post + worker->main result copy as measured by the client (VisionClient, D21 slide 5).
+ */
+export function recordJob(ctx, kind, result) {
+  if (!result) return;
+  const vc = ctx.vc || {};
+  const transferMs = firstFinite(result.transferMs, result.timings && result.timings.transferMs, result.timings && result.timings.transfer,
+    vc.lastJob && vc.lastJob.transferMs, vc.lastTransferMs);
+  ctx.metrics = { last: { kind, at: new Date().toISOString(), timings: result.timings ? { ...result.timings } : null, transferMs, width: result.width, height: result.height } };
+}
+
+function metric(key, label, value, unit, note) {
+  const na = value === null || value === undefined;
+  return h('div', { class: `how__metric${na ? ' is-na' : ''}`, dataset: { metric: key } },
+    h('dt', { class: 'how__metric-label', text: label }),
+    h('dd', { class: 'how__metric-value' }, h('output', { dataset: { metric: key }, text: na ? 'n/a' : String(value) }), na ? null : h('span', { class: 'how__metric-unit', text: unit }),
+      note ? h('span', { class: 'visually-hidden', text: ` ${note}` }) : null));
+}
+
+function layer(mod, chip, role, desc) {
+  return h('div', { class: `how__layer how__layer--${mod}` }, h('span', { class: 'how__chip', text: chip }), h('h3', { class: 'how__role', text: role }), h('p', { class: 'how__desc', text: desc }));
+}
+const link = text => h('div', { class: 'how__link', 'aria-hidden': 'true' }, h('span', { class: 'how__link-arrow', text: '↔' }), h('span', { class: 'how__link-text', text }));
+
+/**
+ * computePanel(ctx, { headingLevel }) -> { el, refresh(), dispose() }
+ * Re-reads startup, heap, last job and storage on every refresh() and whenever the engine status changes.
+ */
+export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
+  const Hn = `h${level}`;
+  const metricsHost = h('dl', { class: 'how__metrics', 'data-testid': 'how-metrics' });
+  const stepsHost = h('p', { class: 'how__note', 'data-testid': 'how-steps' });
+  const el = h('section', { class: 'how card', 'aria-labelledby': id, 'data-testid': 'how-panel' },
+    h('header', { class: 'card__header' }, h(Hn, { class: 'card__title', id, text: 'How this page computes' }), h('span', { class: 'badge badge--info', text: 'Measured on this device' })),
+    h('div', { class: 'how__layers' },
+      layer('js', 'JavaScript', 'Control', 'Logic, events and the UI. The DOM stays on this side; it is never compiled to WebAssembly. JavaScript orchestrates the other two.'),
+      link('inputs / results'),
+      layer('wasm', 'WebAssembly (OpenCV.js)', 'Compute', 'OpenCV is C++ compiled to .wasm and loaded in a Web Worker. It receives pixels and returns edges, labels and timings. JavaScript + Wasm, not JavaScript vs Wasm.'),
+      link('Blobs / records'),
+      layer('idb', 'IndexedDB', 'Storage', 'Originals, edge PNGs and experiments live here as objects and Blobs, same-origin, asynchronous. A page refresh survives; it is not a permanent backup, so export.')),
+    metricsHost, stepsHost,
+    h('p', { class: 'how__note', text: 'Measured in this browser on this device; it varies from run to run and says nothing about other computers or images. Startup and copy/transfer costs are counted separately from compute, because they are part of the real pipeline cost. Measure the pipeline, not the slogan.' }));
+
+  let alive = true, seq = 0;
+  async function refresh() {
+    const my = ++seq;
+    const info = (ctx.vc && ctx.vc.info) || {};
+    const st = info.startup || {};
+    const last = ctx.metrics && ctx.metrics.last;
+    let storage = null;
+    try { storage = await db.storageInfo(); } catch { /* estimate unsupported */ }
+    if (!alive || my !== seq) return;
+    const heapMB = finite(info.heap) !== null ? (info.heap / 1048576).toFixed(0) : null;
+    const items = [
+      metric('startup-fetch', 'Startup: fetch + compile + init', ms(firstFinite(st.fetchCompileInitMs, st.scriptFetchMs)), 'ms', 'script fetch, WebAssembly compile and OpenCV initialisation'),
+      metric('startup-ready', 'Startup: first ready', ms(firstFinite(st.firstReadyMs)), 'ms', 'time from starting the engine to the first ready state'),
+      metric('transfer', last ? `Last job: transfer (${last.kind})` : 'Last job: transfer', ms(last ? finite(last.transferMs) : null), 'ms', 'copying pixels to the worker and results back'),
+      metric('compute', last ? `Last job: compute (${last.kind})` : 'Last job: compute', ms(last && last.timings ? finite(last.timings.total) : null), 'ms', 'sum of the per-step compute times'),
+      metric('heap', 'Wasm heap', heapMB, 'MB', 'linear memory of the engine; it cannot shrink while the engine runs'),
+      metric('storage', 'Storage used', storage && finite(storage.usage) !== null ? (storage.usage / 1048576).toFixed(storage.usage < 10485760 ? 2 : 1) : null, 'MB', 'origin storage reported by the browser (IndexedDB and caches)'),
+    ];
+    metricsHost.replaceChildren(...items);
+    const t = last && last.timings;
+    const keys = t ? Object.keys(STEP_LABELS).filter(k => finite(t[k]) !== null) : [];
+    stepsHost.textContent = keys.length
+      ? `Per-step compute (${last.kind}, ${last.width || '?'} x ${last.height || '?'} px): ${keys.map(k => `${STEP_LABELS[k]} ${ms(t[k])} ms`).join(' · ')}.`
+      : (last && t ? `Per-step compute (${last.kind}): ${Object.entries(t).filter(([k, v]) => k !== 'total' && finite(v) !== null).map(([k, v]) => `${k} ${ms(v)} ms`).join(' · ') || 'not reported'}.` : 'Per-step compute: n/a until a job has run (open the Edge Lab and run the five steps).');
+  }
+  refresh();
+  const off = ctx.onStatus ? ctx.onStatus(() => refresh()) : () => {};
+  return { el, refresh, dispose() { alive = false; off(); } };
+}

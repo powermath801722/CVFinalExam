@@ -149,7 +149,7 @@ export async function labelsToPngBlob(labels, width, height) -> Blob       // Ra
 export async function pngBlobToLabels(blob, { mode }) -> { labels, width, height, mode: 'rgb24'|'grey', colorType, bitDepth, interlaced, ids? }
 export async function pngBytesToLabels(bytes, { mode }) ; parsePng(bytes)  // same decoder on a Uint8Array (Node-testable)
 export function resampleLabelsNearest(labels, w, h, nw, nh) -> Int32Array
-// db.js — database 'microscope-lab', version 3 (stores per docs/16; v3 adds history.byProject)
+// db.js — database 'microscope-lab', version 4 (stores per docs/16; v3 adds history.byProject; v4 adds `experiments`)
 export const DB_NAME, DB_VERSION, LIMITS                                   // LIMITS: maxPackageBytes (400 MiB), maxStringChars, maxNameChars, maxRecords, maxHistory, maxDepth
 export async function openDB({ onBlocked, onVersionChange } = {})
 export async function createProject({ name, description }) ; listProjects() ; getProject(id) ; updateProject(id, patch) ; deleteProject(id)
@@ -161,6 +161,10 @@ export async function saveAnalysis(rec) -> rec with id   // rec: { imageId, conf
 export async function listAnalyses({ imageId, projectId }) ; getAnalysis(id) ; deleteAnalysis(id)   // a PRESENT filter key must be a non-empty string (TypeError)
 export async function saveAnnotation({ imageId, projectId, labelsBlob, width, height, source, annotator, note }) ; listAnnotations(imageId) ; deleteAnnotation(id)
 export async function saveValidation({ imageId, projectId, analysisId, annotationId, metrics }) ; listValidations({ projectId, imageId })   // referenced analysis/annotation must exist, same image; metrics: known keys only (METRIC_NUMBER_KEYS), finite numbers or null
+export async function saveExperiment(rec) -> rec with id   // Edge Lab (§7.3, D23). rec: { imageId, imageBlob, edgesBlob (PNG), thresholds {low, high, blurKsize, blurSigma, L2gradient}, edgeFraction, timings, pipelineVersion, opencv };
+                                                         // projectId (from the image), id, createdAt (ISO, strictly increasing per page), imageSha256, edgesSha256 are ALWAYS assigned/computed here;
+                                                         // experiment + history entry in ONE transaction; TypeError/RangeError on invalid fields, NotFoundError for an unknown image
+export async function listExperiments({ projectId, imageId }) ; getExperiment(id) ; deleteExperiment(id)   // list = newest first via the byCreatedAt index; present filter keys must be non-empty strings
 export async function logHistory(action, entity, entityId, detail) ; listHistory(limit = 200)
 export async function getSetting(key, fallback) ; setSetting(key, value)   // setSetting(key, undefined) DELETES the key
 export async function exportProject(projectId) -> Blob (application/json, '.msrl.json' package, all Blobs base64, hashes)
@@ -170,7 +174,8 @@ export async function importProject(blobOrText) -> newProjectId   // ImportTooLa
                                                          // Verifies: schema + record shape, no duplicate ids, per-kind references, sha256 of every original and labels blob,
                                                          // configHash re-derived from config for EVERY analysis, outputHash re-derived from the decoded labels where present;
                                                          // strips own __proto__/constructor/prototype keys; nothing is written if any check fails.
-export async function verifyArchive() -> { ok, checked, details, problems: [] }   // hashes + configHash + outputHash + config presence
+                                                         // Package schemaVersion 4 (accepts 1–4); experiments: SHA-256 of BOTH blobs, edges must be a PNG, field ranges, per-kind id map.
+export async function verifyArchive() -> { ok, checked, details, problems: [] }   // hashes + configHash + outputHash + config presence + both blobs of every experiment
 export async function storageInfo() -> { usage, quota, persisted }
 export async function requestPersistence() -> boolean
 export async function resetDatabase() -> 'deleted' | throws Error('blocked')
@@ -219,7 +224,12 @@ Global status pill states: Loading · Initialising OpenCV · Ready · Processing
 - `VisionClient.edges(source, opts, {onProgress})`. Also `VisionClient.info.startup` = `{fetchCompileInitMs, firstReadyMs}` and per-job `transferMs` (main→worker post + worker→main result) for slide 5.
 
 ### 7.3 IndexedDB v4 — `experiments` (D23)
-- `saveExperiment({projectId, imageId, imageBlob, edgesBlob, thresholds, edgeFraction, timings})` → id; `listExperiments({projectId}|{imageId})` ordered by createdAt desc via `byCreatedAt`; `getExperiment(id)`; `deleteExperiment(id)` (confirm in UI). Export/import schemaVersion 4 (accepts 1–4), SHA-256 verified for both blobs.
+- Store `experiments` (keyPath `id`), indexes `byCreatedAt` (`createdAt`), `byImage` (`imageId`), `byProject` (`projectId`); created by the incremental migration `oldVersion < 4` (no existing record is touched).
+- Record: `{id, projectId, imageId, imageSha256, imageBlob, edgesSha256, edgesBlob (PNG), thresholds {low, high, blurKsize, blurSigma, L2gradient}, edgeFraction, timings, createdAt (ISO), pipelineVersion, opencv}`.
+- `saveExperiment({imageId, imageBlob, edgesBlob, thresholds, edgeFraction, timings, pipelineVersion?, opencv?, projectId?})` → record. `projectId` is taken from the image (a caller value that disagrees → `TypeError`); `id`, `createdAt`, `imageSha256`, `edgesSha256` are generated here. `imageBlob` is the reference copy of the processed input, so `imageSha256` is the hash of that blob (not necessarily of the archived original). Validation: `edgesBlob` must carry the PNG signature; thresholds exactly the five keys with `low`/`high` 0–500 and `high ≥ low`, `blurKsize` odd 1–31, `blurSigma` 0–10, `L2gradient` boolean (the normalised values from `edgeDetect`, §7.1); `edgeFraction` 0–1; `timings` finite numbers ≥ 0. Experiment + history entry (`action: 'experiment'`) in one transaction; hashes and PNG check are computed before it opens.
+- `listExperiments({projectId}|{imageId})` newest first, read through `byCreatedAt` (`prev` cursor); `getExperiment(id)` → record or `null`; `deleteExperiment(id)` → `{deleted: 1}` or `NotFoundError` (confirm in UI).
+- `deleteImage` / `deleteProject` cascade to experiments (counts in the returned object and in the history detail).
+- Export/import: package `schemaVersion` 4 (import accepts 1–4; a package older than 4 that contains `experiments` is rejected). Each experiment is exported with `image` and `edges` base64 objects; import re-hashes **both** blobs against `imageSha256`/`edgesSha256`, requires a PNG for `edges`, re-validates every field, maps `imageId` through the image map and assigns a new id (per-kind map `experimentMap`; imported history entries for experiments are remapped). `verifyArchive()` re-hashes both blobs of every stored experiment; `exportProject` refuses (`IntegrityError`) a project whose stored experiment fails the same checks.
 
 ### 7.4 Service worker (D24)
 - `sw.js` (root, classic script). `CACHE = 'msrl-<APP_VERSION>'`; `PRECACHE` = every file the app needs offline (kept in sync by `tools/check-sw.mjs`, which compares PRECACHE to the asset crawl). install → cache.addAll; activate → delete other `msrl-*` caches + clients.claim(); fetch → same-origin GET cache-first, then network (and put); navigation fallback → cached `index.html`. Registration in `js/app.js` after load; update flow via `registration.waiting` → UI "Update available — Reload" → `postMessage('skipWaiting')` → reload on `controllerchange`.

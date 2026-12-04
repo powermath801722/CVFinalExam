@@ -83,7 +83,7 @@ function extract(p, text) {
   return out;
 }
 
-function startServer() {
+export function startServer() {
   return new Promise((resolve, reject) => {
     const stderr = [];
     const child = spawn(process.execPath, [path.join(here, 'serve.mjs'), '--port', '0', '--root', repo, '--config', path.join(repo, 'netlify.toml'), '--quiet'],
@@ -101,7 +101,7 @@ function startServer() {
 }
 
 /** BFS over everything reachable from the entry points. Each asset is fetched once. */
-async function crawl(base) {
+export async function crawl(base) {
   const seen = new Map(); // urlPath -> {why:Set, status, headers, body}
   const queue = [];
   const enqueue = (urlPath, why) => {
@@ -205,4 +205,7 @@ async function main() {
   process.exitCode = Math.min(fails, 255);
 }
 
-main().catch(e => { console.error(`check-assets: ${e.stack || e}`); process.exitCode = 1; });
+// Library use (tools/check-sw.mjs imports crawl/startServer): run main() only when executed directly.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(e => { console.error(`check-assets: ${e.stack || e}`); process.exitCode = 1; });
+}

@@ -821,5 +821,210 @@
     }
   }
 
-  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, BILATERAL_KSIZE_MAX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException };
+  // ---------------------------------------------------------------------------------------------- Edge Lab (D22)
+  // Masterclass slides 6–7: cv.imread → cv.cvtColor(RGBA2GRAY) → cv.GaussianBlur → cv.Canny → cv.imshow (docs/architecture.md
+  // §7.1). Additive in pipeline 1.2.0: analyze()/qualityMetrics() are unchanged. Edges are clues, not understanding: an edge
+  // pixel marks a local intensity gradient above a threshold, not a cell boundary.
+  const EDGE_DEFAULTS = deepFreeze({ blurKsize: 5, blurSigma: 0, low: 50, high: 150, L2gradient: false, maxSide: 2048 });
+  // [min, max, kind]; out-of-range values are clamped (with a note), non-finite / wrong type throws (like normalizeConfig).
+  const EDGE_SCHEMA = deepFreeze({
+    blurKsize: [1, 31, 'odd'],   // 1 = no blur: a 1×1 Gaussian kernel is the identity (measured bit-exact, σ = 0, 3, 10)
+    blurSigma: [0, 10, 'num'],   // 0 = auto: σ = 0.3((ksize−1)/2 − 1) + 0.8 (OpenCV getGaussianKernel)
+    low: [0, 500, 'num'],
+    high: [0, 500, 'num'],
+    maxSide: [64, 4096, 'int'],
+  });
+  const EDGE_APERTURE = 3;       // Sobel aperture inside cv.Canny (fixed; slide 7 exposes only the two thresholds)
+  const EDGE_PROGRESS = { read: 10, cvtColor: 30, blur: 50, canny: 75, show: 92, done: 100 };
+
+  /**
+   * Normalise Edge Lab options: defaults, clamping, odd blurKsize, low ≤ high. Unknown keys / wrong types throw (stage
+   * 'config'). If `notes` (array) is given, a human-readable note is pushed for every clamp or swap.
+   */
+  function normalizeEdgeOptions(partial, notes) {
+    try { return normalizeEdgeOptionsImpl(partial, Array.isArray(notes) ? notes : []); } catch (e) { if (e && typeof e === 'object' && !e.stage) e.stage = 'config'; throw e; }
+  }
+  function normalizeEdgeOptionsImpl(partial, notes) {
+    if (partial == null) partial = {};
+    if (typeof partial !== 'object' || Array.isArray(partial)) throw new Error('edge options must be an object');
+    const o = clone(EDGE_DEFAULTS);
+    for (const k of Object.keys(partial)) {
+      if (!(k in o)) throw new Error('unknown edge option: ' + k);
+      if (partial[k] !== undefined && partial[k] !== null) o[k] = partial[k];
+    }
+    if (typeof o.L2gradient !== 'boolean') throw new Error('invalid L2gradient: must be boolean');
+    for (const [k, [lo, hi, kind]] of Object.entries(EDGE_SCHEMA)) {
+      const x0 = o[k];
+      if (typeof x0 !== 'number' || !Number.isFinite(x0)) throw new Error(`invalid ${k}: must be a finite number`);
+      let x = kind === 'num' ? x0 : Math.round(x0);
+      x = Math.min(hi, Math.max(lo, x));
+      if (kind === 'odd' && x % 2 === 0) x = x + 1 <= hi ? x + 1 : x - 1;   // Gaussian kernel size must be odd
+      if (x !== x0) notes.push(`${k} ${x0} → ${x} (allowed ${lo}–${hi}${kind === 'odd' ? ', odd' : kind === 'int' ? ', integer' : ''})`);
+      o[k] = x;
+    }
+    if (o.high < o.low) {
+      notes.push(`low (${o.low}) was above high (${o.high}); swapped so that low ≤ high`);
+      const tmp = o.low; o.low = o.high; o.high = tmp;
+    }
+    return o;
+  }
+
+  const isCanvasLike = x => !!x && typeof x === 'object' && typeof x.getContext === 'function' && typeof x.width === 'number' && typeof x.height === 'number';
+
+  /**
+   * Run `fn` with temporary global shims that let the vendored cv.imread / cv.imshow accept an OffscreenCanvas inside a
+   * Web Worker. Measured in vendor/opencv-4.12.0/opencv.js (docs/13 "Edge Lab"): imread evaluates `img instanceof
+   * HTMLImageElement` and then `img instanceof HTMLCanvasElement || img instanceof OffscreenCanvas`; imshow accepts only
+   * `canvas instanceof HTMLCanvasElement`. A worker defines neither DOM class, so both throw ReferenceError there.
+   * Shims are installed ONLY for globals that are undefined, ONLY for the duration of the synchronous call, and removed in
+   * `finally`: HTMLImageElement matches nothing; HTMLCanvasElement matches OffscreenCanvas instances. On the main thread
+   * (DOM classes defined) nothing is installed.
+   */
+  function withCanvasShims(fn) {
+    const g = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : {});
+    const added = [];
+    try {
+      if (typeof g.HTMLImageElement === 'undefined') {
+        g.HTMLImageElement = class MSRLNoHTMLImageElement { static [Symbol.hasInstance]() { return false; } };
+        added.push('HTMLImageElement');
+      }
+      if (typeof g.HTMLCanvasElement === 'undefined' && typeof g.OffscreenCanvas === 'function') {
+        const OC = g.OffscreenCanvas;
+        g.HTMLCanvasElement = class MSRLOffscreenAsCanvas { static [Symbol.hasInstance](x) { return x instanceof OC; } };
+        added.push('HTMLCanvasElement');
+      }
+      return fn();
+    } finally {
+      for (const k of added) { try { delete g[k]; } catch (_) { g[k] = undefined; } }
+    }
+  }
+
+  /** True for errors raised by the DOM type checks of cv.imread/imshow (JS errors), not for OpenCV (numeric) exceptions. */
+  const isDomIoError = e => e instanceof Error && (e instanceof ReferenceError || e instanceof TypeError || /valid canvas/i.test(e.message));
+
+  /** Fallback for cv.imshow (8UC1 edges → RGBA → putImageData); same pixels as cv.imshow (GRAY2RGBA, alpha 255). */
+  function putEdges(canvas, edges, W, H) {
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('output canvas has no 2d context');
+    const id = typeof ctx.createImageData === 'function' ? ctx.createImageData(W, H) : new ImageData(W, H);
+    const d = id.data;
+    for (let p = 0, j = 0; p < edges.length; p++, j += 4) { const v = edges[p]; d[j] = v; d[j + 1] = v; d[j + 2] = v; d[j + 3] = 255; }
+    ctx.putImageData(id, 0, 0);
+  }
+
+  /**
+   * Edge Lab pipeline (D22, docs/architecture.md §7.1).
+   *   input: OffscreenCanvas / HTMLCanvasElement (read with cv.imread) or {data, width, height} RGBA (cv.matFromImageData).
+   *   opts:  see EDGE_SCHEMA; plus optional `outCanvas` (OffscreenCanvas / HTMLCanvasElement) → cv.imshow(outCanvas, edges).
+   * Steps: read → cvtColor(RGBA2GRAY) → [resize INTER_AREA to maxSide] → GaussianBlur → Canny(low, high, 3, L2) → show.
+   * Returns {edges: Uint8Array (w*h, 0/255), width, height, scale, edgeCount, edgeFraction, timings (ms), opts, notes, io,
+   * inputWidth, inputHeight, opencv, pipelineVersion}. Every Mat is deleted in `finally`.
+   */
+  function edgeDetect(cv, input, opts, onProgress) {
+    const notes = [];
+    let outCanvas = null, rest = opts;
+    if (opts && typeof opts === 'object' && !Array.isArray(opts) && 'outCanvas' in opts) {
+      ({ outCanvas, ...rest } = opts);
+      if (outCanvas != null && !isCanvasLike(outCanvas)) { const e = new Error('outCanvas must be an OffscreenCanvas or HTMLCanvasElement'); e.stage = 'config'; throw e; }
+    }
+    const o = normalizeEdgeOptions(rest, notes);
+    const canvasIn = isCanvasLike(input);
+    if (canvasIn) {
+      if (!Number.isInteger(input.width) || !Number.isInteger(input.height) || input.width < 1 || input.height < 1) {
+        const e = new Error('input canvas width/height must be positive integers'); e.stage = 'input'; throw e;
+      }
+    } else validateImageData(input);
+
+    const timings = { read: 0, cvtColor: 0, resize: 0, blur: 0, canny: 0, show: 0, total: 0 };
+    const io = { read: null, show: null };
+    const progress = (s) => { if (typeof onProgress === 'function') { try { onProgress(s, EDGE_PROGRESS[s]); } catch (_) { /* UI errors must not break the job */ } } };
+    let stage = 'read';
+    const tStart = now();
+    const t = scope();
+    try {
+      // ① read
+      progress('read');
+      let t0 = now(), src;
+      if (canvasIn) {
+        try { src = t(withCanvasShims(() => cv.imread(input))); io.read = 'cv.imread'; }
+        catch (e) {
+          if (!isDomIoError(e)) throw e;
+          const ctx = input.getContext('2d');
+          if (!ctx) throw new Error('input canvas has no 2d context');
+          src = t(cv.matFromImageData(ctx.getImageData(0, 0, input.width, input.height)));
+          io.read = 'getImageData+cv.matFromImageData';
+          notes.push('cv.imread rejected this canvas (' + e.message + '); read with getImageData + cv.matFromImageData instead');
+        }
+      } else { src = t(cv.matFromImageData(input)); io.read = 'cv.matFromImageData'; }
+      const inW = src.cols, inH = src.rows;
+      timings.read = now() - t0;
+
+      // ② RGBA → grey (BT.601 weights 0.299 R + 0.587 G + 0.114 B)
+      stage = 'cvtColor'; progress('cvtColor'); t0 = now();
+      let gray = t(new cv.Mat());
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      src.delete();   // free the 4-channel copy early (peak memory); scope skips deleted objects
+      timings.cvtColor = now() - t0;
+
+      // downscale to maxSide before the blur (INTER_AREA, same rounding as analyze/extractChannel)
+      t0 = now();
+      let scale = 1;
+      const big = Math.max(inW, inH);
+      if (big > o.maxSide) {
+        stage = 'resize';
+        const f = o.maxSide / big;
+        const nw = Math.max(1, Math.round(inW * f)), nh = Math.max(1, Math.round(inH * f));
+        const small = t(new cv.Mat());
+        cv.resize(gray, small, new cv.Size(nw, nh), 0, 0, cv.INTER_AREA);
+        gray.delete(); gray = small;
+        scale = big / Math.max(nw, nh);
+        notes.push(`Downscaled ${inW}×${inH} → ${nw}×${nh} (maxSide ${o.maxSide}); 1 edge-map px = ${+scale.toFixed(3)} input px.`);
+      }
+      timings.resize = now() - t0;
+      const W = gray.cols, H = gray.rows, N = W * H;
+
+      // ③ Gaussian blur (ksize 1 = identity)
+      stage = 'blur'; progress('blur'); t0 = now();
+      const blurred = t(new cv.Mat());
+      cv.GaussianBlur(gray, blurred, new cv.Size(o.blurKsize, o.blurKsize), o.blurSigma, o.blurSigma, cv.BORDER_DEFAULT);
+      timings.blur = now() - t0;
+
+      // ④ Canny: Sobel 3×3 gradient, non-maximum suppression, hysteresis (low links, high seeds)
+      stage = 'canny'; progress('canny'); t0 = now();
+      const edgesMat = t(new cv.Mat());
+      cv.Canny(blurred, edgesMat, o.low, o.high, EDGE_APERTURE, o.L2gradient);
+      const edgeCount = cv.countNonZero(edgesMat);
+      const edges = new Uint8Array(edgesMat.data);   // copy via a fresh view (taken after the last allocation)
+      timings.canny = now() - t0;
+
+      // ⑤ show
+      stage = 'show'; progress('show'); t0 = now();
+      if (outCanvas) {
+        try { withCanvasShims(() => cv.imshow(outCanvas, edgesMat)); io.show = 'cv.imshow'; }
+        catch (e) {
+          if (!isDomIoError(e)) throw e;
+          putEdges(outCanvas, edges, W, H);
+          io.show = 'putImageData';
+          notes.push('cv.imshow rejected this canvas (' + e.message + '); drew the edge map with putImageData instead');
+        }
+      }
+      timings.show = now() - t0;
+      progress('done');
+      timings.total = now() - tStart;
+      return {
+        edges, width: W, height: H, scale, inputWidth: inW, inputHeight: inH,
+        edgeCount, edgeFraction: N ? edgeCount / N : 0,
+        timings, opts: o, notes, io,
+        opencv: opencvVersion(cv), pipelineVersion: VERSION,
+      };
+    } catch (e) {
+      throw wrapError(cv, e, stage);
+    } finally {
+      t.free();
+    }
+  }
+
+  return { VERSION, DEFAULT_CONFIG, METHODS, PARAM_SCHEMA, SMALL_AREA_PX, BILATERAL_KSIZE_MAX, normalizeConfig, analyze, qualityMetrics, scope, cvErrorMessage, decodeCvException,
+    EDGE_DEFAULTS, EDGE_SCHEMA, normalizeEdgeOptions, edgeDetect };
 });
