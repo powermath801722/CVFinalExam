@@ -10,7 +10,8 @@
  *   → {id, type:'edges', bitmap | imageData | image, opts} ← {id, type:'progress', stage, pct}   (stages read, cvtColor, blur, canny, show)
  *                                                          ← {id, type:'result', result: {edges, width, height, scale, edgeFraction,
  *                                                             edgeCount, inputWidth, inputHeight, timings, opts, notes, io, opencv,
- *                                                             pipelineVersion, preview: ImageBitmap, previewVia}, heap}
+ *                                                             pipelineVersion, preview: ImageBitmap, previewVia, steps?}, heap}
+ *                                                             (steps optional: {imread,cvtColor,blur,canny} → {data RGBA, width, height}, buffers transferred)
  *                                                             (edges.buffer and preview transferred; D22, architecture §7.2)
  *   Every request may carry sentAt (= performance.timeOrigin + performance.now() on the main thread, just before postMessage);
  *   every reply to it carries timing {sentAt, recvAt, toWorkerMs, decodeMs, replyAt} for the slide-5 copy/transfer cost.
@@ -374,12 +375,29 @@ function runEdges(P, id, msg) {
   var heapBuf = self.cv && self.cv.HEAPU8 ? self.cv.HEAPU8.buffer : null;
   if (!ArrayBuffer.isView(edges)) edges = new Uint8Array(edges);
   if (edges.buffer === heapBuf || edges.byteOffset !== 0 || edges.byteLength !== edges.buffer.byteLength) edges = edges.slice();
+  // Optional step thumbnails (architecture §7, row 116): {imread, cvtColor, blur, canny} → {data: Uint8ClampedArray RGBA, width, height}.
+  // Each buffer is transferred; a view that shares a buffer (or the Wasm heap) is copied first. Absent → result has no steps.
+  var transferList = [edges.buffer, preview];
+  var steps = null;
+  if (res.steps && typeof res.steps === 'object') {
+    steps = {};
+    Object.keys(res.steps).forEach(function (k) {
+      var st = res.steps[k];
+      if (!st || !ArrayBuffer.isView(st.data) || !(st.width > 0) || !(st.height > 0)) return;
+      var d = st.data;
+      if (d.buffer === heapBuf || d.byteOffset !== 0 || d.byteLength !== d.buffer.byteLength || transferList.indexOf(d.buffer) >= 0) d = d.slice();
+      if (!(d instanceof Uint8ClampedArray)) d = new Uint8ClampedArray(d.buffer, d.byteOffset, d.length);
+      steps[k] = { data: d, width: st.width, height: st.height };
+      transferList.push(d.buffer);
+    });
+  }
   var result = { edges: edges, width: res.width, height: res.height, scale: res.scale, edgeFraction: res.edgeFraction,
     edgeCount: res.edgeCount, inputWidth: res.inputWidth, inputHeight: res.inputHeight, timings: res.timings,
     opts: plainOpts(res.opts), notes: Array.isArray(res.notes) ? res.notes.map(String) : [], io: plainOpts(res.io),
     opencv: res.opencv, pipelineVersion: res.pipelineVersion, preview: preview, previewVia: previewVia };
+  if (steps) result.steps = steps;
   try {
-    post({ id: id, type: 'result', result: result, heap: heapBytes(), timing: timingFor(id) }, [edges.buffer, preview]);
+    post({ id: id, type: 'result', result: result, heap: heapBytes(), timing: timingFor(id) }, transferList);
   } catch (err) {
     try { preview.close(); } catch (_) {}
     postError(id, new Error('Could not send result: ' + classify(err).message), 'transfer');

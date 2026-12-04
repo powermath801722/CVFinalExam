@@ -292,6 +292,34 @@ try {
   });
   check("E6 edges cancel → 'cancelled', next edges job OK; watchdog → reason 'timeout'", rcE.outcome === 'cancelled' && rcE.nextOk && rcE.wd === 'timeout', JSON.stringify(rcE));
 
+  // E7 step thumbnails (architecture §7, row 116): result.steps = {imread, cvtColor, blur, canny} → {data RGBA, width, height},
+  // longer side ≤ 160, buffers transferred (the worker's posted copies are detached afterwards). Optional: absent → result still works.
+  const wkS = await newWorkerOf(page, () => page.evaluate(async () => { window.cs = new T.VisionClient({ url: '/workers/vision.worker.js' }); await cs.init(); }));
+  await wkS.evaluate(() => {
+    self.__posted = [];
+    const post = self.postMessage.bind(self);
+    self.postMessage = (m, t) => { if (m && m.type === 'result' && m.result && m.result.steps) self.__posted.push(Object.values(m.result.steps).map((s) => s.data)); return post(m, t); };
+  });
+  const rs = await page.evaluate(async () => {
+    const r = await cs.edges(T.makeImage(640, 5), {}); r.preview.close();
+    const steps = r.steps ? Object.fromEntries(Object.entries(r.steps).map(([k, s]) => [k, { w: s.width, h: s.height, rgba: s.data instanceof Uint8ClampedArray, len: s.data.length, own: s.data.byteOffset === 0 && s.data.byteLength === s.data.buffer.byteLength }])) : null;
+    const wide = await cs.edges(T.makeImage(900, 6), { maxSide: 900 }); wide.preview.close();
+    return { steps, wideSteps: wide.steps ? Object.values(wide.steps).map((s) => [s.width, s.height]) : null };
+  });
+  const detached = await wkS.evaluate(() => self.__posted.flat().map((d) => d.byteLength));
+  if (!rs.steps) {
+    console.log("INFO  E7 step thumbnails: PENDING — this pipeline's edgeDetect returns no `steps` (Iris's change has not landed); not counted");
+  } else {
+    const names = ['imread', 'cvtColor', 'blur', 'canny'];
+    const ok = names.every((k) => { const s = rs.steps[k]; return s && s.rgba && s.own && Math.max(s.w, s.h) <= 160 && s.w >= 1 && s.h >= 1 && s.len === s.w * s.h * 4 && s.w === s.h; });
+    check('E7 result.steps {imread,cvtColor,blur,canny}: RGBA, w·h·4 bytes, longer side ≤ 160, square input → square thumbs; worker buffers detached (transferred)',
+      ok && detached.length >= 4 && detached.every((b) => b === 0) && rs.wideSteps && rs.wideSteps.every(([w, h]) => Math.max(w, h) <= 160),
+      `${JSON.stringify(rs.steps)}; worker-side byteLength after post: ${detached.join(',')}`);
+  }
+  await wkS.evaluate(() => { const f = self.MSRLPipeline.edgeDetect; self.MSRLPipeline.edgeDetect = (...a) => { const r = f(...a); delete r.steps; return r; }; });
+  const rNo = await page.evaluate(async () => { const r = await cs.edges(T.makeImage(256, 3), {}); r.preview.close(); const out = { has: 'steps' in r, frac: r.edgeFraction, len: r.edges.length }; cs.dispose(); return out; });
+  check('E8 edges result without steps (optional) still works: no steps key, edges + preview delivered', !rNo.has && rNo.frac > 0 && rNo.len === 256 * 256, JSON.stringify(rNo));
+
   // ---------------- D15 / Probe regression tests ----------------
   // R1 (B2) worker source never calls cv.exceptionFromPtr
   const src = fs.readFileSync(path.join(ROOT, 'workers/vision.worker.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');

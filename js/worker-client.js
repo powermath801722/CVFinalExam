@@ -16,7 +16,9 @@
 //
 // Masterclass additions (D21/D22, docs/architecture.md §7.2):
 //   edges(source, opts, { onProgress, transfer }) -> Promise<{edges: Uint8Array (w·h, 0/255), width, height, scale, edgeFraction,
-//     timings, opts, preview: ImageBitmap (cv.imshow output; caller closes it), previewVia, transferMs, transfer}>
+//     timings, opts, preview: ImageBitmap (cv.imshow output; caller closes it), previewVia, transferMs, transfer,
+//     steps? = {imread, cvtColor, blur, canny} → {data: Uint8ClampedArray RGBA, width, height} (≤ 160 px thumbnails; buffers
+//     transferred by the worker; absent when the pipeline does not provide them)}>
 //   info.startup = { scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs, pipelineLoadMs, firstReadyMs,
 //     workerBootMs, importScriptsMs, opencvTransferSize, opencvFromServiceWorker  (worker clock, ms since worker creation),
 //     clientInitMs (main thread: new Worker → ready received) }

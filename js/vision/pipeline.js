@@ -826,7 +826,8 @@
   // Masterclass slides 6–7: cv.imread → cv.cvtColor(RGBA2GRAY) → cv.GaussianBlur → cv.Canny → cv.imshow (docs/architecture.md
   // §7.1). Additive in pipeline 1.2.0: analyze()/qualityMetrics() are unchanged. Edges are clues, not understanding: an edge
   // pixel marks a local intensity gradient above a threshold, not a cell boundary.
-  const EDGE_DEFAULTS = deepFreeze({ blurKsize: 5, blurSigma: 0, low: 50, high: 150, L2gradient: false, maxSide: 2048 });
+  const EDGE_DEFAULTS = deepFreeze({ blurKsize: 5, blurSigma: 0, low: 50, high: 150, L2gradient: false, maxSide: 2048, thumbnails: true });
+  const EDGE_THUMB_SIDE = 160;   // row 116: step thumbnails, longer side ≤ 160 px (INTER_AREA)
   // [min, max, kind]; out-of-range values are clamped (with a note), non-finite / wrong type throws (like normalizeConfig).
   const EDGE_SCHEMA = deepFreeze({
     blurKsize: [1, 31, 'odd'],   // 1 = no blur: a 1×1 Gaussian kernel is the identity (measured bit-exact, σ = 0, 3, 10)
@@ -854,6 +855,7 @@
       if (partial[k] !== undefined && partial[k] !== null) o[k] = partial[k];
     }
     if (typeof o.L2gradient !== 'boolean') throw new Error('invalid L2gradient: must be boolean');
+    if (typeof o.thumbnails !== 'boolean') throw new Error('invalid thumbnails: must be boolean');
     for (const [k, [lo, hi, kind]] of Object.entries(EDGE_SCHEMA)) {
       const x0 = o[k];
       if (typeof x0 !== 'number' || !Number.isFinite(x0)) throw new Error(`invalid ${k}: must be a finite number`);
@@ -915,12 +917,34 @@
   }
 
   /**
+   * Step thumbnail (row 116) from a real intermediate Mat (8UC1 or 8UC4): INTER_AREA downscale so the longer side ≤ maxSide
+   * (never upscaled), grey → RGBA, copied out to JS. The temporary Mats are registered in the caller's scope and also
+   * deleted here as soon as the pixels are copied.
+   */
+  function stepThumbnail(cv, t, m, maxSide) {
+    const W = m.cols, H = m.rows, f = Math.min(1, maxSide / Math.max(W, H));
+    const nw = Math.max(1, Math.round(W * f)), nh = Math.max(1, Math.round(H * f));
+    let small = m, rgba;
+    try {
+      if (nw !== W || nh !== H) { small = t(new cv.Mat()); cv.resize(m, small, new cv.Size(nw, nh), 0, 0, cv.INTER_AREA); }
+      if (small.channels() === 4) rgba = small;
+      else { rgba = t(new cv.Mat()); cv.cvtColor(small, rgba, cv.COLOR_GRAY2RGBA); }
+      return { data: new Uint8ClampedArray(rgba.data), width: nw, height: nh };   // copy via a fresh view
+    } finally {
+      if (rgba && rgba !== small && rgba !== m && !rgba.isDeleted()) rgba.delete();
+      if (small !== m && !small.isDeleted()) small.delete();
+    }
+  }
+
+  /**
    * Edge Lab pipeline (D22, docs/architecture.md §7.1).
    *   input: OffscreenCanvas / HTMLCanvasElement (read with cv.imread) or {data, width, height} RGBA (cv.matFromImageData).
    *   opts:  see EDGE_SCHEMA; plus optional `outCanvas` (OffscreenCanvas / HTMLCanvasElement) → cv.imshow(outCanvas, edges).
    * Steps: read → cvtColor(RGBA2GRAY) → [resize INTER_AREA to maxSide] → GaussianBlur → Canny(low, high, 3, L2) → show.
    * Returns {edges: Uint8Array (w*h, 0/255), width, height, scale, edgeCount, edgeFraction, timings (ms), opts, notes, io,
-   * inputWidth, inputHeight, opencv, pipelineVersion}. Every Mat is deleted in `finally`.
+   * inputWidth, inputHeight, opencv, pipelineVersion, steps}. `steps` (row 116) = {imread, cvtColor, blur, canny}, each
+   * {data: Uint8ClampedArray RGBA, width, height} with the longer side ≤ 160 px, or null when opts.thumbnails === false.
+   * Thumbnail time is excluded from the step timings and reported as timings.thumbnails. Every Mat is deleted in `finally`.
    */
   function edgeDetect(cv, input, opts, onProgress) {
     const notes = [];
@@ -937,7 +961,9 @@
       }
     } else validateImageData(input);
 
-    const timings = { read: 0, cvtColor: 0, resize: 0, blur: 0, canny: 0, show: 0, total: 0 };
+    const timings = { read: 0, cvtColor: 0, resize: 0, blur: 0, canny: 0, show: 0, thumbnails: 0, total: 0 };
+    const steps = o.thumbnails ? {} : null;
+    const thumb = (key, m) => { if (!steps) return; const s0 = now(); steps[key] = stepThumbnail(cv, t, m, EDGE_THUMB_SIDE); timings.thumbnails += now() - s0; };
     const io = { read: null, show: null };
     const progress = (s) => { if (typeof onProgress === 'function') { try { onProgress(s, EDGE_PROGRESS[s]); } catch (_) { /* UI errors must not break the job */ } } };
     let stage = 'read';
@@ -960,6 +986,7 @@
       } else { src = t(cv.matFromImageData(input)); io.read = 'cv.matFromImageData'; }
       const inW = src.cols, inH = src.rows;
       timings.read = now() - t0;
+      thumb('imread', src);
 
       // ② RGBA → grey (BT.601 weights 0.299 R + 0.587 G + 0.114 B)
       stage = 'cvtColor'; progress('cvtColor'); t0 = now();
@@ -967,6 +994,7 @@
       cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
       src.delete();   // free the 4-channel copy early (peak memory); scope skips deleted objects
       timings.cvtColor = now() - t0;
+      thumb('cvtColor', gray);   // full-resolution grey (before the maxSide downscale)
 
       // downscale to maxSide before the blur (INTER_AREA, same rounding as analyze/extractChannel)
       t0 = now();
@@ -990,6 +1018,7 @@
       const blurred = t(new cv.Mat());
       cv.GaussianBlur(gray, blurred, new cv.Size(o.blurKsize, o.blurKsize), o.blurSigma, o.blurSigma, cv.BORDER_DEFAULT);
       timings.blur = now() - t0;
+      thumb('blur', blurred);
 
       // ④ Canny: Sobel 3×3 gradient, non-maximum suppression, hysteresis (low links, high seeds)
       stage = 'canny'; progress('canny'); t0 = now();
@@ -998,6 +1027,7 @@
       const edgeCount = cv.countNonZero(edgesMat);
       const edges = new Uint8Array(edgesMat.data);   // copy via a fresh view (taken after the last allocation)
       timings.canny = now() - t0;
+      thumb('canny', edgesMat);
 
       // ⑤ show
       stage = 'show'; progress('show'); t0 = now();
@@ -1017,7 +1047,7 @@
         edges, width: W, height: H, scale, inputWidth: inW, inputHeight: inH,
         edgeCount, edgeFraction: N ? edgeCount / N : 0,
         timings, opts: o, notes, io,
-        opencv: opencvVersion(cv), pipelineVersion: VERSION,
+        opencv: opencvVersion(cv), pipelineVersion: VERSION, steps,
       };
     } catch (e) {
       throw wrapError(cv, e, stage);

@@ -56,11 +56,11 @@ function countingCv(real) {
 
 // ------------------------------------------------------------------ options
 test('normalizeEdgeOptions: defaults, clamping, odd kernel, swap, notes, type errors', () => {
-  assert.deepEqual(P.normalizeEdgeOptions(), { blurKsize: 5, blurSigma: 0, low: 50, high: 150, L2gradient: false, maxSide: 2048 });
+  assert.deepEqual(P.normalizeEdgeOptions(), { blurKsize: 5, blurSigma: 0, low: 50, high: 150, L2gradient: false, maxSide: 2048, thumbnails: true });
   assert.deepEqual(P.normalizeEdgeOptions(null), P.normalizeEdgeOptions({}));
   const notes = [];
   const o = P.normalizeEdgeOptions({ blurKsize: 40, blurSigma: -3, low: -10, high: 9999, maxSide: 10 }, notes);
-  assert.deepEqual(o, { blurKsize: 31, blurSigma: 0, low: 0, high: 500, L2gradient: false, maxSide: 64 });
+  assert.deepEqual(o, { blurKsize: 31, blurSigma: 0, low: 0, high: 500, L2gradient: false, maxSide: 64, thumbnails: true });
   assert.equal(notes.length, 5, notes.join(' | '));
   assert.equal(P.normalizeEdgeOptions({ blurKsize: 4 }).blurKsize, 5);    // even → next odd
   assert.equal(P.normalizeEdgeOptions({ blurKsize: 0 }).blurKsize, 1);    // clamp to 1 (no blur)
@@ -70,7 +70,7 @@ test('normalizeEdgeOptions: defaults, clamping, odd kernel, swap, notes, type er
   const sw = []; const s = P.normalizeEdgeOptions({ low: 200, high: 100 }, sw);
   assert.equal(s.low, 100); assert.equal(s.high, 200); assert.match(sw[0], /swapped/);
   assert.deepEqual(P.normalizeEdgeOptions({ low: undefined, high: null }), P.normalizeEdgeOptions());   // missing → default
-  for (const bad of [{ low: NaN }, { high: '100' }, { blurKsize: Infinity }, { L2gradient: 1 }, { foo: 1 }, [], 'x'])
+  for (const bad of [{ low: NaN }, { high: '100' }, { blurKsize: Infinity }, { L2gradient: 1 }, { thumbnails: 'no' }, { foo: 1 }, [], 'x'])
     assert.throws(() => P.normalizeEdgeOptions(bad), e => e.stage === 'config', JSON.stringify(bad));
   assert.ok(Object.isFrozen(P.EDGE_DEFAULTS));
 });
@@ -181,13 +181,97 @@ test('result shape: timings per step, progress stages, versions, io path (Node: 
   const r = P.edgeDetect(cv, square(), {}, (s, p) => calls.push([s, p]));
   assert.deepEqual(calls.map(c => c[0]), ['read', 'cvtColor', 'blur', 'canny', 'show', 'done']);
   for (let i = 1; i < calls.length; i++) assert.ok(calls[i][1] > calls[i - 1][1]);
-  for (const k of ['read', 'cvtColor', 'resize', 'blur', 'canny', 'show', 'total']) assert.ok(Number.isFinite(r.timings[k]) && r.timings[k] >= 0, k);
+  for (const k of ['read', 'cvtColor', 'resize', 'blur', 'canny', 'show', 'thumbnails', 'total']) assert.ok(Number.isFinite(r.timings[k]) && r.timings[k] >= 0, k);
   assert.ok(r.timings.total >= r.timings.canny);
   assert.equal(r.pipelineVersion, '1.2.0'); assert.equal(r.opencv, '4.12.0');
   assert.deepEqual(r.io, { read: 'cv.matFromImageData', show: null });
-  assert.deepEqual(Object.keys(r.opts).sort(), ['L2gradient', 'blurKsize', 'blurSigma', 'high', 'low', 'maxSide']);
+  assert.deepEqual(Object.keys(r.opts).sort(), ['L2gradient', 'blurKsize', 'blurSigma', 'high', 'low', 'maxSide', 'thumbnails']);
   // a throwing progress callback does not break the job
   assert.equal(P.edgeDetect(cv, square(), {}, () => { throw new Error('ui'); }).edgeCount, r.edgeCount);
+});
+
+// ------------------------------------------------------------------ step thumbnails (row 116)
+/** Independent reference: INTER_AREA resize of an 8UC1/8UC4 buffer to (w, h), returned as RGBA bytes. */
+function refThumb(buf, W, H, ch, w, h) {
+  const t = P.scope();
+  try {
+    const m = t(new cv.Mat(H, W, ch === 1 ? cv.CV_8UC1 : cv.CV_8UC4)); m.data.set(buf);
+    const s = t(new cv.Mat()); cv.resize(m, s, new cv.Size(w, h), 0, 0, cv.INTER_AREA);
+    const r = t(new cv.Mat()); if (ch === 1) cv.cvtColor(s, r, cv.COLOR_GRAY2RGBA); else s.copyTo(r);
+    return new Uint8ClampedArray(r.data);
+  } finally { t.free(); }
+}
+const isGreyRGBA = d => { for (let j = 0; j < d.length; j += 4) if (d[j] !== d[j + 1] || d[j] !== d[j + 2] || d[j + 3] !== 255) return false; return true; };
+
+test('step thumbnails: dimensions (longer side ≤ 160, aspect kept, never upscaled), RGBA, null when thumbnails:false', () => {
+  const cases = [[480, 320, {}, [160, 107]], [200, 600, {}, [53, 160]], [96, 80, {}, [96, 80]], [1000, 500, { maxSide: 300 }, [160, 80]]];
+  for (const [W, H, o, [tw, th]] of cases) {
+    const img = makeImage(W, H, (x, y) => ((x >> 4) + (y >> 4)) % 2 ? 200 : 40, { noise: 4 });
+    const r = P.edgeDetect(cv, img, o);
+    assert.deepEqual(Object.keys(r.steps), ['imread', 'cvtColor', 'blur', 'canny']);
+    for (const [k, st] of Object.entries(r.steps)) {
+      assert.ok(st.data instanceof Uint8ClampedArray, k);
+      assert.equal(st.width, tw, `${W}×${H} ${k} width`); assert.equal(st.height, th, `${W}×${H} ${k} height`);
+      assert.equal(st.data.length, tw * th * 4, k);
+      assert.ok(Math.max(st.width, st.height) <= 160);
+    }
+  }
+  const off = P.edgeDetect(cv, square(), { thumbnails: false });
+  assert.equal(off.steps, null); assert.equal(off.timings.thumbnails, 0);
+  assert.deepEqual(off.edges, P.edgeDetect(cv, square(), {}).edges, 'thumbnails do not change the edges');
+});
+
+test('step thumbnails come from the real intermediates: imread = input, gray R=G=B, blur ≠ gray for k>1, canny = downscaled edges', () => {
+  // Colour input so the imread thumbnail (RGBA) and the grey one must differ.
+  const W = 320, H = 240, rnd = mulberry32(9), d = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0, inD = (x - 160) ** 2 + (y - 120) ** 2 < 70 ** 2;
+    d.set([inD ? 220 : 30, (x * 0.5) | 0, inD ? 60 : 180, 255], i * 4);
+    for (let c = 0; c < 3; c++) d[i * 4 + c] += (rnd() - 0.5) * 30; }
+  const img = { data: d, width: W, height: H };
+  const r = P.edgeDetect(cv, img, { blurKsize: 9 });
+  const { imread, cvtColor, blur, canny } = r.steps;
+  assert.deepEqual(imread.data, refThumb(d, W, H, 4, 160, 120), 'imread thumbnail = INTER_AREA of the RGBA input');
+  assert.ok(!isGreyRGBA(imread.data), 'imread thumbnail keeps colour');
+  assert.ok(isGreyRGBA(cvtColor.data), 'gray thumbnail has R = G = B, alpha 255');
+  const t = P.scope();
+  let gray, blurred;
+  try {
+    const rgba = t(cv.matFromImageData(img)), g = t(new cv.Mat()), b = t(new cv.Mat());
+    cv.cvtColor(rgba, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, b, new cv.Size(9, 9), 0, 0, cv.BORDER_DEFAULT);
+    gray = new Uint8Array(g.data); blurred = new Uint8Array(b.data);
+  } finally { t.free(); }
+  assert.deepEqual(cvtColor.data, refThumb(gray, W, H, 1, 160, 120), 'gray thumbnail = INTER_AREA of the grey Mat');
+  assert.deepEqual(blur.data, refThumb(blurred, W, H, 1, 160, 120), 'blur thumbnail = INTER_AREA of the blurred Mat');
+  assert.ok(isGreyRGBA(blur.data));
+  let diff = 0; for (let j = 0; j < blur.data.length; j += 4) if (blur.data[j] !== cvtColor.data[j]) diff++;
+  assert.ok(diff > 0.2 * 160 * 120, `blur thumbnail differs from gray (k = 9): ${diff} px`);
+  assert.deepEqual(canny.data, refThumb(r.edges, W, H, 1, 160, 120), 'canny thumbnail = INTER_AREA of the edge map');
+  // k = 1 (identity blur): blur thumbnail equals the gray thumbnail exactly
+  const r1 = P.edgeDetect(cv, img, { blurKsize: 1 });
+  assert.deepEqual(r1.steps.blur.data, r1.steps.cvtColor.data);
+  // with a maxSide downscale, cvtColor shows the full-resolution grey, blur/canny the analysed resolution (same thumb size)
+  const r2 = P.edgeDetect(cv, img, { maxSide: 100, blurKsize: 1 });
+  assert.equal(r2.width, 100); assert.deepEqual([r2.steps.canny.width, r2.steps.canny.height], [100, 75]);
+  assert.deepEqual([r2.steps.cvtColor.width, r2.steps.cvtColor.height], [160, 120]);
+  assert.deepEqual(r2.steps.canny.data, refThumb(r2.edges, 100, 75, 1, 100, 75), 'no downscale needed: canny thumb = edges');
+});
+
+test('Mat accounting with thumbnails: zero live (on, off, downscale, error after the thumbnails)', () => {
+  const img = makeImage(400, 300, (x, y) => ((x >> 5) + (y >> 5)) % 2 ? 210 : 30, { noise: 6 });
+  for (const v of [{}, { thumbnails: false }, { maxSide: 128 }, { blurKsize: 1 }]) {
+    const c = countingCv(cv);
+    const r = P.edgeDetect(c.cv, img, v);
+    assert.equal(c.live(), 0, 'live objects after ' + JSON.stringify(v));
+    // 4 pipeline Mats (src, gray, blurred, edges); at 400×300 thumbnails add 7 (imread: resize; gray/blur/canny: resize +
+    // GRAY2RGBA) → the detector really sees the thumbnail Mats.
+    if (JSON.stringify(v) === '{}') assert.equal(c.tracked.length, 11, 'tracked with thumbnails');
+    if (v.thumbnails === false) assert.equal(c.tracked.length, 4, 'tracked without thumbnails');
+    assert.equal(r.steps === null, v.thumbnails === false);
+  }
+  const f = countingCv(cv);   // fails in the show stage, after all four thumbnails were made
+  const outCanvas = { width: 1, height: 1, getContext: () => { throw new Error('ctx boom'); } };
+  assert.throws(() => P.edgeDetect(f.cv, img, { outCanvas }), e => e.stage === 'show');
+  assert.equal(f.live(), 0, 'live objects after an error');
 });
 
 // ------------------------------------------------------------------ canvas paths, simulated in Node
