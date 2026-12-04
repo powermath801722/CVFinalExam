@@ -320,6 +320,24 @@ try {
   const rNo = await page.evaluate(async () => { const r = await cs.edges(T.makeImage(256, 3), {}); r.preview.close(); const out = { has: 'steps' in r, frac: r.edgeFraction, len: r.edges.length }; cs.dispose(); return out; });
   check('E8 edges result without steps (optional) still works: no steps key, edges + preview delivered', !rNo.has && rNo.frac > 0 && rNo.len === 256 * 256, JSON.stringify(rNo));
 
+  // A1 verified OpenCV.js API (slide 6, audit N11): MSRLPipeline.OPENCV_FUNCTIONS_USED checked against the loaded build at init
+  const ra = await page.evaluate(async () => {
+    const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); const inf = await c.init(); c.dispose();
+    const list = self.MSRLPipeline && self.MSRLPipeline.OPENCV_FUNCTIONS_USED;   // the page loads no pipeline; read it from the worker reply
+    return { api: inf.api, list: Array.isArray(list) ? list.length : null };
+  });
+  const wkA = await newWorkerOf(page, () => page.evaluate(async () => { window.ca = new T.VisionClient({ url: '/workers/vision.worker.js' }); await ca.init(); }));
+  const listLen = await wkA.evaluate(() => { const l = self.MSRLPipeline.OPENCV_FUNCTIONS_USED; return Array.isArray(l) ? new Set(l.map((n) => String(n).replace(/^cv\./, ''))).size : null; });
+  await page.evaluate(() => ca.dispose());
+  if (listLen === null) {
+    console.log('INFO  A1 verified OpenCV.js API: PENDING — js/vision/pipeline.js does not export OPENCV_FUNCTIONS_USED yet; not counted. info.api = ' + JSON.stringify(ra.api));
+  } else {
+    const a = ra.api || {};
+    check('A1 info.api: every name in OPENCV_FUNCTIONS_USED present in the loaded 4.12.0 build (missing empty, checked = list length)',
+      a.listProvided === true && a.checked === listLen && a.checked > 0 && Array.isArray(a.missing) && a.missing.length === 0 && a.available.length === a.checked && a.opencv === '4.12.0',
+      `checked ${a.checked}/${listLen}, missing [${(a.missing || []).join(', ')}], available: ${(a.available || []).join(', ')}`);
+  }
+
   // ---------------- D15 / Probe regression tests ----------------
   // R1 (B2) worker source never calls cv.exceptionFromPtr
   const src = fs.readFileSync(path.join(ROOT, 'workers/vision.worker.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');

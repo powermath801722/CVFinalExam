@@ -641,6 +641,11 @@ await scenario('Archive: "How this page computes" with measured numbers, experim
   const t = await how.innerText();
   for (const k of ['Measured on this device', 'Startup', 'transfer', 'Wasm heap', 'Storage used', 'JavaScript', 'WebAssembly', 'IndexedDB']) assert(t.includes(k), `compute panel mentions ${k}`);
   assert(/\d/.test(await page.locator('output[data-metric="heap"]').innerText()), 'heap MB measured');
+  const api = page.locator('[data-testid="how-api"] details'); await api.waitFor({ timeout: 15000 });
+  const ds = await api.evaluate(d => ({ ...d.dataset, text: d.querySelector('summary').textContent, items: d.querySelectorAll('li').length }));
+  assert(Number(ds.checked) > 0 && Number(ds.missing) === 0 && Number(ds.available) === Number(ds.checked), `OpenCV functions verified, none missing: ${JSON.stringify(ds)}`);
+  assert(/^OpenCV\.js functions this app uses: \d+ of \d+ verified in this build \(4\./.test(ds.text), `disclosure title: ${ds.text}`);
+  assert((await page.locator('[data-testid="how-api-missing"]').count()) === 0, 'no missing-function warning');
   assert(/Edge Lab experiment/.test(await page.locator('#export').innerText()), 'export section shows that experiments are included');
   const off = await page.locator('#offline').innerText();
   for (const k of ['Offline readiness', 'Service worker', 'Cache']) assert(off.includes(k), `offline readiness mentions ${k}`);

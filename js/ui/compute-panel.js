@@ -10,6 +10,26 @@ const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const firstFinite = (...vs) => { for (const v of vs) { const n = finite(v); if (n !== null) return n; } return null; };
 const ms = v => (v === null ? null : v < 10 ? v.toFixed(2) : v < 1000 ? v.toFixed(1) : String(Math.round(v)));
 
+const names = v => (Array.isArray(v) ? v.map(String) : []);
+const count = v => (Array.isArray(v) ? v.length : finite(v) !== null ? v : null);
+
+/** Slide 6: "selected OpenCV functions, build-dependent". info.api = {checked, available, missing, opencv} (worker init, Forge). */
+function apiDisclosure(info) {
+  const api = info && info.api;
+  if (!api) return h('p', { class: 'how__note', 'data-testid': 'how-api', text: 'OpenCV.js functions this app uses: not reported yet (the engine is still starting, or this build does not report it).' });
+  const checked = names(api.checked), avail = names(api.available), miss = names(api.missing);
+  const nChecked = count(api.checked) ?? avail.length + miss.length, nMiss = count(api.missing) ?? 0, nAvail = count(api.available) ?? nChecked - nMiss;
+  const list = checked.length ? checked : [...avail, ...miss];
+  const missSet = new Set(miss);
+  return h('div', { class: 'stack stack--sm', 'data-testid': 'how-api' },
+    h('details', { class: 'disclosure', dataset: { checked: String(nChecked), available: String(nAvail), missing: String(nMiss) } },
+      h('summary', { text: `OpenCV.js functions this app uses: ${nAvail} of ${nChecked} verified in this build (${api.opencv || info.opencv || '?'})` }),
+      list.length ? h('ul', { class: 'list-plain', 'aria-label': 'OpenCV.js functions used' }, list.map(n => h('li', null, h('code', { text: n }), missSet.has(n) ? ' — missing in this build' : ''))) : h('p', { class: 'text-small', text: 'The engine reported counts only, not names.' }),
+      h('p', { class: 'text-small', text: 'OpenCV.js exposes only selected functions and which ones depends on the build; the engine checks each one this app calls when it starts.' })),
+    nMiss > 0 ? h('p', { class: 'callout callout--warning', role: 'alert', 'data-testid': 'how-api-missing', text: `${nMiss} function${nMiss === 1 ? ' is' : 's are'} missing in this build${miss.length ? `: ${miss.join(', ')}` : ''}. Features that use ${nMiss === 1 ? 'it' : 'them'} will fail.` }) : null,
+    h('p', { class: 'text-small' }, h('a', { href: '#/learn/edges', text: 'Learn: how edges and the OpenCV.js pipeline work' })));
+}
+
 export const STEP_LABELS = { read: 'cv.imread', cvtColor: 'cv.cvtColor', blur: 'cv.GaussianBlur', canny: 'cv.Canny', show: 'cv.imshow' };
 
 /**
@@ -44,6 +64,7 @@ const link = text => h('div', { class: 'how__link', 'aria-hidden': 'true' }, h('
 export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
   const Hn = `h${level}`;
   const metricsHost = h('dl', { class: 'how__metrics', 'data-testid': 'how-metrics' });
+  const apiHost = h('div');
   const stepsHost = h('p', { class: 'how__note', 'data-testid': 'how-steps' });
   const el = h('section', { class: 'how card', 'aria-labelledby': id, 'data-testid': 'how-panel' },
     h('header', { class: 'card__header' }, h(Hn, { class: 'card__title', id, text: 'How this page computes' }), h('span', { class: 'badge badge--info', text: 'Measured on this device' })),
@@ -53,7 +74,7 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
       layer('wasm', 'WebAssembly (OpenCV.js)', 'Compute', 'OpenCV is C++ compiled to .wasm and loaded in a Web Worker. It receives pixels and returns edges, labels and timings. JavaScript + Wasm, not JavaScript vs Wasm.'),
       link('Blobs / records'),
       layer('idb', 'IndexedDB', 'Storage', 'Originals, edge PNGs and experiments live here as objects and Blobs, same-origin, asynchronous. A page refresh survives; it is not a permanent backup, so export.')),
-    metricsHost, stepsHost,
+    metricsHost, stepsHost, apiHost,
     h('p', { class: 'how__note', text: 'Measured in this browser on this device; it varies from run to run and says nothing about other computers or images. Startup and copy/transfer costs are counted separately from compute, because they are part of the real pipeline cost. Measure the pipeline, not the slogan.' }));
 
   let alive = true, seq = 0;
@@ -76,6 +97,7 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
       metric('storage', 'Storage used', storage && finite(storage.usage) !== null ? (storage.usage / 1048576).toFixed(storage.usage < 10485760 ? 2 : 1) : null, 'MB', 'origin storage reported by the browser (IndexedDB and caches)'),
     ];
     metricsHost.replaceChildren(...items);
+    apiHost.replaceChildren(apiDisclosure(info));
     const t = last && last.timings;
     const keys = t ? Object.keys(STEP_LABELS).filter(k => finite(t[k]) !== null) : [];
     const srcNote = st.opencvFromServiceWorker === true ? ' OpenCV.js came from the service-worker cache.' : st.opencvFromServiceWorker === false ? ' OpenCV.js came from the network or HTTP cache.' : '';

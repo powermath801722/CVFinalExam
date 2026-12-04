@@ -16,7 +16,8 @@
  *   Every request may carry sentAt (= performance.timeOrigin + performance.now() on the main thread, just before postMessage);
  *   every reply to it carries timing {sentAt, recvAt, toWorkerMs, decodeMs, replyAt} for the slide-5 copy/transfer cost.
  *   The ready reply carries startup {workerBootMs, scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs,
- *   pipelineLoadMs, firstReadyMs, opencvTransferSize, opencvFromServiceWorker} (ms since this worker's time origin = its creation).
+ *   pipelineLoadMs, firstReadyMs, opencvTransferSize, opencvFromServiceWorker} (ms since this worker's time origin = its creation)
+ *   and api {checked, available, missing, kinds, opencv, listProvided}: MSRLPipeline.OPENCV_FUNCTIONS_USED checked against this build.
  *   any failure                                            ← {id, type:'error', message, stage, heap, fatal?, code?}
  * Every request receives exactly one `result`/`ready` or `error`.
  *
@@ -148,6 +149,29 @@ function pipeline() {
   if (!P || typeof P.analyze !== 'function') throw new Error('js/vision/pipeline.js did not define self.MSRLPipeline');
   return P;
 }
+
+/* ---------- Verified OpenCV.js API (slide 6: "selected functions, build-dependent"; audit N11) ----------
+ * Checks every name in MSRLPipeline.OPENCV_FUNCTIONS_USED against the LOADED build: a function or Embind class
+ * (typeof 'function') counts as available; a constant (e.g. COLOR_RGBA2GRAY, a number) counts as available too, and is
+ * reported in `kinds`. Anything else (undefined) is missing. Names may carry a 'cv.' prefix. Pure JS, no Wasm call. */
+function apiCheck(P) {
+  var list = P && P.OPENCV_FUNCTIONS_USED;
+  var out = { checked: 0, available: [], missing: [], kinds: {}, opencv: opencvVersion(), listProvided: Array.isArray(list) };
+  if (!Array.isArray(list)) return out;
+  var seen = {};
+  list.forEach(function (raw) {
+    var name = String(raw).replace(/^cv\./, '');
+    if (seen[name]) return;
+    seen[name] = true;
+    out.checked++;
+    var t;
+    try { t = typeof self.cv[name]; } catch (_) { t = 'undefined'; }
+    if (t === 'function' || t === 'number') { out.available.push(name); out.kinds[name] = t === 'number' ? 'constant' : (/^[A-Z]/.test(name) ? 'class' : 'function'); }
+    else out.missing.push(name);
+  });
+  return out;
+}
+var apiInfo = null;
 
 function opencvVersion() {
   try {
@@ -440,7 +464,8 @@ function handle(msg) {
     }
     switch (type) {
       case 'init':
-        post({ id: id, type: 'ready', opencv: opencvVersion(), pipelineVersion: P.VERSION, heap: heapBytes(), startup: startup, timing: timingFor(id) });
+        if (!apiInfo) apiInfo = apiCheck(P);
+        post({ id: id, type: 'ready', opencv: opencvVersion(), pipelineVersion: P.VERSION, heap: heapBytes(), startup: startup, api: apiInfo, timing: timingFor(id) });
         return;
       case 'analyze': {
         var a = prepareImage(P, msg, id);

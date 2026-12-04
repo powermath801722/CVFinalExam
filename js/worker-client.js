@@ -22,6 +22,9 @@
 //   info.startup = { scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs, pipelineLoadMs, firstReadyMs,
 //     workerBootMs, importScriptsMs, opencvTransferSize, opencvFromServiceWorker  (worker clock, ms since worker creation),
 //     clientInitMs (main thread: new Worker → ready received) }
+//   info.api = { checked, available: [names], missing: [names], kinds: {name: 'function'|'class'|'constant'}, opencv, listProvided }
+//     (slide 6, audit N11): every name in MSRLPipeline.OPENCV_FUNCTIONS_USED checked against the loaded build at worker init;
+//     null if the worker sent none. Refreshed on every (re)spawn.
 //   Per job (slide 5 "copies cost time"): result.transferMs = toWorkerMs + toMainMs for analyze and edges results, and
 //   result.transfer = { prepareMs, postCallMs, toWorkerMs, decodeMs, toMainMs, transferMs, roundTripMs }; client.lastJob holds the
 //   same for every job type (incl. qc/memory). toWorkerMs/toMainMs compare performance.timeOrigin + now() across threads.
@@ -132,7 +135,8 @@ export class VisionClient {
         resolve: (msg) => {
           const startup = msg.startup && typeof msg.startup === 'object' ? { ...msg.startup } : {};
           startup.clientInitMs = performance.now() - tSpawn;
-          this.info = { opencv: msg.opencv, pipelineVersion: msg.pipelineVersion, heap: msg.heap, startup };
+          const api = msg.api && typeof msg.api === 'object' ? msg.api : null;
+          this.info = { opencv: msg.opencv, pipelineVersion: msg.pipelineVersion, heap: msg.heap, startup, api };
           this._noteHeap(msg.heap);
           this._setState('ready', { ...this.info });
           resolve(this.info);

@@ -11,15 +11,23 @@
 //   node benchmarks/tuning-variants.mjs --run           # … then run each variant on the tuning split (≈ 4 × 80 s) into
 //                                                       #     <tmpdir>/msrl-tuning-variants/results/ and compare byte-for-byte
 //                                                       #     with the committed tuning_X.json
-//   Options: --variants A,C  --out-dir DIR (results; default <tmpdir>/msrl-tuning-variants/results)  --allow-drift
+//   Options: --variants A,C  --out-dir DIR (results; default <tmpdir>/msrl-tuning-variants/results)
+//            --base phase1|working (default phase1)  --allow-drift
+//
+// Base file. Phase 1 ran on pipeline 1.1.0 (SHA-256 BASE_SHA256), which is js/vision/pipeline.js at commit BASE_COMMIT.
+// The working-tree file has changed since (1.2.0 adds the Edge Lab, D22; segmentation unchanged). By default the base is
+// therefore read from git (`git show BASE_COMMIT:js/vision/pipeline.js`; needs the history, not a shallow clone), so the
+// recorded hashes and the committed results reproduce byte-for-byte. `--base working` derives the variants from the current
+// working-tree file instead; its hashes then differ from the recorded ones and the script stops (exit 1) unless
+// --allow-drift is given (with --run, the outputs differ at least in pipelineSha256/pipelineVersion).
 //
 // Needs benchmarks/data/ (python3 tests/fixtures/generate.py --validation). Variant runs are refused on the test split by
-// run-validation.mjs. If js/vision/pipeline.js has changed since phase 1, the derived hashes differ from the recorded ones:
-// the script stops (exit 1) unless --allow-drift is given, because the committed numbers then describe the older file.
+// run-validation.mjs.
 //
 // Research/education tool: every number produced is [measured, synthetic] and does not transfer to real microscopy.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +35,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BASE_FILE = 'js/vision/pipeline.js';
 export const RESULTS_DIR = 'benchmarks/results/tuning-phase1';
+/** Last commit whose js/vision/pipeline.js is the phase-1 base (unchanged from there until 268e145 changed it). */
+export const BASE_COMMIT = 'b47b27daf8ae669e2c7a764152c2eed65807e548';
 /** SHA-256 of js/vision/pipeline.js (1.1.0) when phase 1 was run; equals tuning_A.json pipelineSha256. */
 export const BASE_SHA256 = '0194ac9ff1d0a5be383dc0b08a7c3f248f66eb008fb97f1918d4ebe707803ec1';
 
@@ -66,8 +76,15 @@ export function deriveVariant(baseText, id) {
 }
 
 /** Writes variant files to `dir` as pipeline_<id>.cjs (CommonJS: the pipeline is a UMD module loaded with require()). */
-export function writeVariants(ids, dir = path.join(tmpdir(), 'msrl-tuning-variants')) {
-  const base = readFileSync(path.join(ROOT, BASE_FILE), 'utf8');
+/** Base source text: 'phase1' = the file at BASE_COMMIT (from git), 'working' = the working-tree file. */
+export function readBase(which = 'phase1') {
+  if (which === 'working') return readFileSync(path.join(ROOT, BASE_FILE), 'utf8');
+  if (which !== 'phase1') throw new Error('--base must be phase1 or working');
+  return execFileSync('git', ['-C', ROOT, 'show', `${BASE_COMMIT}:${BASE_FILE}`], { encoding: 'utf8', maxBuffer: 64 << 20 });
+}
+
+export function writeVariants(ids, dir = path.join(tmpdir(), 'msrl-tuning-variants'), which = 'phase1') {
+  const base = readBase(which);
   mkdirSync(dir, { recursive: true });
   return ids.map(id => {
     const text = deriveVariant(base, id), file = path.join(dir, `pipeline_${id}.cjs`);
@@ -78,16 +95,18 @@ export function writeVariants(ids, dir = path.join(tmpdir(), 'msrl-tuning-varian
 }
 
 async function main(argv) {
-  const a = { ids: Object.keys(VARIANTS), run: false, allowDrift: false, outDir: path.join(tmpdir(), 'msrl-tuning-variants', 'results') };
+  const a = { ids: Object.keys(VARIANTS), run: false, allowDrift: false, base: 'phase1', outDir: path.join(tmpdir(), 'msrl-tuning-variants', 'results') };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--variants') a.ids = argv[++i].split(','); else if (k === '--run') a.run = true;
+    else if (k === '--base') a.base = argv[++i];
     else if (k === '--allow-drift') a.allowDrift = true; else if (k === '--out-dir') a.outDir = path.resolve(argv[++i]);
     else throw new Error(`unknown option ${k}`);
   }
-  const baseSha = sha256(readFileSync(path.join(ROOT, BASE_FILE)));
-  console.log(`${BASE_FILE} SHA-256 ${baseSha} ${baseSha === BASE_SHA256 ? '(= phase-1 base)' : '(DIFFERS from phase-1 base ' + BASE_SHA256 + ')'}`);
-  const made = writeVariants(a.ids);
+  const baseSha = sha256(readBase(a.base));
+  const src = a.base === 'phase1' ? `${BASE_FILE} @ ${BASE_COMMIT.slice(0, 7)}` : `${BASE_FILE} (working tree)`;
+  console.log(`${src} SHA-256 ${baseSha} ${baseSha === BASE_SHA256 ? '(= phase-1 base)' : '(DIFFERS from phase-1 base ' + BASE_SHA256 + ')'}`);
+  const made = writeVariants(a.ids, undefined, a.base);
   for (const m of made) console.log(`${m.id}  ${m.file}  ${m.sha256}  ${m.match ? 'matches recorded' : 'DIFFERS from recorded ' + m.expected}`);
   if (made.some(m => !m.match) && !a.allowDrift) { console.error('hash drift: the committed phase-1 results describe an older pipeline.js (use --allow-drift to run anyway)'); return 1; }
   if (!a.run) return 0;
