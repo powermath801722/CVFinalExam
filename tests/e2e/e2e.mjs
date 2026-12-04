@@ -118,7 +118,7 @@ await scenario('keyboard navigation of the main nav; focus lands on the h1 after
   await page.locator('[data-nav="projects"]').focus();
   const order = [];
   for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); order.push(await page.evaluate(() => document.activeElement.dataset.nav || '')); }
-  assert(order.join(',') === 'analyze,compare,morphometry,qc', `Tab order through nav: ${order.join(',')}`);
+  assert(order.join(',') === 'analyze,compare,edges,morphometry', `Tab order through nav: ${order.join(',')}`);
   await page.locator('[data-nav="archive"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('#view h1') && document.querySelector('#view h1').textContent === 'Archive');
@@ -522,10 +522,161 @@ await scenario('Scribe fixes: GIF/WebP/BMP unsupported message, 64 Mpx refusal b
   assert((await page.locator('#view').textContent()).includes('Split the project into smaller projects and export each'), 'in-app export-size advice matches the error text');
 });
 
+// ----------------------------------------------------------------------------------------------- masterclass mission (slide 10)
+// Choose -> Process -> Save -> Compare -> Improve, then reload and offline. Images are the bundled SYNTHETIC samples.
+const edgeNum = async () => Number((await page.locator('[data-testid="edge-fraction"]').innerText()).replace(/[^\d.]/g, ''));
+const edgeReady = () => page.waitForFunction(() => { const e = document.querySelector('[data-testid="edge-fraction"]'); return e && /\d/.test(e.textContent) && /\d/.test((document.querySelector('[data-testid="edge-total"]') || {}).textContent || ''); }, null, { timeout: 90000 });
+const setSlider = (id, v) => page.evaluate(([i, val]) => { const el = document.getElementById(i); el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); }, [id, v]);
+let mission = null;
+
+await scenario('Edge Lab nav: keyboard reachable, route #/edges shows h1, callout and checklist, picker lists images', async () => {
+  await goto('#/');
+  await page.locator('[data-nav="edges"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#view h1') && document.querySelector('#view h1').textContent === 'Edge Lab');
+  assert((await page.locator('[data-nav="edges"]').getAttribute('aria-current')) === 'page', 'aria-current on Edge Lab');
+  assert(await page.evaluate(() => location.hash === '#/edges'), 'hash is #/edges');
+  const txt = await page.locator('#view').innerText();
+  for (const k of ['Edges are clues, not understanding', 'Question these edges', 'How this page computes', 'Measured on this device', 'JavaScript', 'WebAssembly', 'IndexedDB']) assert(txt.includes(k), `Edge Lab home mentions "${k}"`);
+  assert((await page.locator('#view ul[aria-label="Images"] a').count()) > 0, 'image list present');
+  assert((await page.locator('[data-testid="edge-quickpick"]').count()) === 1, 'quick-pick control present');
+});
+
+await scenario('mission 1/4: import 3 photos, run the five steps, change a threshold, save two experiments', async () => {
+  mission = await dbCall(async () => { const db = await import('/js/db.js'); const p = await db.createProject({ name: 'Mission (synthetic photos)' }); return { pid: p.id }; });
+  await route(`#/project/${mission.pid}`);
+  const files = ['baseline_s1.png', 'dense_s1.png', 'sparse_s1.png'].map(f => path.join(ROOT, 'samples', 'synthetic', f));
+  await page.locator('input[type=file]').first().setInputFiles(files);
+  for (const f of ['baseline_s1.png', 'dense_s1.png', 'sparse_s1.png']) await page.getByRole('link', { name: f }).first().waitFor({ timeout: 30000 });
+  const all = await dbCall(async pid => { const db = await import('/js/db.js'); return (await db.listImages(pid)).map(i => ({ id: i.id, name: i.name })); }, mission.pid);
+  assert(all.length === 3, `3 photos imported (got ${all.length})`);
+  mission.imgs = Object.fromEntries(all.map(i => [i.name, i.id]));
+  await route(`#/edges/${mission.imgs['baseline_s1.png']}`); await waitReady(); await edgeReady();
+  const steps = await page.locator('.pipe__step').count(); assert(steps === 5, `five pipeline steps (got ${steps})`);
+  for (const k of ['read', 'cvtColor', 'blur', 'canny', 'show']) assert(/ms/.test(await page.locator(`[data-testid="step-ms-${k}"]`).innerText()), `step ${k} shows its ms`);
+  const names = await page.locator('.pipe__name').allInnerTexts();
+  assert(names.join(',') === 'cv.imread,cv.cvtColor,cv.GaussianBlur,cv.Canny,cv.imshow', `step names ${names}`);
+  const lit = await page.evaluate(() => { const c = document.querySelector('[data-testid="edge-canvas"]'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 127) n++; return n; });
+  assert(lit > 0, 'edge canvas has edge pixels drawn');
+  const base = await edgeNum();
+  await page.getByRole('button', { name: 'Save experiment' }).click();
+  await page.locator('#view').getByText(/^Saved experiment /).waitFor({ timeout: 15000 });
+  // change a threshold (live re-run, debounced), compare the edge fraction, save again
+  await setSlider('edge-high', 300); await setSlider('edge-low', 100);
+  await page.waitForFunction(b => { const e = document.querySelector('[data-testid="edge-thresholds"]'); return e && /high 300/.test(e.textContent); }, base, { timeout: 30000 });
+  await edgeReady();
+  const hi = await edgeNum();
+  assert(hi !== base && hi < base, `raising the thresholds lowers the edge fraction (${base} % -> ${hi} %)`);
+  assert(/Find the plateau|plateau|high raised/.test(await page.locator('[data-testid="edge-plateau"]').innerText()), 'plateau teaching text shown');
+  await page.getByRole('button', { name: 'Save experiment' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="exp-count"]').textContent === '2', null, { timeout: 15000 });
+  for (const f of ['dense_s1.png', 'sparse_s1.png']) {
+    await route(`#/edges/${mission.imgs[f]}`); await edgeReady();
+    await page.getByRole('button', { name: 'Save experiment' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="exp-count"]').textContent === '1', null, { timeout: 15000 });
+  }
+  mission.base = base; mission.hi = hi;
+  const sv = await dbCall(async () => { const db = await import('/js/db.js'); const out = []; for (const p of await db.listProjects()) out.push(...await db.listExperiments({ projectId: p.id })); return out.map(e => ({ low: e.thresholds.low, high: e.thresholds.high, png: e.edgesBlob.type, ib: e.imageBlob.size > 0, ca: typeof e.createdAt })); });
+  assert(sv.length === 4 && sv.every(e => e.ib && e.ca === 'string'), `4 experiments stored with imageBlob + createdAt (${JSON.stringify(sv)})`);
+});
+
+await scenario('presets, clue callout and checklist: Noisy microscopy sets blur 7 and 50/150', async () => {
+  await route(`#/edges/${mission.imgs['baseline_s1.png']}`); await edgeReady();
+  await page.locator('[data-testid="preset-noisy"]').click();
+  assert((await page.locator('#edge-blur').inputValue()) === '7' && (await page.locator('#edge-low').inputValue()) === '50' && (await page.locator('#edge-high').inputValue()) === '150', 'preset values applied');
+  await page.locator('[data-testid="preset-default"]').click();
+  assert((await page.locator('#edge-blur').inputValue()) === '5', 'default preset restores blur 5');
+  await page.locator('[data-testid="edges-checklist"] summary').click();
+  assert((await page.locator('[data-testid="edges-checklist"] li').count()) === 8, 'checklist has 8 items');
+  assert(/not a segmentation/i.test(await page.locator('[data-testid="edges-limits"]').innerText()), 'limitation line visible');
+});
+
+await scenario('mission 2/4: reload, saved list (newest first), reopen, compare two experiments side by side, delete with confirm', async () => {
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])'); await waitReady();
+  await route(`#/edges/${mission.imgs['baseline_s1.png']}`); await edgeReady();
+  await page.waitForFunction(() => document.querySelectorAll('.exp-item').length >= 2, null, { timeout: 15000 });
+  const metas = await page.locator('.exp-item .exp-item__meta').allInnerTexts();
+  assert(/high 300/.test(metas[0]) && /high 150/.test(metas[1]), `newest first: ${metas.join(' | ')}`);
+  await page.locator('.exp-item').nth(1).getByRole('button', { name: /^Open/ }).click();
+  await page.waitForFunction(() => /Showing saved experiment/.test(document.querySelector('[data-testid="edge-state"]').textContent), null, { timeout: 15000 });
+  assert((await page.locator('#edge-high').inputValue()) === '150', 'reopened experiment restores its thresholds');
+  await page.locator('.exp-item .exp-item__pick').nth(0).check(); await page.locator('.exp-item .exp-item__pick').nth(1).check();
+  await page.locator('[data-testid="exp-compare-btn"]').click();
+  await page.locator('[data-testid="exp-compare"]:not([hidden])').waitFor({ timeout: 15000 });
+  const ctext = await page.locator('[data-testid="exp-compare"]').innerText();
+  for (const k of ['Edge pixels', 'Low', 'High', 'cv.Canny', 'Total']) assert(ctext.includes(k), `compare shows ${k}`);
+  assert((await page.locator('[data-testid="exp-compare"] canvas').count()) === 4, 'compare shows input and edges canvases for both');
+  assert(/percentage points/.test(await page.locator('[data-testid="exp-delta"]').innerText()), 'delta sentence');
+  // delete needs a confirm; cancel keeps it, confirm removes it
+  await page.locator('.exp-item').nth(0).getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  assert((await page.locator('.exp-item').count()) === 2, 'cancel keeps the experiment');
+  await page.locator('.exp-item').nth(0).getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete experiment' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.exp-item').length === 1, null, { timeout: 15000 });
+  await page.locator('[data-testid="preset-default"]').click(); await edgeReady();
+  await page.getByRole('button', { name: 'Save experiment' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.exp-item').length === 2, null, { timeout: 15000 });
+});
+
+await scenario('quick-pick: a file is added to the project "Edge Lab" and opened; the original is preserved (SHA-256)', async () => {
+  await route('#/edges');
+  await page.locator('[data-testid="edge-quickpick"]').setInputFiles(path.join(ROOT, 'samples', 'synthetic', 'noisy_s1.png'));
+  await page.waitForFunction(() => /^#\/edges\/.+/.test(location.hash), null, { timeout: 20000 });
+  await edgeReady();
+  const r = await dbCall(async () => { const db = await import('/js/db.js'); const p = (await db.listProjects()).find(x => x.name === 'Edge Lab'); const imgs = p ? await db.listImages(p.id) : []; return { has: !!p, n: imgs.length, name: imgs[0] && imgs[0].name, sha: imgs[0] && imgs[0].sha256.length }; });
+  assert(r.has && r.n === 1 && r.name === 'noisy_s1.png' && r.sha === 64, `Edge Lab project holds the original: ${JSON.stringify(r)}`);
+});
+
+await scenario('Archive: "How this page computes" with measured numbers, experiments in export, Offline readiness section', async () => {
+  await route('#/archive'); await waitReady();
+  const how = page.locator('[data-testid="how-panel"]'); await how.waitFor();
+  await page.waitForFunction(() => /\d/.test((document.querySelector('[data-metric="startup-ready"] , output[data-metric="startup-ready"]') || {}).textContent || ''), null, { timeout: 15000 });
+  const t = await how.innerText();
+  for (const k of ['Measured on this device', 'Startup', 'transfer', 'Wasm heap', 'Storage used', 'JavaScript', 'WebAssembly', 'IndexedDB']) assert(t.includes(k), `compute panel mentions ${k}`);
+  assert(/\d/.test(await page.locator('output[data-metric="heap"]').innerText()), 'heap MB measured');
+  assert(/Edge Lab experiment/.test(await page.locator('#export').innerText()), 'export section shows that experiments are included');
+  const off = await page.locator('#offline').innerText();
+  for (const k of ['Offline readiness', 'Service worker', 'Cache']) assert(off.includes(k), `offline readiness mentions ${k}`);
+});
+
+await scenario('mission 3/4: service worker takes control and caches the app (count, version)', async () => {
+  await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])');
+  await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 60000 });
+  await route('#/archive');
+  await page.waitForFunction(() => /controlling this page/.test((document.querySelector('[data-testid="offline-sw"]') || {}).textContent || ''), null, { timeout: 30000 });
+  const cache = await page.locator('[data-testid="offline-cache"]').innerText();
+  const m = /(\d[\d,]*) files? cached in (msrl-\S+)/.exec(cache);
+  assert(m && Number(m[1].replace(/,/g, '')) > 20, `cache holds the app: ${cache}`);
+  assert(/Ready: this app can be reopened offline/.test(await page.locator('[data-testid="offline-verdict"]').innerText()), 'verdict: ready');
+});
+
+await scenario('mission 4/4: go offline, reload, the app and saved experiments still work; offline badge shown', async () => {
+  await route(`#/edges/${mission.imgs['baseline_s1.png']}`); await edgeReady();
+  await context.setOffline(true);
+  try {
+    await page.waitForFunction(() => !document.getElementById('conn-pill').hidden, null, { timeout: 10000 });
+    assert(/Offline/.test(await page.locator('#conn-pill').innerText()) && /working from cached copy/.test(await page.locator('#conn-pill').innerText()), 'offline badge text');
+    await page.reload(); await page.waitForSelector('#view:not([aria-busy="true"])', { timeout: 30000 });
+    assert(await page.evaluate(() => navigator.onLine === false), 'page is offline');
+    await route(`#/edges/${mission.imgs['dense_s1.png']}`);
+    await waitReady(); await edgeReady();
+    assert((await edgeNum()) > 0, 'edges computed offline');
+    await page.waitForFunction(() => document.querySelectorAll('.exp-item').length >= 1, null, { timeout: 15000 });
+    await setSlider('edge-high', 250); await setSlider('edge-low', 83);
+    await page.waitForFunction(() => /high 250/.test(document.querySelector('[data-testid="edge-thresholds"]').textContent), null, { timeout: 30000 });
+    await page.getByRole('button', { name: 'Save experiment' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.exp-item').length >= 2, null, { timeout: 15000 });
+    await route('#/archive');
+    assert(/offline/i.test(await page.locator('#offline').innerText()), 'archive offline section renders offline');
+  } finally { await context.setOffline(false); }
+  await page.waitForFunction(() => document.getElementById('conn-pill').hidden, null, { timeout: 10000 });
+});
+
 await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {
   const img = await imageByName('baseline_s1.png');
   await page.setViewportSize({ width: 320, height: 700 });
-  const routes = ['#/', `#/project/${projectId}`, `#/analyze/${img.id}`, `#/compare/${img.id}`, `#/morphometry/${img.id}`, `#/validate/${img.id}`, `#/qc/${projectId}`, `#/quant/${projectId}`, '#/archive', '#/learn/statistics', '#/resources', '#/troubleshooting'];
+  const routes = ['#/', `#/project/${projectId}`, `#/analyze/${img.id}`, `#/compare/${img.id}`, '#/edges', `#/edges/${img.id}`, `#/morphometry/${img.id}`, `#/validate/${img.id}`, `#/qc/${projectId}`, `#/quant/${projectId}`, '#/archive', '#/learn/statistics', '#/resources', '#/troubleshooting'];
   const bad = [];
   for (const r of routes) {
     await route('#/learn/about'); await route(r);

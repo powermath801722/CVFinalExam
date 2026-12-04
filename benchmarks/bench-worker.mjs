@@ -7,6 +7,15 @@
 // high-water mark (HEAPU32[DYNAMICTOP_PTR>>2], DYNAMICTOP_PTR = 1754704 in this build; read only by this benchmark).
 // Median of N runs after 1 warm-up run per case. Heavy cases (UI-legal worst runtime) run once and are compared with the watchdog.
 // Output: table on stdout + benchmarks/results/worker-bench.json.
+//
+// node benchmarks/bench-worker.mjs --startup [--runs 5]   (masterclass slide 5: "copies + startup cost time")
+//   Serves the repo with tools/serve.mjs + the netlify.toml header rules (vendor immutable, app max-age=0) and measures
+//   VisionClient.info.startup for fresh workers in three delivery modes of vendor/opencv-4.12.0/opencv.js:
+//     cold      new browser context per run (empty HTTP cache, no service worker) → network (loopback)
+//     http-warm same context after one load (HTTP cache; immutable vendor file, no revalidation)
+//     sw        page controlled by /sw.js (Cache API, cache first; the server is not asked for opencv.js)
+//   then per-job copy/transfer costs (result.transfer) for analyze() and edges() at 512/1024/2048 (ImageBitmap, transfer:false).
+//   Output: tables on stdout + benchmarks/results/startup-bench.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,6 +55,7 @@ if (HEAVY) {
 }
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+if (args.includes('--startup')) { process.exitCode = await startupBench(); process.exit(); }
 const env0 = await start();
 const { page } = await newPage(env0, { instrument: false });
 const worker = () => page.workers().at(-1);
@@ -92,3 +102,91 @@ fs.mkdirSync(path.join(ROOT, 'benchmarks/results'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'benchmarks/results/worker-bench.json'), JSON.stringify(out, null, 2) + '\n');
 console.log('wrote benchmarks/results/worker-bench.json');
 process.exitCode = rows.every((r) => r.consistent) ? 0 : 1;
+
+// ------------------------------------------------------------------------------------------------ --startup (slide 5)
+async function startupBench() {
+  const { createServer, parseHeaderRules } = await import('../tools/serve.mjs');
+  const { chromium } = (await import('node:module')).createRequire(import.meta.url)('playwright');
+  const rules = parseHeaderRules(fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8'));
+  const srv = createServer(ROOT, rules);
+  const handler = srv.listeners('request')[0];
+  srv.removeAllListeners('request');
+  const hits = { opencv: 0 };
+  const PAGE_CSP = rules.find((r) => r.for === '/*.html').values['Content-Security-Policy'];
+  const H = `import { VisionClient } from '/js/worker-client.js';
+${'window.synth = ' + SYNTH + ';'}
+window.VisionClient = VisionClient; window.__ready = true;`;
+  srv.on('request', (req, res) => {
+    const p = new URL(req.url, 'http://x').pathname;
+    if (p === '/vendor/opencv-4.12.0/opencv.js') hits.opencv++;
+    if (p === '/__bench/index.html' || p === '/__bench/h.js') {
+      const html = p.endsWith('.html');
+      res.writeHead(200, { 'content-type': html ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': PAGE_CSP, 'x-content-type-options': 'nosniff' });
+      return res.end(html ? '<!doctype html><meta charset="utf-8"><title>bench</title><script type="module" src="/__bench/h.js"></script>' : H);
+    }
+    handler(req, res);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const browser = await chromium.launch();
+  const envS = { chromium: browser.version(), platform: `${os.platform()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model, cores: os.cpus().length,
+    totalMemGB: +(os.totalmem() / 2 ** 30).toFixed(1), date: new Date().toISOString(), opencvBytes: fs.statSync(path.join(ROOT, 'vendor/opencv-4.12.0/opencv.js')).size };
+  const open = async (ctx) => { const pg = await ctx.newPage(); pg.setDefaultTimeout(240000); await pg.goto(base + '/__bench/index.html'); await pg.waitForFunction(() => window.__ready === true); return pg; };
+  const startOnce = (pg) => pg.evaluate(async () => { const c = new VisionClient({ url: '/workers/vision.worker.js' }); const i = await c.init(); c.dispose(); return i.startup; });
+  const KEYS = ['workerBootMs', 'scriptFetchMs', 'scriptEvalMs', 'wasmCompileInitMs', 'fetchCompileInitMs', 'firstReadyMs', 'clientInitMs'];
+  const modes = [];
+  const summarise = (mode, runs, served) => {
+    const row = { mode, runs: runs.length, opencvRequestsToServer: served, fromServiceWorker: [...new Set(runs.map((r) => r.opencvFromServiceWorker))], transferSize: [...new Set(runs.map((r) => r.opencvTransferSize))] };
+    for (const k of KEYS) row[k] = +median(runs.map((r) => r[k])).toFixed(1);
+    row.raw = runs; modes.push(row);
+    console.log(`${mode.padEnd(10)} n=${runs.length}  ` + KEYS.map((k) => `${k.replace(/Ms$/, '')} ${row[k]}`).join('  ') + `  | opencv.js requests to server ${served}, transferSize ${row.transferSize.join('/')}, via SW ${row.fromServiceWorker.join('/')}`);
+  };
+  try {
+    console.log(`Startup (median of ${RUNS} fresh workers; ms on the worker clock = since worker creation; clientInit = main thread new Worker → ready)`);
+    // cold: one new context per run
+    let runs = [], h0 = hits.opencv;
+    for (let i = 0; i < RUNS; i++) { const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await open(ctx); runs.push(await startOnce(pg)); await ctx.close(); }
+    summarise('cold', runs, hits.opencv - h0);
+    // warm HTTP cache: one context, a priming load, then RUNS fresh workers
+    const ctxW = await browser.newContext({ serviceWorkers: 'block' }); const pgW = await open(ctxW); await startOnce(pgW);
+    runs = []; h0 = hits.opencv; for (let i = 0; i < RUNS; i++) runs.push(await startOnce(pgW));
+    summarise('http-warm', runs, hits.opencv - h0);
+    await ctxW.close();
+    // service worker: register, wait for control, then RUNS fresh workers (no priming worker needed: install precached opencv.js)
+    const ctxS = await browser.newContext(); const pgS = await open(ctxS);
+    await pgS.evaluate(async () => { await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }); await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true })); });
+    runs = []; h0 = hits.opencv; for (let i = 0; i < RUNS; i++) runs.push(await startOnce(pgS));
+    summarise('sw', runs, hits.opencv - h0);
+
+    // per-job copy/transfer costs (same SW-controlled page; worker warm)
+    console.log(`\nPer-job copy/transfer (median of ${RUNS} after 1 warm-up; SYNTHETIC images; ImageBitmap source, transfer:false)`);
+    const jobs = await pgS.evaluate(async ([runsN]) => {
+      const med = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+      const c = new VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 600000 }); await c.init();
+      const out = [];
+      for (const n of [512, 1024, 2048]) {
+        const bmp = await createImageBitmap(synth(n));
+        for (const kind of ['analyze', 'edges']) {
+          const run = async () => { const r = kind === 'analyze' ? await c.analyze(bmp, {}) : await c.edges(bmp, {}); if (r.preview) r.preview.close();
+            return { ...r.transfer, computeMs: r.timings.total, outBytes: kind === 'analyze' ? r.labels.byteLength + r.processed.byteLength : r.edges.byteLength, objects: r.objects ? r.objects.length : null }; };
+          await run(); const rs = []; for (let i = 0; i < runsN; i++) rs.push(await run());
+          const row = { kind, size: n, inBytes: n * n * 4, outBytes: rs[0].outBytes, objects: rs[0].objects };
+          for (const k of ['prepareMs', 'postCallMs', 'toWorkerMs', 'decodeMs', 'toMainMs', 'transferMs', 'computeMs', 'roundTripMs']) row[k] = +med(rs.map((r) => r[k])).toFixed(2);
+          out.push(row);
+        }
+        bmp.close();
+      }
+      c.dispose(); return out;
+    }, [RUNS]);
+    console.log(['job'.padEnd(14), 'prepare', 'postCall', 'toWorker', 'decode', 'toMain', 'transfer', 'compute', 'roundTrip', 'objects'].map((x, i) => i ? x.padStart(9) : x).join(' '));
+    for (const j of jobs) console.log([`${j.kind} ${j.size}²`.padEnd(14), j.prepareMs, j.postCallMs, j.toWorkerMs, j.decodeMs, j.toMainMs, j.transferMs, j.computeMs, j.roundTripMs, j.objects ?? '-'].map((x, i) => i ? String(x).padStart(9) : x).join(' '));
+    await ctxS.close();
+    const out = { note: 'Startup: fresh worker per run, delivery of vendor/opencv-4.12.0/opencv.js by mode (loopback network — real networks add download time for ' + envS.opencvBytes + ' bytes). Copy costs: SYNTHETIC images (benchmarks/bench.mjs generator, seed 42).',
+      command: 'node benchmarks/bench-worker.mjs ' + args.join(' '), env: envS, startup: modes, jobs };
+    fs.mkdirSync(path.join(ROOT, 'benchmarks/results'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'benchmarks/results/startup-bench.json'), JSON.stringify(out, null, 2) + '\n');
+    console.log('wrote benchmarks/results/startup-bench.json');
+    return modes.find((m) => m.mode === 'sw').opencvRequestsToServer === 0 ? 0 : 1;
+  } finally { await browser.close(); srv.close(); }
+}

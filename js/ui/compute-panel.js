@@ -67,8 +67,9 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
     if (!alive || my !== seq) return;
     const heapMB = finite(info.heap) !== null ? (info.heap / 1048576).toFixed(0) : null;
     const items = [
-      metric('startup-fetch', 'Startup: fetch + compile + init', ms(firstFinite(st.fetchCompileInitMs, st.scriptFetchMs)), 'ms', 'script fetch, WebAssembly compile and OpenCV initialisation'),
-      metric('startup-ready', 'Startup: first ready', ms(firstFinite(st.firstReadyMs)), 'ms', 'time from starting the engine to the first ready state'),
+      metric('startup-fetch', 'Startup: script fetch', ms(firstFinite(st.scriptFetchMs)), 'ms', 'downloading or reading opencv.js'),
+      metric('startup-wasm', 'Startup: Wasm compile + init', ms(firstFinite(st.wasmCompileInitMs, st.fetchCompileInitMs)), 'ms', 'compiling the WebAssembly module and initialising OpenCV'),
+      metric('startup-ready', 'Startup: first ready', ms(firstFinite(st.firstReadyMs)), 'ms', 'from worker creation to the first ready state'),
       metric('transfer', last ? `Last job: transfer (${last.kind})` : 'Last job: transfer', ms(last ? finite(last.transferMs) : null), 'ms', 'copying pixels to the worker and results back'),
       metric('compute', last ? `Last job: compute (${last.kind})` : 'Last job: compute', ms(last && last.timings ? finite(last.timings.total) : null), 'ms', 'sum of the per-step compute times'),
       metric('heap', 'Wasm heap', heapMB, 'MB', 'linear memory of the engine; it cannot shrink while the engine runs'),
@@ -77,9 +78,10 @@ export function computePanel(ctx, { level = 2, id = uid('how-h') } = {}) {
     metricsHost.replaceChildren(...items);
     const t = last && last.timings;
     const keys = t ? Object.keys(STEP_LABELS).filter(k => finite(t[k]) !== null) : [];
-    stepsHost.textContent = keys.length
+    const srcNote = st.opencvFromServiceWorker === true ? ' OpenCV.js came from the service-worker cache.' : st.opencvFromServiceWorker === false ? ' OpenCV.js came from the network or HTTP cache.' : '';
+    stepsHost.textContent = (keys.length
       ? `Per-step compute (${last.kind}, ${last.width || '?'} x ${last.height || '?'} px): ${keys.map(k => `${STEP_LABELS[k]} ${ms(t[k])} ms`).join(' · ')}.`
-      : (last && t ? `Per-step compute (${last.kind}): ${Object.entries(t).filter(([k, v]) => k !== 'total' && finite(v) !== null).map(([k, v]) => `${k} ${ms(v)} ms`).join(' · ') || 'not reported'}.` : 'Per-step compute: n/a until a job has run (open the Edge Lab and run the five steps).');
+      : (last && t ? `Per-step compute (${last.kind}): ${Object.entries(t).filter(([k, v]) => k !== 'total' && finite(v) !== null).map(([k, v]) => `${k} ${ms(v)} ms`).join(' · ') || 'not reported'}.` : 'Per-step compute: n/a until a job has run (open the Edge Lab and run the five steps).')) + srcNote;
   }
   refresh();
   const off = ctx.onStatus ? ctx.onStatus(() => refresh()) : () => {};

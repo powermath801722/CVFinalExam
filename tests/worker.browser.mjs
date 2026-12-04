@@ -231,6 +231,67 @@ try {
   check('no leaked OpenCV objects after 12 analyze + 10 qc jobs (Mat accounting in worker)', acct.tracked > 100 && acct.live === 0,
     `tracked ${acct.tracked} objects, live ${acct.live}; heap MB (info) ${r7.map((h) => (h / 2 ** 20).toFixed(0)).join(',')}`);
 
+  // ---------------- Masterclass (D21/D22, architecture §7.2): edges RPC, startup and copy/transfer costs ----------------
+  const re = await page.evaluate(async () => {
+    const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); const info = await c.init();
+    const img = T.makeImage(640, 7); const bmp = await createImageBitmap(img); const progress = [];
+    const r = await c.edges(bmp, { low: 50, high: 150, blurKsize: 5 }, { onProgress: (p) => progress.push(p.stage) });
+    const pv = r.preview; const pc = new OffscreenCanvas(pv.width, pv.height); pc.getContext('2d').drawImage(pv, 0, 0);
+    const px = pc.getContext('2d').getImageData(0, 0, pv.width, pv.height).data; let same = 0;
+    for (let i = 0; i < r.edges.length; i++) if (px[4 * i] === r.edges[i]) same++;
+    const nonBinary = r.edges.some((v) => v !== 0 && v !== 255);
+    const bmpStillUsable = bmp.width === 640;   // transfer:false → the caller's bitmap was copied, not detached
+    pv.close();
+    const big = T.makeImage(3000, 2); const down = await c.edges(big, { maxSide: 1024 });
+    let tooLarge = null; try { const n = 14000; await c.edges({ data: new Uint8ClampedArray(n * n * 4), width: n, height: n }, {}); } catch (e) { tooLarge = { reason: e.reason, stage: e.stage }; }
+    const memCost = c.lastJob; await c.memory(); const memJob = c.lastJob;
+    const out = { info, w: r.width, h: r.height, len: r.edges.length, frac: r.edgeFraction, io: r.io, previewVia: r.previewVia, previewW: pv.width,
+      same, nonBinary, progress, bmpStillUsable, timings: r.timings, transfer: r.transfer, transferMs: r.transferMs,
+      down: { w: down.width, h: down.height, scale: down.scale, notes: down.notes }, tooLarge, memJob, memCost, state: c.state };
+    c.dispose(); return out;
+  });
+  const su = re.info.startup || {};
+  check('E1 edges() via worker: cv.imread(OffscreenCanvas) → cv.imshow(OffscreenCanvas) → preview ImageBitmap == edges buffer',
+    re.w === 640 && re.len === 640 * 640 && re.io.read === 'cv.imread' && re.io.show === 'cv.imshow' && re.previewVia === 'cv.imshow' && re.same === re.len && !re.nonBinary && re.frac > 0 && re.frac < 1 && re.bmpStillUsable && re.state === 'ready',
+    `edgeFraction ${re.frac.toFixed(4)}, io ${JSON.stringify(re.io)}, preview px equal ${re.same}/${re.len}, steps ms ${JSON.stringify(re.timings)}`);
+  check('E2 edges progress stages read→cvtColor→blur→canny→show', ['read', 'cvtColor', 'blur', 'canny', 'show'].every((s) => re.progress.includes(s)), re.progress.join(' '));
+  check('E3 edges maxSide 1024 downsamples 3000² (scale reported); edges pre-flight refuses 14000² with too-large',
+    re.down.w === 1024 && Math.abs(re.down.scale - 3000 / 1024) < 1e-9 && re.tooLarge && re.tooLarge.reason === 'too-large' && re.tooLarge.stage === 'preflight',
+    `${re.down.w}×${re.down.h} scale ${re.down.scale.toFixed(4)}; ${JSON.stringify(re.tooLarge)}`);
+  check('S1 info.startup has scriptFetchMs, wasmCompileInitMs, firstReadyMs (worker clock) and clientInitMs; firstReady ≥ fetch+compile',
+    ['scriptFetchMs', 'scriptEvalMs', 'wasmCompileInitMs', 'fetchCompileInitMs', 'firstReadyMs', 'clientInitMs'].every((k) => Number.isFinite(su[k]) && su[k] >= 0) && su.firstReadyMs >= su.fetchCompileInitMs && su.fetchCompileInitMs >= su.wasmCompileInitMs,
+    JSON.stringify(Object.fromEntries(Object.entries(su).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(1) : v]))));
+  const tr = re.transfer || {};
+  check('S2 per-job copy/transfer: result.transferMs = toWorkerMs + toMainMs (both ≥ 0, ≤ round trip); lastJob for memory()',
+    Number.isFinite(re.transferMs) && tr.toWorkerMs >= 0 && tr.toMainMs >= 0 && Math.abs(re.transferMs - tr.toWorkerMs - tr.toMainMs) < 1e-9 && re.transferMs <= tr.roundTripMs && re.memJob && re.memJob.type === 'memory' && Number.isFinite(re.memJob.transferMs),
+    `edges 640²: ${JSON.stringify(Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(2) : v])))}; memory(): transferMs ${re.memJob && re.memJob.transferMs && re.memJob.transferMs.toFixed(2)}`);
+
+  // E4 edges: Mat accounting (0 live after 10 jobs) and fatal → restart → next edges job OK
+  const wkE = await newWorkerOf(page, () => page.evaluate(async () => { window.ce = new T.VisionClient({ url: '/workers/vision.worker.js' }); await ce.init(); }));
+  await wkE.evaluate(COUNTING_CV);
+  await page.evaluate(async () => { const img = T.makeImage(512, 4); for (let i = 0; i < 10; i++) { const r = await ce.edges(img, { low: 20 + i * 10, high: 120 + i * 10 }); r.preview.close(); } });
+  const acctE = await wkE.evaluate(() => ({ tracked: self.__acct.tracked.length, live: self.__acct.live() }));
+  check('E4 no leaked OpenCV objects after 10 edges jobs (Mat accounting in worker)', acctE.tracked >= 40 && acctE.live === 0, `tracked ${acctE.tracked}, live ${acctE.live}`);
+  await wkE.evaluate(() => { self.MSRLPipeline.edgeDetect = () => { throw 120; }; });
+  const rfE = await page.evaluate(async () => {
+    const made = __w.created; let e1 = null; try { await ce.edges(T.makeImage(256), {}); } catch (e) { e1 = { reason: e.reason, code: e.code, message: e.message }; }
+    const next = await ce.edges(T.makeImage(256, 2), {}); next.preview.close(); const out = { e1, frac: next.edgeFraction, spawned: __w.created - made, state: ce.state }; ce.dispose(); return out;
+  });
+  check("E5 edges fatal (undecodable numeric throw) → reason 'fatal', worker respawned once, next edges job OK",
+    rfE.e1 && rfE.e1.reason === 'fatal' && rfE.spawned === 1 && rfE.frac > 0 && rfE.state === 'ready', `${rfE.e1 && rfE.e1.message} | spawned ${rfE.spawned}`);
+
+  // E6 edges cancel mid-job and watchdog (same semantics as analyze)
+  const rcE = await page.evaluate(async () => {
+    const c = new T.VisionClient({ url: '/workers/vision.worker.js' }); await c.init();
+    const job = c.edges(T.makeImage(4096, 3), { maxSide: 4096, blurKsize: 31 }); await T.sleep ? T.sleep(150) : new Promise((r) => setTimeout(r, 150));
+    c.cancel(); const outcome = await job.then(() => 'resolved', (e) => e.message);
+    const next = await c.edges(T.makeImage(256), {}); next.preview.close();
+    const w = new T.VisionClient({ url: '/workers/vision.worker.js', timeoutMs: 5, timeoutPerMegapixelMs: 0 }); await w.init();
+    let wd = null; try { await w.edges(T.makeImage(4096, 3), { maxSide: 4096, blurKsize: 31 }); } catch (e) { wd = e.reason; }
+    c.dispose(); w.dispose(); return { outcome, nextOk: next.edgeFraction > 0, wd };
+  });
+  check("E6 edges cancel → 'cancelled', next edges job OK; watchdog → reason 'timeout'", rcE.outcome === 'cancelled' && rcE.nextOk && rcE.wd === 'timeout', JSON.stringify(rcE));
+
   // ---------------- D15 / Probe regression tests ----------------
   // R1 (B2) worker source never calls cv.exceptionFromPtr
   const src = fs.readFileSync(path.join(ROOT, 'workers/vision.worker.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');

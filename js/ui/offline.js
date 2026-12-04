@@ -12,7 +12,7 @@ const swSupported = () => typeof navigator !== 'undefined' && 'serviceWorker' in
 export function createConnectivity(ctx, { pill, status }) {
   const listeners = new Set();
   const state = { supported: swSupported(), registered: false, registerError: null, waiting: false, online: navigator.onLine !== false };
-  let banner = null, reloading = false, regRef = null;
+  let banner = null, regRef = null, swMod = null;
 
   const notify = () => { for (const f of [...listeners]) { try { f(state); } catch (e) { console.error(e); } } };
 
@@ -39,39 +39,25 @@ export function createConnectivity(ctx, { pill, status }) {
     status.announce('Update available. Use Reload to switch to the new version.');
   }
   function applyUpdate(reg) {
-    const w = (reg || regRef) && (reg || regRef).waiting;
-    reloading = true;
-    if (w) { try { w.postMessage('skipWaiting'); w.postMessage({ type: 'SKIP_WAITING' }); } catch { /* fall through to reload */ } }
-    // If the new worker never takes control (no controllerchange within 3 s) reload anyway: the page then loads the new files.
-    setTimeout(() => { if (reloading) location.reload(); }, 3000);
-  }
-  if (state.supported) navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
-
-  function watch(reg) {
-    if (!reg) return;
-    regRef = reg; state.registered = true; notify();
-    if (reg.waiting && navigator.serviceWorker.controller) showBanner(reg);
-    reg.addEventListener('updatefound', () => {
-      const nw = reg.installing; if (!nw) return;
-      nw.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) showBanner(reg);
-        notify();
-      });
-    });
+    const r = reg || regRef;
+    // sw-register.applyUpdate posts {type:'skipWaiting'} to the waiting worker and reloads once on controllerchange.
+    let ok = false;
+    try { ok = !!(swMod && typeof swMod.applyUpdate === 'function' && swMod.applyUpdate(r, { reload: true })); } catch { ok = false; }
+    if (!ok) location.reload();   // no waiting worker (already activated): a plain reload loads the new files
   }
 
   // ------------------------------------------------------------------------------------------ registration (Forge: js/sw-register.js)
   async function start() {
     if (!state.supported) { state.registerError = 'Service workers are not available in this browser or context.'; notify(); return; }
     try {
-      const mod = await import('./../sw-register.js');
-      const fn = mod.registerServiceWorker || mod.register || mod.registerSW || mod.default;
-      if (typeof fn === 'function') {
-        const reg = await fn({ onUpdate: reg => showBanner(reg), onUpdateAvailable: reg => showBanner(reg), onOffline: () => {}, onError: e => { state.registerError = String(e && e.message || e); notify(); } });
-        if (reg && typeof reg.addEventListener === 'function') watch(reg);
-      }
+      swMod = await import('../sw-register.js');
+      const reg = await swMod.registerServiceWorker({
+        onUpdate: r => { regRef = r; showBanner(r); },
+        onReady: info => { state.swInfo = info || null; notify(); },
+        onError: e => { state.registerError = String(e && e.message || e); notify(); },
+      });
+      if (reg) { regRef = reg; state.registered = true; if (reg.waiting && navigator.serviceWorker.controller) showBanner(reg); notify(); }
     } catch (e) { state.registerError = `Service worker registration did not run: ${e && e.message ? e.message : e}`; notify(); }
-    try { watch(await navigator.serviceWorker.getRegistration()); } catch { /* ignore */ }
   }
 
   // ------------------------------------------------------------------------------------------ readiness (Archive)
@@ -93,6 +79,7 @@ export function createConnectivity(ctx, { pill, status }) {
         const names = (await caches.keys()).filter(n => n.startsWith('msrl-')).sort();
         for (const name of names) { const c = await caches.open(name); const n = (await c.keys()).length; out.caches.push({ name, files: n, version: name.slice('msrl-'.length) }); out.files += n; }
         const newest = out.caches[out.caches.length - 1]; out.version = newest ? newest.version : null;
+        try { const v = swMod && await swMod.getVersion(); if (v) { out.appVersion = v.appVersion; out.precache = v.precache; out.activeCache = v.cache; } } catch { /* worker not controlling yet */ }
         for (const rel of KEY_ASSETS) {
           const urls = [new URL(rel, document.baseURI).href]; if (rel === 'index.html') urls.push(new URL('./', document.baseURI).href);
           let found = false; for (const u of urls) { if (await caches.match(u)) { found = true; break; } }

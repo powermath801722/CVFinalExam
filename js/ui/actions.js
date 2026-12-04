@@ -50,9 +50,10 @@ export async function createSampleProject(onProgress) {
 /** Export one project as {slug}-{date}.msrl.json. Throws db errors (ExportTooLargeError, IntegrityError, …). */
 export async function exportToFile(projectId, name) {
   const [imgs, ans] = [await db.listImages(projectId), await db.listAnalyses({ projectId })];
+  const exps = typeof db.listExperiments === 'function' ? (await db.listExperiments({ projectId }).catch(() => [])).length : 0;
   const blob = await db.exportProject(projectId);
   download(blob, `${safeFileName(name)}-${dateStamp()}.msrl.json`);
-  return { images: imgs.length, analyses: ans.length, size: blob.size, text: `Exported ${plural(imgs.length, 'image')}, ${plural(ans.length, 'analysis', 'analyses')} (${fmt.bytes(blob.size)}). Keep this file — browser storage can be cleared.` };
+  return { images: imgs.length, analyses: ans.length, size: blob.size, text: `Exported ${plural(imgs.length, 'image')}, ${plural(ans.length, 'analysis', 'analyses')}${exps ? `, ${plural(exps, 'Edge Lab experiment')}` : ''} (${fmt.bytes(blob.size)}). Keep this file — browser storage can be cleared.` };
 }
 
 export async function importFromFile(file) {

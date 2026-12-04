@@ -9,6 +9,7 @@ import { importFromFile, exportToFile } from './actions.js';
 import { reproduce } from './jobs.js';
 import { exportDialog } from './view-projects.js';
 import { TROUBLESHOOTING_URL, mb } from './recovery.js';
+import { computePanel } from './compute-panel.js';
 
 export async function mount(ctx, route, root) {
   const st = ctx.status, disposers = [];
@@ -17,12 +18,13 @@ export async function mount(ctx, route, root) {
   const storageHost = h('section', { class: 'card stack', id: 'storage', 'aria-labelledby': 'ar-storage-h' });
   const exportHost = h('section', { class: 'card stack', id: 'export', 'aria-labelledby': 'ar-export-h' });
   const verifyHost = h('section', { class: 'card stack', id: 'verify', 'aria-labelledby': 'ar-verify-h' });
+  const offlineHost = h('section', { class: 'card stack', id: 'offline', 'aria-labelledby': 'ar-offline-h', 'data-testid': 'offline-readiness' });
   const recoveryHost = h('section', { class: 'card stack', id: 'recovery', 'aria-labelledby': 'ar-rec-h' });
   const resetHost = h('section', { class: 'card stack', id: 'reset', 'aria-labelledby': 'ar-reset-h' });
   const msg = h('p', { class: 'text-small', role: 'status' });
   const fileInput = h('input', { type: 'file', class: 'visually-hidden', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true', id: uid('imp') });
   const heading = (id, text) => h('h2', { class: 'card__title', id, tabindex: '-1', text });
-  root.append(ph.el, fileInput, msg, histHost, exportHost, verifyHost, storageHost, recoveryHost, resetHost);
+  root.append(ph.el, fileInput, msg, histHost, exportHost, verifyHost, storageHost, offlineHost, recoveryHost, resetHost);
 
   // ----- storage
   async function loadStorage() {
@@ -43,11 +45,13 @@ export async function mount(ctx, route, root) {
   // ----- export / import
   async function loadExport() {
     let projects; try { projects = await db.listProjects(); } catch (e) { exportHost.replaceChildren(heading('ar-export-h', 'Export and import'), errorBlock('projects', e, loadExport, ctx)); return; }
+    const expCounts = new Map();
+    if (typeof db.listExperiments === 'function') for (const p of projects) { try { const n = (await db.listExperiments({ projectId: p.id })).length; if (n) expCounts.set(p.id, n); } catch { /* shown without count */ } }
     const list = projects.length ? h('ul', { class: 'list', 'aria-label': 'Projects to export' }, projects.map(p => h('li', { class: 'list__item' },
-      h('div', { class: 'list__main' }, h('div', { class: 'list__title' }, userText(p.name, 60)), h('div', { class: 'list__meta', text: `Created ${fmt.date(p.created)}` })),
+      h('div', { class: 'list__main' }, h('div', { class: 'list__title' }, userText(p.name, 60)), h('div', { class: 'list__meta', text: `Created ${fmt.date(p.created)}${expCounts.has(p.id) ? ` · ${plural(expCounts.get(p.id), 'Edge Lab experiment')} included in the export` : ''}` })),
       actionButton('Export…', ev => exportDialog(ctx, p, ev.currentTarget, { onDone: () => loadHistory() }), 'btn btn--sm', { 'aria-label': `Export project ${cleanText(p.name, 40)}` })))) : h('p', { class: 'text-secondary', text: 'No projects in this browser yet.' });
     exportHost.replaceChildren(heading('ar-export-h', 'Export and import'),
-      h('p', { class: 'text-small', text: 'An export is one .msrl.json file holding originals, analyses, masks, validations and the audit trail, with SHA-256 hashes that are checked again on import. Packages also contain image metadata and notes: remove identifying information before sharing.' }),
+      h('p', { class: 'text-small', text: 'An export is one .msrl.json file holding originals, analyses, masks, validations, Edge Lab experiments (input copy, edge PNG, thresholds, timings) and the audit trail, with SHA-256 hashes that are checked again on import. Packages also contain image metadata and notes: remove identifying information before sharing.' }),
       list, h('div', { class: 'cluster' }, actionButton('Import a project file…', () => fileInput.click())));
   }
   fileInput.addEventListener('change', async () => {
@@ -147,9 +151,32 @@ export async function mount(ctx, route, root) {
       h('div', { class: 'cluster' }, cancelBtn, restartBtn, clearBtn), busy ? null : h('p', { class: 'field__hint', text: 'No job is running.' }),
       h('p', { class: 'text-small', text: `Engine memory (Wasm heap): ${Number.isFinite(heap) ? mb(heap) : 'not reported yet'}. It cannot shrink while the engine runs; restarting the engine releases it.` }), clearOut,
       h('p', { class: 'text-small', text: lr ? `Last engine restart: ${fmt.date(lr.time)} (${lr.reason}).` : 'Last engine restart: none in this session.' }), recMsg,
-      h('p', { class: 'text-small' }, 'More help: ', h('a', { href: TROUBLESHOOTING_URL, target: '_blank', rel: 'noopener noreferrer', text: 'Troubleshooting guide (opens in a new tab)' }), ' · ', h('a', { href: '#/troubleshooting', text: 'Troubleshooting in the app' })));
+      h('p', { class: 'text-small' }, 'More help: ', h('a', { href: TROUBLESHOOTING_URL, target: '_blank', rel: 'noopener noreferrer', text: 'Troubleshooting guide (opens in a new tab)' }), ' · ', h('a', { href: '#/troubleshooting', text: 'Troubleshooting in the app' })), how.el);
   }
   disposers.push(ctx.onStatus(() => renderRecovery()));
+  const how = computePanel(ctx, { level: 3, id: 'ar-how-h' }); disposers.push(() => how.dispose());
+
+  // ----- offline readiness (slides 2, 9, 10; D24)
+  const offMsg = h('p', { class: 'text-small', role: 'status' });
+  async function loadOffline() {
+    let r; try { r = await ctx.offline.readiness(); } catch (e) { offlineHost.replaceChildren(heading('ar-offline-h', 'Offline readiness'), errorBlock('offline readiness', e, loadOffline, ctx)); return; }
+    const yn = (b, y, n) => (b ? y : n);
+    const swLine = !r.supported ? 'Service workers are not available in this browser or context (they need https or localhost), so the app cannot be reopened offline here.'
+      : r.active ? `Service worker: active${r.controlled ? ' and controlling this page' : ' (it will control the page after the next reload)'}. Scope ${r.scope || '—'}.`
+      : r.registered ? `Service worker: registered but not active yet (${r.installing ? 'installing' : r.waiting ? 'update waiting' : 'waiting'}). Reload once it has finished.`
+      : `Service worker: not registered${r.registerError ? ` (${cleanText(r.registerError, 140)})` : ''}.`;
+    const cacheLine = !r.cacheApi ? 'The Cache API is not available here.' : r.caches.length ? `Cache: ${plural(r.files, 'file')} cached in ${r.caches.map(c => c.name).join(', ')}. App version ${r.appVersion || r.version || 'unknown'}${r.precache ? `; ${r.precache} files are on the precache list` : ''}.` : 'Cache: empty. Visit the app once while online so the code can be cached.';
+    const ready = r.active && r.files > 0 && r.assets.every(a => a.cached);
+    mountNodes(offlineHost, heading('ar-offline-h', 'Offline readiness'),
+      h('p', { class: 'text-small', text: 'Initial delivery may be online. Offline needs cached dependencies: the page, scripts, the worker and the OpenCV.js WebAssembly build are kept by a service worker (Cache API, cache first). Your projects and experiments are in IndexedDB and need no network.' }),
+      h('p', { class: `callout ${ready ? 'callout--success' : 'callout--warning'}`, role: 'status', 'data-testid': 'offline-verdict', text: ready ? 'Ready: this app can be reopened offline from the cached copy.' : 'Not ready yet: see the lines below. A first online visit and one reload are normally enough.' }),
+      h('ul', { class: 'list-plain' }, h('li', { 'data-testid': 'offline-sw', text: swLine }), h('li', { 'data-testid': 'offline-cache', text: cacheLine }),
+        h('li', { text: `Connection now: ${yn(r.online, 'online', 'offline (working from the cached copy)')}.` })),
+      r.assets.length ? dataTable({ caption: 'Key files in the cache', label: 'Cached key files', columns: [{ key: 'path', label: 'File' }, { key: 'cached', label: 'In cache', fmt: v => (v ? 'Yes' : 'No') }], rows: r.assets }).el : null,
+      r.waiting ? h('p', { class: 'text-small', text: 'An update is waiting. Use Reload in the banner to switch to it.' }) : null,
+      h('div', { class: 'cluster' }, actionButton('Check again', async () => { offMsg.textContent = 'Checking…'; await loadOffline(); offMsg.textContent = 'Checked.'; })), offMsg);
+  }
+  disposers.push(ctx.offline.onChange(() => { loadOffline(); }));
 
   // ----- reset (docs/ux-flows.md §8.4)
   const resetNote = h('p', { class: 'text-small', role: 'status' });
@@ -203,6 +230,6 @@ export async function mount(ctx, route, root) {
   }
 
   renderRecovery();
-  await Promise.all([loadStorage(), loadExport(), loadHistory()]);
+  await Promise.all([loadStorage(), loadExport(), loadHistory(), loadOffline()]);
   return { title: 'Archive', crumbs: [{ label: 'Projects', href: '#/' }, { label: 'Archive' }], dispose() { disposers.forEach(f => f()); } };
 }

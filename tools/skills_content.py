@@ -13,7 +13,7 @@ verify="Reviewer re-runs at least one cited command or follows one link per docu
 src="docs/19b-citation-verification-log.md; docs/team-protocol.md", ex="`Otsu (1979) [E] maximises between-class variance; measured threshold on sample A = 87 (node tests/vision.test.mjs).`")
 S["opencv-js"] = dict(when="Any code that calls `cv.*`.",
 proc="""1. Load once per worker: `importScripts('../vendor/opencv-4.12.0/opencv.js')`; await readiness (Promise or onRuntimeInitialized).
-2. Never use `cv.imread/imshow` in workers (DOM). Use `cv.matFromImageData(imageData)` and return typed arrays.
+2. `cv.imread/imshow` throw ReferenceError in a worker as shipped (DOM type checks, docs/13 "Edge Lab"). Analysis uses `cv.matFromImageData(imageData)` and returns typed arrays; the Edge Lab (`edgeDetect`, D22) calls them on OffscreenCanvas only through its call-scoped `withCanvasShims`. Do not install those shims globally.
 3. Wrap each function body in a scope: `const t = scope(); try { const a = t(new cv.Mat()); ... } finally { t.free(); }`.
 4. Check availability against `docs/13-opencvjs-reference.md` (e.g. `new cv.CLAHE(clip, size)`; no `createCLAHE`, no NL-means).
 5. `distanceTransform` returns 32F. `cv.watershed` needs 8UC3 + 32SC1 markers, but the app does not call it: instance separation is the in-mask priority flood in `watershedStage` (D12).

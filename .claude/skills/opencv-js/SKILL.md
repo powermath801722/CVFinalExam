@@ -12,7 +12,7 @@ Any code that calls `cv.*`.
 
 ## Procedure
 1. Load once per worker: `importScripts('../vendor/opencv-4.12.0/opencv.js')`; await readiness (Promise or onRuntimeInitialized).
-2. Never use `cv.imread/imshow` in workers (DOM). Use `cv.matFromImageData(imageData)` and return typed arrays.
+2. `cv.imread/imshow` throw ReferenceError in a worker as shipped (DOM type checks, docs/13 "Edge Lab"). Analysis uses `cv.matFromImageData(imageData)` and returns typed arrays; the Edge Lab (`edgeDetect`, D22) calls them on OffscreenCanvas only through its call-scoped `withCanvasShims`. Do not install those shims globally.
 3. Wrap each function body in a scope: `const t = scope(); try { const a = t(new cv.Mat()); ... } finally { t.free(); }`.
 4. Check availability against `docs/13-opencvjs-reference.md` (e.g. `new cv.CLAHE(clip, size)`; no `createCLAHE`, no NL-means).
 5. `distanceTransform` returns 32F. `cv.watershed` needs 8UC3 + 32SC1 markers, but the app does not call it: instance separation is the in-mask priority flood in `watershedStage` (D12).

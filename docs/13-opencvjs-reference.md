@@ -32,7 +32,7 @@ async function ready() {
 ## Availability table (measured)
 | Function | Present | Notes |
 |---|---|---|
-| imread / imshow | ✔ | DOM-dependent → **not usable in a worker**; use `cv.matFromImageData` and return `ImageData` |
+| imread / imshow | ✔ | DOM type checks → **throw ReferenceError in a worker as shipped**; usable there only through `edgeDetect`'s scoped shims (see "Edge Lab" below). `analyze` uses `cv.matFromImageData` |
 | matFromImageData, matFromArray, MatVector | ✔ | |
 | cvtColor, split, merge | ✔ | |
 | GaussianBlur, medianBlur, blur, bilateralFilter | ✔ | bilateral: 8UC1/8UC3 only |
@@ -77,3 +77,43 @@ rgba = matFromImageData(img) → channel(gray/R/G/B/max) → [invert] → [topha
 | **`mat.clone()` does NOT copy pixels.** It is embind's generic `ClassHandle.clone`: it returns a second JS handle to the same `cv::Mat` (same `data` pointer), so writing to the "clone", e.g. by in-place `erode`, changes the source. Measured: identical `data.byteOffset`, and a write through the clone is visible in the source | Use `src.copyTo(dst)` (verified deep: different pointer, source unchanged). `mat.mat_clone()` also exists but was not verified here. `pipeline.js` uses a `deepCopy()` helper |
 | `bilateralFilter` cost explodes for a large window with small `sigmaSpace` (2048², 8UC1, Node): d=21 σ=1 2.1 s; d=25 σ=1 5.1 s; d=29 σ=1 25.2 s; d=31 σ=1 37.5–38.1 s; but d=31 σ=5 or σ=20 4.9 s. Cause not verified [H: denormal-float arithmetic on the vanishing spatial weights] | `pipeline.js` clamps `denoise.ksize` to ≤ 21 when the method is bilateral |
 | `cv.erode`/`cv.dilate` work in place (`src === dst`) with the 3-argument overload; default border = `morphologyDefaultBorderValue` (neutral) | Used by the octagon top-hat (D13): exact ellipse r=25 6.9 s → octagon 0.37 s at 2048²; r=250 4.7 s (exact: 572 s, Probe). M9 QC (D17) uses a 'regular' octagon (round(r(√2−1)) square steps spread evenly) because it approximates the disc better: max \|ΔNU\| vs ellipse reference 0.0097 vs 0.0211 alternating (m9_conformance.mjs, synthetic tuning seeds 21–23) |
+
+## Edge Lab: `cv.imread` / `cv.imshow` with OffscreenCanvas in a Web Worker (D22, pipeline 1.2.0; measured by Iris, 2026-12-04)
+
+**What the vendored code does** [measured: `grep -o 'Module\["imread"\]=function.\{0,900\}' vendor/opencv-4.12.0/opencv.js`, same for `imshow`]:
+* `cv.imread(src)` evaluates `src instanceof HTMLImageElement` **first**, then `src instanceof HTMLCanvasElement || src instanceof
+  OffscreenCanvas`, then `getContext("2d").getImageData(...)` → `cv.matFromImageData`. OffscreenCanvas is accepted in principle,
+  but in a worker the first check already throws, because `HTMLImageElement` is not defined there.
+* `cv.imshow(dst, mat)` accepts only `dst instanceof HTMLCanvasElement` (OffscreenCanvas is **not** listed), converts to 8U RGBA
+  (`GRAY2RGBA` for 8UC1), then `getContext("2d")`, sets `width`/`height`, and calls `putImageData`; its temporary Mat is deleted inside.
+
+**Measured in Chromium 158.0.8127.36 (Playwright, dedicated worker, `node tests/edges.browser.mjs`, synthetic images):**
+| Call (worker, no shims) | Result |
+|---|---|
+| `cv.imread(new OffscreenCanvas(96, 80))` | `ReferenceError: HTMLImageElement is not defined` |
+| `cv.imshow(new OffscreenCanvas(1, 1), mat)` | `ReferenceError: HTMLCanvasElement is not defined` |
+| Main thread `cv.imshow(OffscreenCanvas, mat)` | `Error: Please input the valid canvas element or id.` |
+| Main thread `cv.imread` / `cv.imshow` with `HTMLCanvasElement` | work |
+
+**How `edgeDetect` makes the five named calls work in the worker** (`withCanvasShims` in `js/vision/pipeline.js`): for the
+duration of the synchronous `cv.imread` / `cv.imshow` call only, and only if the global is **undefined**, it defines
+`HTMLImageElement` (a class that matches nothing) and `HTMLCanvasElement` (a class whose `Symbol.hasInstance` matches
+`OffscreenCanvas` instances), and deletes both in `finally`. Nothing is installed on the main thread (the DOM classes exist), and
+OpenCV.js itself is not patched. Measured (same run): `io = {read: 'cv.imread', show: 'cv.imshow'}`, no fallback notes; edges
+identical to the `{data, width, height}` path; the output OffscreenCanvas pixels equal the edge map; both globals are
+`undefined` again afterwards; Mat accounting in the worker 0 live of 4 tracked; `transferToImageBitmap()` of the output works (preview).
+**Fallback** (kept, tested in Node and on the main thread): if `cv.imread` / `cv.imshow` throw a JS `ReferenceError`/`TypeError`/
+"valid canvas" error, `edgeDetect` reads with `getContext('2d').getImageData` + `cv.matFromImageData`, draws with
+`createImageData` + `putImageData` (same pixels as `cv.imshow`: grey→RGBA, alpha 255), records `io.read`/`io.show` accordingly,
+and adds a note. OpenCV (numeric) exceptions are never swallowed. The main-thread OffscreenCanvas output case takes this fallback.
+
+**Other Edge Lab facts** [measured, synthetic, OpenCV.js 4.12.0, Node v22.23.5 unless noted]:
+| Fact | Consequence |
+|---|---|
+| `cv.Canny(img, e, 150, 50, …)` is bit-identical to `cv.Canny(img, e, 50, 150, …)` | Matches the docs [D]: the smaller threshold links, the larger seeds. `normalizeEdgeOptions` still swaps and adds a note so the stored thresholds read low ≤ high |
+| `cv.GaussianBlur(src, dst, Size(1,1), σ)` is bit-identical to `src` for σ = 0, 3, 10 | `blurKsize: 1` = no blur, but the call is still made (five named steps) |
+| Constant image (0, 128, 255) → 0 edge pixels, even with low = high = 0 | Edge count 0 is a valid result, not an error |
+| White 30×30 square (x 30–59, y 20–49) on black, `blurKsize 1`: 116 edge pixels (= 4·30 − 4, a closed 1-px ring) at x = 29 and 59, y = 19 and 49 (L1 and L2) | The ring sits on the **lower-coordinate pixel** of each step pair (left/top: outside pixel; right/bottom: inside pixel), so edge maps are offset by ½ px in each axis. Edge maps are not mask outlines |
+| Noisy disc (128², default options): L1 216 vs L2 216 edge pixels, 10 differ | `L2gradient` changes which pixels pass hysteresis near threshold, not the overall picture |
+| 2048² synthetic, default options, Node, median of 5: read 1.87, cvtColor 4.54, blur 13.07, canny 41.62, total 61.75 ms | Canny dominates; single-threaded build |
+| 1024×768 synthetic in a Chromium worker (single run, via `cv.imread`/`cv.imshow`): read 4.8, cvtColor 2.6, blur 4.2, canny 11.7, show 6.7, total 30 ms | One run, not a benchmark; `performance.now()` in workers is coarsened (0.1 ms steps seen) |

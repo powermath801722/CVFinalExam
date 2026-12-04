@@ -13,6 +13,16 @@
 //   cancel():  processing → cancelled → recovering → ready
 //   watchdog:  processing → recovering {reason:'timeout'} → ready
 //   crash:     → error {message} (worker discarded; the next call respawns it)
+//
+// Masterclass additions (D21/D22, docs/architecture.md §7.2):
+//   edges(source, opts, { onProgress, transfer }) -> Promise<{edges: Uint8Array (w·h, 0/255), width, height, scale, edgeFraction,
+//     timings, opts, preview: ImageBitmap (cv.imshow output; caller closes it), previewVia, transferMs, transfer}>
+//   info.startup = { scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs, pipelineLoadMs, firstReadyMs,
+//     workerBootMs, importScriptsMs, opencvTransferSize, opencvFromServiceWorker  (worker clock, ms since worker creation),
+//     clientInitMs (main thread: new Worker → ready received) }
+//   Per job (slide 5 "copies cost time"): result.transferMs = toWorkerMs + toMainMs for analyze and edges results, and
+//   result.transfer = { prepareMs, postCallMs, toWorkerMs, decodeMs, toMainMs, transferMs, roundTripMs }; client.lastJob holds the
+//   same for every job type (incl. qc/memory). toWorkerMs/toMainMs compare performance.timeOrigin + now() across threads.
 
 const ERR = (message, reason, extra) => Object.assign(new Error(message), { reason }, extra || {});
 
@@ -87,6 +97,7 @@ export class VisionClient {
     this._epoch = 0;             // bumps on every terminate; stale callbacks compare against it
     this._recoverScheduled = false;
     this._disposed = false;
+    this.lastJob = null;         // { type, prepareMs, postCallMs, toWorkerMs, decodeMs, toMainMs, transferMs, roundTripMs }
   }
 
   // ---------------- public API ----------------
@@ -97,6 +108,7 @@ export class VisionClient {
     this._setState(this.state === 'recovering' ? 'recovering' : 'loading');
     const p = new Promise((resolve, reject) => {
       let w;
+      const tSpawn = performance.now();
       try { w = this._spawn(); } catch (e) {
         this._setState('error', { message: String(e && e.message || e) });
         reject(ERR('Could not start worker: ' + (e && e.message || e), 'spawn'));
@@ -116,7 +128,9 @@ export class VisionClient {
       this._pending.set(id, {
         kind: 'init', timer,
         resolve: (msg) => {
-          this.info = { opencv: msg.opencv, pipelineVersion: msg.pipelineVersion, heap: msg.heap };
+          const startup = msg.startup && typeof msg.startup === 'object' ? { ...msg.startup } : {};
+          startup.clientInitMs = performance.now() - tSpawn;
+          this.info = { opencv: msg.opencv, pipelineVersion: msg.pipelineVersion, heap: msg.heap, startup };
           this._noteHeap(msg.heap);
           this._setState('ready', { ...this.info });
           resolve(this.info);
@@ -125,7 +139,7 @@ export class VisionClient {
         reject: fail,
         rawReject: reject,             // used by cancel/crash, which already killed the worker
       });
-      w.postMessage({ id, type: 'init' });
+      w.postMessage({ id, type: 'init', sentAt: absNow() });
     });
     this._initPromise = p;
     p.catch(() => { if (this._initPromise === p) this._initPromise = null; });
@@ -138,6 +152,12 @@ export class VisionClient {
 
   qc(source, config, { transfer = false } = {}) {
     return this._enqueue('qc', source, config, null, transfer);
+  }
+
+  /** Edge Lab (D22): imread(OffscreenCanvas) → cvtColor → GaussianBlur → Canny → imshow, in the worker. Same pre-flight,
+   *  watchdog, cancel and fatal semantics as analyze(). The resolved preview ImageBitmap belongs to the caller (close() it). */
+  edges(source, opts, { onProgress, transfer = false } = {}) {
+    return this._enqueue('edges', source, opts, onProgress, transfer);
   }
 
   memory() {
@@ -196,6 +216,7 @@ export class VisionClient {
 
   _onMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
+    const recvAt = absNow();
     if (typeof msg.heap === 'number') this._noteHeap(msg.heap);
     const p = this._pending.get(msg.id);
     if (!p) return;
@@ -212,7 +233,7 @@ export class VisionClient {
         : ERR(msg.message || 'worker error', msg.code === 'too-large' ? 'too-large' : 'worker', extra));
       return;
     }
-    if (msg.type === 'ready' || msg.type === 'result') { p.resolve(msg); return; }
+    if (msg.type === 'ready' || msg.type === 'result') { msg.recvAt = recvAt; p.resolve(msg); return; }
     p.reject(ERR('Unexpected worker message type: ' + msg.type, 'protocol'));
   }
 
@@ -225,7 +246,8 @@ export class VisionClient {
       try {
         const dims = knownDims(source);
         if (dims) job.analysis = preflight(dims.width, dims.height, maxSideOf(config), config);
-        job.payload = toPayload(source, transfer);
+        const tPrep = performance.now();
+        job.payload = toPayload(source, transfer).then((r) => { job.prepareMs = performance.now() - tPrep; return r; });
         job.payload.catch(() => {});
       } catch (e) {
         return Promise.reject(e);
@@ -270,8 +292,19 @@ export class VisionClient {
       kind: 'job', timer, onProgress: job.onProgress,
       resolve: (msg) => {
         this._finishJob(job);
+        const t = msg.timing || {};
+        const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+        const toWorkerMs = num(t.toWorkerMs), toMainMs = num(t.replyAt) === null ? null : msg.recvAt - t.replyAt;
+        const cost = { type: job.type, prepareMs: num(job.prepareMs), postCallMs: num(job.postCallMs), toWorkerMs, decodeMs: num(t.decodeMs), toMainMs,
+          transferMs: toWorkerMs === null || toMainMs === null ? null : toWorkerMs + toMainMs, roundTripMs: num(job.sentAt) === null ? null : msg.recvAt - job.sentAt };
+        this.lastJob = cost;
+        const result = msg.result;
+        if ((job.type === 'analyze' || job.type === 'edges') && result && typeof result === 'object') {
+          result.transferMs = cost.transferMs;
+          result.transfer = { ...cost };
+        }
         this._setState('ready', { heap: msg.heap, heapWarning: this.info && this.info.heapWarning || null });
-        job.resolve(msg.result);
+        job.resolve(result);
         this._pump();
       },
       reject: (e) => {
@@ -291,7 +324,12 @@ export class VisionClient {
     this._setState('processing', { stage: 'queued', pct: 0, type: job.type });
     try {
       const { width: _w, height: _h, ...wire } = payload || {};
-      this._worker.postMessage({ id, type: job.type, ...wire, config: job.config }, transfer);
+      const msg = { id, type: job.type, ...wire, config: job.config };
+      if (job.type === 'edges') msg.opts = job.config;
+      const t0 = performance.now();
+      job.sentAt = msg.sentAt = absNow();
+      this._worker.postMessage(msg, transfer);
+      job.postCallMs = performance.now() - t0;
     } catch (e) {
       clearTimeout(timer);
       this._pending.delete(id);
@@ -370,6 +408,8 @@ export class VisionClient {
 }
 
 // ---------------- helpers ----------------
+/** Cross-thread comparable clock (ms): both threads share the wall-clock base of performance.timeOrigin. */
+function absNow() { return performance.timeOrigin + performance.now(); }
 const BITMAP_OPTS = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
 function maxSideOf(config) {

@@ -7,6 +7,15 @@
  *                                                          ← {id, type:'result', result, heap}  (labels/processed buffers transferred)
  *   → {id, type:'qc', bitmap | imageData, config}          ← {id, type:'result', result: QC, heap}
  *   → {id, type:'memory'}                                  ← {id, type:'result', result: {heap}, heap}
+ *   → {id, type:'edges', bitmap | imageData | image, opts} ← {id, type:'progress', stage, pct}   (stages read, cvtColor, blur, canny, show)
+ *                                                          ← {id, type:'result', result: {edges, width, height, scale, edgeFraction,
+ *                                                             edgeCount, inputWidth, inputHeight, timings, opts, notes, io, opencv,
+ *                                                             pipelineVersion, preview: ImageBitmap, previewVia}, heap}
+ *                                                             (edges.buffer and preview transferred; D22, architecture §7.2)
+ *   Every request may carry sentAt (= performance.timeOrigin + performance.now() on the main thread, just before postMessage);
+ *   every reply to it carries timing {sentAt, recvAt, toWorkerMs, decodeMs, replyAt} for the slide-5 copy/transfer cost.
+ *   The ready reply carries startup {workerBootMs, scriptFetchMs, scriptEvalMs, wasmCompileInitMs, fetchCompileInitMs,
+ *   pipelineLoadMs, firstReadyMs, opencvTransferSize, opencvFromServiceWorker} (ms since this worker's time origin = its creation).
  *   any failure                                            ← {id, type:'error', message, stage, heap, fatal?, code?}
  * Every request receives exactly one `result`/`ready` or `error`.
  *
@@ -28,16 +37,54 @@
  */
 'use strict';
 
+/* ---------- Startup measurement (masterclass slide 5: "copies + startup cost time") ----------
+ * performance.now() in a dedicated worker counts from the worker's creation (its time origin), so:
+ *   workerBootMs       creation → this line (worker script fetched, parsed, started)
+ *   scriptEvalMs       duration of importScripts(opencv.js) minus its network/cache fetch (parse + run the 10.9 MB glue,
+ *                      incl. the base64 decode of the embedded Wasm; SINGLE_FILE build, D1)
+ *   scriptFetchMs      Resource Timing responseEnd − startTime of opencv.js (network, HTTP cache or service-worker cache)
+ *   wasmCompileInitMs  end of importScripts(opencv.js) → OpenCV runtime ready (WebAssembly compile + instantiate + Embind init;
+ *                      includes the ~ms importScripts of pipeline.js, which runs inside this interval)
+ *   fetchCompileInitMs start of importScripts(opencv.js) → runtime ready (= fetch + eval + compile/init)
+ *   firstReadyMs       creation → runtime ready (what a user waits for after the worker is spawned) */
+var T_BOOT = performance.now();
+var startup = { workerBootMs: T_BOOT };
 var loadError = null;
 var loadStage = 'load-opencv';
+var tCv0 = 0, tCv1 = 0;
 try {
+  tCv0 = performance.now();
   importScripts('../vendor/opencv-4.12.0/opencv.js');
+  tCv1 = performance.now();
   loadStage = 'load-pipeline';
+  var tP0 = performance.now();
   importScripts('../js/vision/pipeline.js');
+  startup.pipelineLoadMs = performance.now() - tP0;
   loadStage = 'init';
 } catch (e) {
   loadError = e;
 }
+(function measureScriptFetch() {
+  try {
+    var es = performance.getEntriesByType('resource').filter(function (e) { return /\/opencv\.js(\?|$)/.test(e.name); });
+    var e = es[es.length - 1];
+    if (e) {
+      startup.scriptFetchMs = e.responseEnd - e.startTime;
+      startup.opencvTransferSize = typeof e.transferSize === 'number' ? e.transferSize : null;   // 0 = from a cache
+      startup.opencvFromServiceWorker = typeof e.workerStart === 'number' ? e.workerStart > 0 : null;
+    }
+  } catch (_) {}
+  if (tCv1) {
+    var imp = tCv1 - tCv0;
+    if (typeof startup.scriptFetchMs !== 'number') startup.scriptFetchMs = null;
+    startup.scriptEvalMs = typeof startup.scriptFetchMs === 'number' ? Math.max(0, imp - startup.scriptFetchMs) : null;
+    startup.importScriptsMs = imp;
+  }
+})();
+
+/* cv.imread / cv.imshow on an OffscreenCanvas: the vendored 4.12.0 glue tests `instanceof HTMLImageElement` /
+ * `instanceof HTMLCanvasElement`, which do not exist in a worker. js/vision/pipeline.js edgeDetect installs scoped shims
+ * (withCanvasShims) for exactly those calls; this worker installs no global DOM names. */
 
 var MAX_RGBA_BYTES = 768 * 1024 * 1024;     // D15
 var MAX_FOOTPRINT_BYTES = 900 * 1000 * 1000; // D15 ("900 MB")
@@ -68,6 +115,9 @@ function whenCvReady() {
       settled = true;
       if (typeof mod.then === 'function') { try { delete mod.then; } catch (_) { mod.then = undefined; } }
       self.cv = mod;
+      var tReady = performance.now();
+      startup.firstReadyMs = tReady;
+      if (tCv1) { startup.wasmCompileInitMs = tReady - tCv1; startup.fetchCompileInitMs = tReady - tCv0; }
       resolve();
     }
     function fail(err) { if (settled) return; settled = true; reject(err instanceof Error ? err : new Error(String(err))); }
@@ -88,6 +138,9 @@ function whenCvReady() {
   });
   return cvReadyPromise;
 }
+
+// Register the readiness hooks now (not at the first 'init' message), so firstReadyMs is the real moment the runtime is ready.
+whenCvReady().catch(function () { /* reported to the first request */ });
 
 function pipeline() {
   var P = self.MSRLPipeline;
@@ -178,7 +231,7 @@ function postError(id, e, stage) {
 function tooLarge(message) { var e = new Error(message); e.code = 'too-large'; e.stage = 'preflight'; return e; }
 
 function sourceDims(msg) {
-  var src = msg.bitmap != null ? msg.bitmap : msg.imageData;
+  var src = msg.bitmap != null ? msg.bitmap : msg.imageData != null ? msg.imageData : msg.image;
   if (src == null) throw Object.assign(new Error('No image supplied (expected bitmap or imageData)'), { stage: 'decode' });
   if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) {
     if (!src.width || !src.height) throw Object.assign(new Error('ImageBitmap is empty or was already closed/detached'), { stage: 'decode' });
@@ -223,7 +276,7 @@ function toImageData(d) {
 }
 
 function closeSource(msg) {
-  var b = msg && msg.bitmap;
+  var b = msg && (msg.bitmap || msg.image);
   if (b && typeof ImageBitmap !== 'undefined' && b instanceof ImageBitmap) { try { b.close(); } catch (_) {} }
 }
 
@@ -242,6 +295,97 @@ function collectTransfer(result) {
   return out;
 }
 
+/* ---------- Copy/transfer timing (slide 5) ----------
+ * Clock: performance.timeOrigin + performance.now() on both threads (shared wall-clock base, sub-ms resolution) [D MDN
+ * Performance.timeOrigin]. toWorkerMs = worker receive − main send (structured clone/transfer + delivery); the client adds
+ * toMainMs = main receive − replyAt (clone/transfer of the result + delivery + main-thread queueing). */
+var jobTiming = {};   // id → {sentAt, recvAt, decodeMs}
+function absNow() { return performance.timeOrigin + performance.now(); }
+function timingFor(id) {
+  var t = jobTiming[id];
+  if (!t) return undefined;
+  delete jobTiming[id];
+  return { sentAt: t.sentAt, recvAt: t.recvAt, toWorkerMs: typeof t.sentAt === 'number' ? t.recvAt - t.sentAt : null, decodeMs: t.decodeMs == null ? null : t.decodeMs, replyAt: absNow() };
+}
+
+/* ---------- Edge Lab (D22): ImageBitmap / imageData → OffscreenCanvas → MSRLPipeline.edgeDetect → OffscreenCanvas preview ---------- */
+var EDGE_MAX_SIDE_DEFAULT = 2048;
+function edgeMaxSide(opts) {
+  var m = opts && opts.maxSide;
+  return typeof m === 'number' && isFinite(m) ? Math.min(4096, Math.max(64, Math.round(m))) : EDGE_MAX_SIDE_DEFAULT;
+}
+
+/** Draw the input into an OffscreenCanvas (so cv.imread reads a canvas, slide 7). Closes the bitmap. */
+function toCanvas(d) {
+  if (typeof OffscreenCanvas === 'undefined') throw Object.assign(new Error('OffscreenCanvas is not available in this browser worker'), { stage: 'decode' });
+  var canvas = new OffscreenCanvas(d.width, d.height);
+  var ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw Object.assign(new Error('OffscreenCanvas 2D context unavailable'), { stage: 'decode' });
+  if (d.bitmap) {
+    try { ctx.drawImage(d.bitmap, 0, 0); } finally { try { d.bitmap.close(); } catch (_) {} }
+  } else {
+    var px = d.data instanceof Uint8ClampedArray ? d.data : new Uint8ClampedArray(d.data.buffer, d.data.byteOffset, d.data.length);
+    ctx.putImageData(new ImageData(px, d.width, d.height), 0, 0);
+  }
+  return canvas;
+}
+
+/** Plain-data copy of opts for the reply (drops anything structured clone cannot carry, e.g. a canvas). */
+function plainOpts(o) {
+  var out = {};
+  if (!o || typeof o !== 'object') return out;
+  Object.keys(o).forEach(function (k) { var v = o[k]; if (v === null || ['number', 'string', 'boolean'].indexOf(typeof v) >= 0) out[k] = v; });
+  return out;
+}
+
+function runEdges(P, id, msg) {
+  if (typeof P.edgeDetect !== 'function') throw Object.assign(new Error('js/vision/pipeline.js has no edgeDetect (pipeline ' + P.VERSION + '); Edge Lab needs the D22 pipeline'), { stage: 'config' });
+  currentStage = 'config';
+  var opts = msg.opts || msg.config || {};
+  if (typeof opts !== 'object') throw Object.assign(new Error('edges: opts must be an object'), { stage: 'config' });
+  currentStage = 'decode';
+  var dims = sourceDims(msg);
+  currentStage = 'preflight';
+  preflight(dims.width, dims.height, edgeMaxSide(opts), 'none');   // same rule as analyze (conservative for edges)
+  currentStage = 'decode';
+  var t0 = performance.now();
+  var input = toCanvas(dims);
+  if (jobTiming[id]) jobTiming[id].decodeMs = performance.now() - t0;
+  var out = new OffscreenCanvas(1, 1);
+  currentStage = 'edges';
+  var callOpts = {};
+  Object.keys(opts).forEach(function (k) { if (k !== 'outCanvas') callOpts[k] = opts[k]; });
+  callOpts.outCanvas = out;   // §7.1: edgeDetect calls cv.imshow(outCanvas, edges)
+  var res = P.edgeDetect(self.cv, input, callOpts, onProgressFor(id));
+  input.width = input.height = 0;   // release the input canvas backing store now
+  if (!res || !res.edges || !res.width || !res.height) throw Object.assign(new Error('edgeDetect returned no edges'), { stage: 'edges' });
+  currentStage = 'transfer';
+  var previewVia = res.io && res.io.show ? res.io.show : 'cv.imshow';
+  if (out.width !== res.width || out.height !== res.height) {
+    // edgeDetect did not cv.imshow into our canvas (contract variant): render the 0/255 edges without Wasm.
+    previewVia = 'putImageData (worker fallback)';
+    out.width = res.width; out.height = res.height;
+    var n = res.width * res.height, rgba = new Uint8ClampedArray(n * 4), e = res.edges;
+    for (var i = 0; i < n; i++) { var v = e[i]; rgba[4 * i] = rgba[4 * i + 1] = rgba[4 * i + 2] = v; rgba[4 * i + 3] = 255; }
+    out.getContext('2d').putImageData(new ImageData(rgba, res.width, res.height), 0, 0);
+  }
+  var preview = out.transferToImageBitmap();
+  var edges = res.edges;
+  var heapBuf = self.cv && self.cv.HEAPU8 ? self.cv.HEAPU8.buffer : null;
+  if (!ArrayBuffer.isView(edges)) edges = new Uint8Array(edges);
+  if (edges.buffer === heapBuf || edges.byteOffset !== 0 || edges.byteLength !== edges.buffer.byteLength) edges = edges.slice();
+  var result = { edges: edges, width: res.width, height: res.height, scale: res.scale, edgeFraction: res.edgeFraction,
+    edgeCount: res.edgeCount, inputWidth: res.inputWidth, inputHeight: res.inputHeight, timings: res.timings,
+    opts: plainOpts(res.opts), notes: Array.isArray(res.notes) ? res.notes.map(String) : [], io: plainOpts(res.io),
+    opencv: res.opencv, pipelineVersion: res.pipelineVersion, preview: preview, previewVia: previewVia };
+  try {
+    post({ id: id, type: 'result', result: result, heap: heapBytes(), timing: timingFor(id) }, [edges.buffer, preview]);
+  } catch (err) {
+    try { preview.close(); } catch (_) {}
+    postError(id, new Error('Could not send result: ' + classify(err).message), 'transfer');
+  }
+}
+
 /* ---------- Handlers ---------- */
 function onProgressFor(id) {
   return function (stage, pct) {
@@ -252,7 +396,7 @@ function onProgressFor(id) {
   };
 }
 
-function prepareImage(P, msg) {
+function prepareImage(P, msg, id) {
   currentStage = 'config';
   var cfg = P.normalizeConfig(msg.config || {});       // pure JS; throws readable errors
   currentStage = 'decode';
@@ -260,7 +404,10 @@ function prepareImage(P, msg) {
   currentStage = 'preflight';
   preflight(dims.width, dims.height, cfg.maxSide, cfg.background && cfg.background.method);
   currentStage = 'decode';
-  return { cfg: cfg, img: toImageData(dims) };
+  var t0 = performance.now();
+  var img = toImageData(dims);
+  if (jobTiming[id]) jobTiming[id].decodeMs = performance.now() - t0;
+  return { cfg: cfg, img: img };
 }
 
 function handle(msg) {
@@ -275,30 +422,33 @@ function handle(msg) {
     }
     switch (type) {
       case 'init':
-        post({ id: id, type: 'ready', opencv: opencvVersion(), pipelineVersion: P.VERSION, heap: heapBytes() });
+        post({ id: id, type: 'ready', opencv: opencvVersion(), pipelineVersion: P.VERSION, heap: heapBytes(), startup: startup, timing: timingFor(id) });
         return;
       case 'analyze': {
-        var a = prepareImage(P, msg);
+        var a = prepareImage(P, msg, id);
         currentStage = 'analyze';
         var result = P.analyze(self.cv, a.img, a.cfg, onProgressFor(id));
         currentStage = 'transfer';
         var transfer = collectTransfer(result);
         try {
-          post({ id: id, type: 'result', result: result, heap: heapBytes() }, transfer);
+          post({ id: id, type: 'result', result: result, heap: heapBytes(), timing: timingFor(id) }, transfer);
         } catch (e) {
           postError(id, new Error('Could not send result: ' + classify(e).message), 'transfer');
         }
         return;
       }
       case 'qc': {
-        var q = prepareImage(P, msg);
+        var q = prepareImage(P, msg, id);
         currentStage = 'qc';
         var qc = P.qualityMetrics(self.cv, q.img, q.cfg);
-        post({ id: id, type: 'result', result: qc, heap: heapBytes() });
+        post({ id: id, type: 'result', result: qc, heap: heapBytes(), timing: timingFor(id) });
         return;
       }
       case 'memory':
-        post({ id: id, type: 'result', result: { heap: heapBytes(), poisoned: !!poisoned }, heap: heapBytes() });
+        post({ id: id, type: 'result', result: { heap: heapBytes(), poisoned: !!poisoned }, heap: heapBytes(), timing: timingFor(id) });
+        return;
+      case 'edges':
+        runEdges(P, id, msg);
         return;
       default:
         throw new Error('Unknown request type: ' + type);
@@ -314,13 +464,14 @@ function handle(msg) {
       return;
     }
     postError(id, e, stage);
-  }).then(function () { currentStage = 'idle'; });
+  }).then(function () { currentStage = 'idle'; delete jobTiming[id]; });
 }
 
 var queue = Promise.resolve();
 self.onmessage = function (ev) {
   var msg = ev.data;
   if (!msg || typeof msg !== 'object') return;
+  jobTiming[msg.id] = { sentAt: typeof msg.sentAt === 'number' ? msg.sentAt : null, recvAt: absNow(), decodeMs: null };
   queue = queue.then(function () { return handle(msg); }).catch(function (e) {
     // Last resort (e.g. postMessage itself threw): still answer the request exactly once if we can.
     try { post({ id: msg.id, type: 'error', message: 'Worker internal error: ' + (e && e.message || e), stage: 'internal', fatal: true, code: 'internal' }); } catch (_) {}

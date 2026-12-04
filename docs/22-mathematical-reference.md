@@ -11,6 +11,50 @@
 * Laplacian: `∇²I = ∂²I/∂x² + ∂²I/∂y²`; 3×3 kernel `[[0,1,0],[1,−4,1],[0,1,0]]`.
 * Bilateral: `I'(p) = (1/W) Σ_q G_σs(‖p−q‖) G_σr(|I_p − I_q|) I_q`.
 
+## Edge detection: Gaussian blur + Canny (Edge Lab, `edgeDetect`, D22)
+Sources: [D] OpenCV 4.13.0 reference, `cv::Canny` (https://docs.opencv.org/4.13.0/dd/d1a/group__imgproc__feature.html) and
+`cv::GaussianBlur` / `cv::getGaussianKernel` / `cv::Sobel` (https://docs.opencv.org/4.13.0/d4/d86/group__imgproc__filter.html),
+both opened 2026-12-04; [E] Gonzalez & Woods [47] (textbook treatment of gradient operators and the Canny detector).
+**[U] Canny's original paper (1986) is not in docs/19 or knowledge/SOURCES.md**; the OpenCV page cites it, but it is not listed or
+verified here, so no bibliographic details are given. Pipeline: `I (RGBA) → Y = 0.299R + 0.587G + 0.114B → [INTER_AREA
+downscale to maxSide] → G_σ * Y → Canny(low, high, aperture 3, L1|L2)`. All numbers below are [measured, synthetic] in OpenCV.js
+4.12.0 unless marked otherwise (`node --test tests/edges.test.mjs`, docs/13 "Edge Lab").
+
+1. **Gaussian smoothing.** `S = G_σ * Y`, with the separable kernel `G_i = α·exp(−(i − (k−1)/2)² / 2σ²)`, `i = 0…k−1`, α
+   normalising `Σ G_i = 1` [D]. The Edge Lab passes an explicit odd `k = blurKsize` (1–31). With `blurSigma = 0`, OpenCV derives
+   `σ = 0.3·((k − 1)/2 − 1) + 0.8` [D], so k = 3 → σ = 0.8, k = 5 → σ = 1.1, k = 7 → σ = 1.4. A 1×1 kernel is the identity
+   (measured bit-exact for σ = 0, 3, 10), so `blurKsize 1` means "no blur". Smoothing lowers noise variance before
+   differentiation (measured: noisy discs, noise SD ≈ 20, 5554 edge pixels at k = 1 → 592 at k = 5) but also lowers and widens
+   the gradient of real steps and can merge nearby edges.
+2. **Gradient (Sobel, 3×3).** `Gx = K_x * S`, `Gy = K_y * S` with `K_x = [[−1,0,1],[−2,0,2],[−1,0,1]]`, `K_y = K_xᵀ` [D]; the
+   Sobel kernel is itself a smoothing (1-2-1) × difference filter [D]. Scale [derived]: an ideal step of height h gives
+   `|Gx| = (1+2+1)·h = 4h` at the pixels beside it, i.e. up to 1020 for a 0→255 step. That is why the thresholds range 0–500 and
+   are in **Sobel-response units, not grey levels**.
+3. **Magnitude.** `L2gradient = false` (default): `M = |Gx| + |Gy|`; `true`: `M = √(Gx² + Gy²)` [D]. Since
+   `M_L2 ≤ M_L1 ≤ √2·M_L2` [derived], the same thresholds are slightly stricter with L2 on diagonal edges and identical on
+   axis-aligned ones. Measured: a 30×30 square gives the same 116-px ring with both; a noisy disc gives 216 vs 216 pixels with
+   10 placed differently.
+4. **Non-maximum suppression.** Direction `θ = atan2(Gy, Gx)` is quantised to 0°, 45°, 90° or 135°. A pixel survives only if
+   `M` is not smaller than its two neighbours along θ, which thins ridges to about 1 px [E, 47]. Measured consequence: the ring of
+   the square lies on the lower-coordinate pixel of each step pair (x = 29 outside / x = 59 inside for a square spanning x 30–59),
+   i.e. a ½-px offset. [H] It comes from asymmetric tie-breaking (strict > on one side, ≥ on the other) between the two equal
+   responses at an ideal step; this was not verified in the OpenCV source.
+5. **Hysteresis (double threshold).** `low ≤ high` after normalisation. Strong pixels: `M` above `high`; candidates: `M` above `low`. The
+   output is every candidate pixel connected (8-neighbourhood, through candidates) to a strong pixel. The docs [D] state that the
+   smaller threshold links and the larger seeds, and measured `Canny(…, 150, 50)` ≡ `Canny(…, 50, 150)`. Strictness [measured]:
+   a constant image yields 0 edges even with low = high = 0, so a pixel with `M = 0` is never a candidate. [U] Equality handling
+   at `M = low` or `M = high` exactly was not probed.
+6. **Monotonicity** [derived, tested]. Raising `high` shrinks the seed set and raising `low` shrinks the candidate set. The
+   result (candidate components that contain a seed) can therefore only lose pixels, so the edge count is non-increasing in both
+   thresholds. Tested on a synthetic graded-contrast image for L1 and L2 (e.g. low 20: high 20 → 500 gives 5142 → 438 pixels).
+7. **Downscaling first.** INTER_AREA averages each source block (anti-aliasing) before the blur, so kernel size and thresholds act
+   on the downscaled image. Edge counts and `edgeFraction = #edge / (w·h)` are only comparable between runs with the same
+   `maxSide`, blur and thresholds (they are stored with every experiment).
+
+**Interpretation.** An edge pixel marks a local intensity gradient above a threshold: a clue, not an object boundary. Illumination,
+focus, noise, staining and blur all change `M`, and `edgeFraction` is a property of the image plus the parameters, not of the
+biology ("Edges are clues, not understanding", masterclass slide 6).
+
 ## Histograms
 * Equalisation `T(k) = round((L−1) Σ_{j≤k} p_j)`.
 * CLAHE clip: excess above `β = clip · (tile pixels / L)` redistributed uniformly.
