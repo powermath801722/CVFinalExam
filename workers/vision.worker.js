@@ -11,7 +11,7 @@
  *                                                          ← {id, type:'result', result: {edges, width, height, scale, edgeFraction,
  *                                                             edgeCount, inputWidth, inputHeight, timings, opts, notes, io, opencv,
  *                                                             pipelineVersion, preview: ImageBitmap, previewVia, steps?}, heap}
- *                                                             (steps optional: {imread,cvtColor,blur,canny} → {data RGBA, width, height}, buffers transferred)
+ *                                                             (steps optional: {imread,cvtColor,blur,canny} → {data RGBA, width, height, reduce}, buffers transferred)
  *                                                             (edges.buffer and preview transferred; D22, architecture §7.2)
  *   Every request may carry sentAt (= performance.timeOrigin + performance.now() on the main thread, just before postMessage);
  *   every reply to it carries timing {sentAt, recvAt, toWorkerMs, decodeMs, replyAt} for the slide-5 copy/transfer cost.
@@ -399,6 +399,7 @@ function runEdges(P, id, msg) {
     out.getContext('2d').putImageData(new ImageData(rgba, res.width, res.height), 0, 0);
   }
   var preview = out.transferToImageBitmap();
+  try {   // W1 (Iris review): close the preview on any error between here and a successful post
   var edges = res.edges;
   var heapBuf = self.cv && self.cv.HEAPU8 ? self.cv.HEAPU8.buffer : null;
   if (!ArrayBuffer.isView(edges)) edges = new Uint8Array(edges);
@@ -416,6 +417,7 @@ function runEdges(P, id, msg) {
       if (d.buffer === heapBuf || d.byteOffset !== 0 || d.byteLength !== d.buffer.byteLength || transferList.indexOf(d.buffer) >= 0) d = d.slice();
       if (!(d instanceof Uint8ClampedArray)) d = new Uint8ClampedArray(d.buffer, d.byteOffset, d.length);
       steps[k] = { data: d, width: st.width, height: st.height };
+      if (typeof st.reduce === 'string') steps[k].reduce = st.reduce;   // 'area' | 'max' | 'none' (how the thumbnail was reduced)
       transferList.push(d.buffer);
     });
   }
@@ -424,6 +426,10 @@ function runEdges(P, id, msg) {
     opts: plainOpts(res.opts), notes: Array.isArray(res.notes) ? res.notes.map(String) : [], io: plainOpts(res.io),
     opencv: res.opencv, pipelineVersion: res.pipelineVersion, preview: preview, previewVia: previewVia };
   if (steps) result.steps = steps;
+  } catch (err) {
+    try { preview.close(); } catch (_) {}
+    throw err;
+  }
   try {
     post({ id: id, type: 'result', result: result, heap: heapBytes(), timing: timingFor(id) }, transferList);
   } catch (err) {

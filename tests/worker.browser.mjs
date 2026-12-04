@@ -302,7 +302,7 @@ try {
   });
   const rs = await page.evaluate(async () => {
     const r = await cs.edges(T.makeImage(640, 5), {}); r.preview.close();
-    const steps = r.steps ? Object.fromEntries(Object.entries(r.steps).map(([k, s]) => [k, { w: s.width, h: s.height, rgba: s.data instanceof Uint8ClampedArray, len: s.data.length, own: s.data.byteOffset === 0 && s.data.byteLength === s.data.buffer.byteLength }])) : null;
+    const steps = r.steps ? Object.fromEntries(Object.entries(r.steps).map(([k, s]) => [k, { w: s.width, h: s.height, rgba: s.data instanceof Uint8ClampedArray, len: s.data.length, own: s.data.byteOffset === 0 && s.data.byteLength === s.data.buffer.byteLength, reduce: s.reduce }])) : null;
     const wide = await cs.edges(T.makeImage(900, 6), { maxSide: 900 }); wide.preview.close();
     return { steps, wideSteps: wide.steps ? Object.values(wide.steps).map((s) => [s.width, s.height]) : null };
   });
@@ -311,8 +311,8 @@ try {
     console.log("INFO  E7 step thumbnails: PENDING — this pipeline's edgeDetect returns no `steps` (Iris's change has not landed); not counted");
   } else {
     const names = ['imread', 'cvtColor', 'blur', 'canny'];
-    const ok = names.every((k) => { const s = rs.steps[k]; return s && s.rgba && s.own && Math.max(s.w, s.h) <= 160 && s.w >= 1 && s.h >= 1 && s.len === s.w * s.h * 4 && s.w === s.h; });
-    check('E7 result.steps {imread,cvtColor,blur,canny}: RGBA, w·h·4 bytes, longer side ≤ 160, square input → square thumbs; worker buffers detached (transferred)',
+    const ok = names.every((k) => { const s = rs.steps[k]; return s && s.rgba && s.own && Math.max(s.w, s.h) <= 160 && s.w >= 1 && s.h >= 1 && s.len === s.w * s.h * 4 && s.w === s.h && (k === 'canny' ? s.reduce === 'max' : s.reduce === 'area'); });
+    check('E7 result.steps {imread,cvtColor,blur,canny}: RGBA, w·h·4 bytes, longer side ≤ 160, square input → square thumbs; reduce forwarded (area / canny max); worker buffers detached (transferred)',
       ok && detached.length >= 4 && detached.every((b) => b === 0) && rs.wideSteps && rs.wideSteps.every(([w, h]) => Math.max(w, h) <= 160),
       `${JSON.stringify(rs.steps)}; worker-side byteLength after post: ${detached.join(',')}`);
   }

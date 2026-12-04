@@ -60,6 +60,7 @@ export function createConnectivity(ctx, { pill, status }) {
       swMod = await import('../sw-register.js');
       const reg = await swMod.registerServiceWorker({
         onUpdate: r => { regRef = r; showBanner(r); },
+        onControllerChange: () => showBanner(regRef),   // another tab applied an update: this tab runs old code under a new worker (Iris S1)
         onReady: info => { state.swInfo = info || null; notify(); },
         onError: e => { state.registerError = String(e && e.message || e); notify(); },
       });

@@ -7,6 +7,12 @@
 //     onReady({ appVersion, cache, precache } | null)   the active service worker controls the page (offline-ready)
 //     onOffline() / onOnline()  window offline/online events; onOffline() is also called at start when navigator.onLine is false
 //     onError(error)          registration failed; the app keeps working online-only. Resolves null, never rejects.
+//     onControllerChange({ initiatedHere, scriptURL })   a NEW service worker took control of this page after it was already
+//                             controlled — in EVERY open tab, not only the one that clicked Reload (Iris review S1). The other
+//                             tabs still run old modules while lazy imports and a respawned worker would load new files, so the
+//                             UI should prompt "The app was updated in another tab — Reload" (or reload when idle).
+//                             initiatedHere is true when applyUpdate() was called in this tab (which reloads by itself).
+//                             Not called for the first install's clients.claim() (the page had no controller before).
 //   applyUpdate(registration, { reload = true }) -> boolean   posts 'skipWaiting' to the waiting worker; reloads once on
 //                             controllerchange (only after this call, so the first install's clients.claim() never reloads)
 //   checkForUpdate(registration) -> Promise                    registration.update(), errors swallowed (offline)
@@ -19,13 +25,22 @@
 const supported = () => typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof window !== 'undefined' && window.isSecureContext !== false;
 const call = (fn, ...a) => { if (typeof fn === 'function') { try { fn(...a); } catch (e) { console.error('sw-register callback threw', e); } } };
 
-export async function registerServiceWorker({ onUpdate, onOffline, onOnline, onReady, onError, url = 'sw.js', scope = './' } = {}) {
+export async function registerServiceWorker({ onUpdate, onOffline, onOnline, onReady, onError, onControllerChange, url = 'sw.js', scope = './' } = {}) {
   if (typeof window !== 'undefined') {
     window.addEventListener('offline', () => call(onOffline));
     window.addEventListener('online', () => call(onOnline));
     if (typeof navigator !== 'undefined' && navigator.onLine === false) call(onOffline);
   }
   if (!supported()) { call(onError, new Error('Service workers are not available (needs a secure context: https or localhost).')); return null; }
+  // S1: watch for a change of controller in every tab. The first claim (no controller before) is not an update.
+  let controlled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const was = controlled;
+    controlled = true;
+    if (!was) return;
+    const ctl = navigator.serviceWorker.controller;
+    call(onControllerChange, { initiatedHere: localUpdateRequested, scriptURL: ctl ? ctl.scriptURL : null });
+  });
   let reg;
   try {
     reg = await navigator.serviceWorker.register(url, { scope, updateViaCache: 'none' });
@@ -53,9 +68,11 @@ export async function registerServiceWorker({ onUpdate, onOffline, onOnline, onR
 }
 
 let reloadArmed = false;
+let localUpdateRequested = false;
 export function applyUpdate(registration, { reload = true } = {}) {
   const w = registration && registration.waiting;
   if (!w) return false;
+  localUpdateRequested = true;
   if (reload && !reloadArmed) {
     reloadArmed = true;
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });

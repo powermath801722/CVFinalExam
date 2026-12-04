@@ -107,6 +107,7 @@ async function runChecks() {
       if (e instanceof Skip) r = { status: 'SKIP', evidence: e.message };
       else r = { status: 'FAIL', evidence: String(e && e.message || e).split('\n')[0], detail: String(e && e.stack || e).split('\n').slice(0, 7).join('\n'), prereqFailed: bad };
     }
+    if (r.status === 'FAIL' && process.env.ACCEPT_SHOTS && pageA) { try { fs.mkdirSync(process.env.ACCEPT_SHOTS, { recursive: true }); await pageA.screenshot({ path: path.join(process.env.ACCEPT_SHOTS, `fail-${c.id}.png`) }); r.detail += '\n  page text: ' + (await pageA.locator('#view').innerText()).replace(/\s+/g, ' ').slice(0, 600); } catch { /* best effort */ } }
     r.id = c.id; r.title = c.title; r.secs = (Date.now() - t0) / 1000;
     results.set(c.id, r);
     console.log(`${r.status}  ${c.id}  ${c.title}  (${r.secs.toFixed(1)} s)\n        ${r.evidence}`);
@@ -126,8 +127,15 @@ function appOn(page) {
   const worker = () => page.workers().find(w => w.url().includes('vision.worker.js'));
   /** Click "Run analysis" and wait for THAT job's result (a progress message followed by a result, after the click) and a ready engine. */
   async function runAnalysis(timeout = 120000) {
+    await waitReady(timeout);
     const n0 = await page.evaluate(() => window.__workers.msgs.length);
-    await page.getByRole('button', { name: 'Run analysis' }).click();
+    const started = n => page.waitForFunction(k => window.__workers.msgs.slice(k).some(x => x.type === 'progress'), n, { timeout: 5000 }).then(() => true, () => false);
+    // a click swallowed by a still-settling control (focus/blur re-render) is retried once: the contract is "one analysis per call"
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.getByRole('button', { name: 'Run analysis' }).click();
+      if (await started(n0)) break;
+      if (attempt === 2) throw new Error('Run analysis did not start a worker job after 3 clicks');
+    }
     await page.waitForFunction(n => { const m = window.__workers.msgs; const i = m.findIndex((x, k) => k >= n && x.type === 'progress'); return i >= 0 && m.slice(i).some(x => x.type === 'result'); }, n0, { timeout });
     await waitReady(timeout);
     await page.locator('[data-testid="object-count"]').waitFor({ timeout });
@@ -741,7 +749,7 @@ check('A14', 'Analysis settings can be saved and reproduced (non-default config 
   await pageA.getByRole('tab', { name: 'History' }).click();
   const li2 = pageA.locator('[aria-label="Saved analyses"] li').filter({ hasText: rec.configHash.slice(0, 8) });
   await li2.getByRole('button', { name: 'Load' }).click();
-  await pageA.getByText(/^Run analysis$/).first().waitFor();
+  await pageA.waitForFunction(() => /Global threshold \+ Connected components/.test(document.querySelector('select[id^="preset"]').selectedOptions[0].textContent), null, { timeout: 15000 }).catch(() => {});
   const ctl = await pageA.evaluate(() => ({ thr: document.querySelector('input[type=number][id^="num"]') ? null : null, preset: document.querySelector('select[id^="preset"]').selectedOptions[0].textContent, vals: [...document.querySelectorAll('#view label')].filter(l => /^Threshold value/.test(l.textContent) && l.control).map(l => l.control.value) }));
   assert(/Global threshold \+ Connected components/.test(ctl.preset) && ctl.vals.includes('90'), `Load restores the saved settings into the controls: ${JSON.stringify(ctl)}`);
   await li2.getByRole('button', { name: 'Reproduce' }).click();

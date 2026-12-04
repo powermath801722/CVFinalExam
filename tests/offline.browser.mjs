@@ -14,7 +14,12 @@
 //   O6  offline: a NEW tab opens the app (and the #/edges route) from the cache
 //   O7  no request reached the server while offline
 //   U1  update: sw.js changes on the server → registration.update() → new worker WAITING, update banner shown
+//   B1  (Iris review) a sw.js edit with the SAME cache name whose precache fails (one URL → HTTP 500) must not delete the
+//       active cache: offline reload and a new tab still work; the cache still holds every entry
 //   U2  skipWaiting via the page (banner "Reload" or applyUpdate) → controllerchange → reload; only the new cache remains
+//   S1  (Iris review) a second open tab receives onControllerChange({initiatedHere:false}) when the update activates
+//   B1c negative control: the same B1 scenario with the PRE-FIX install logic deletes the live cache and breaks offline
+//       reopen (shows that B1 can fail); runs last because it damages the cache
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -39,10 +44,15 @@ const rules = parseHeaderRules(fs.readFileSync(path.join(ROOT, 'netlify.toml'), 
 const srv = createServer(SITE, rules);
 const sockets = new Set();
 let offline = false, offlineHits = [];
+const failPaths = new Set();   // URL paths answered with HTTP 500 (B1: a precache fetch that fails during an update)
 const handler = srv.listeners('request')[0];
 srv.removeAllListeners('request');
 srv.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); if (offline) s.destroy(); });
-srv.on('request', (req, res) => { if (offline) { offlineHits.push(req.url); req.socket.destroy(); return; } handler(req, res); });
+srv.on('request', (req, res) => {
+  if (offline) { offlineHits.push(req.url); req.socket.destroy(); return; }
+  if (failPaths.has(new URL(req.url, 'http://x').pathname)) { res.writeHead(500, { 'content-type': 'text/plain' }).end('injected failure'); return; }
+  handler(req, res);
+});
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${srv.address().port}`;
 const goOffline = async (ctx) => { offline = true; for (const s of sockets) s.destroy(); await ctx.setOffline(true); };
@@ -65,6 +75,17 @@ const swState = (p) => p.evaluate(async () => {
   const counts = {}; for (const k of keys) counts[k] = (await (await caches.open(k)).keys()).length;
   return { registered: !!reg, active: reg && reg.active && reg.active.state, waiting: !!(reg && reg.waiting), controlled: !!navigator.serviceWorker.controller,
     script: reg && reg.active && reg.active.scriptURL, keys, counts, title: document.title };
+});
+/** registration.update() and wait for the resulting install to finish: 'installed' (waiting) or 'redundant' (failed). */
+const updateAndSettle = (p) => p.evaluate(async () => {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const outcome = new Promise((resolve) => {
+    const watchSw = (sw) => { if (!sw) return; const f = () => { if (sw.state === 'installed' || sw.state === 'redundant' || sw.state === 'activated') resolve(sw.state); }; sw.addEventListener('statechange', f); f(); };
+    reg.addEventListener('updatefound', () => watchSw(reg.installing), { once: true });
+    setTimeout(() => resolve('no-update-found'), 30000);
+  });
+  try { await reg.update(); } catch (e) { return 'update() threw: ' + e.message; }
+  return outcome;
 });
 const appRendered = (p) => p.waitForFunction(() => { const v = document.getElementById('view'); return v && v.getAttribute('aria-busy') !== 'true' && v.textContent.trim().length > 20; }, null, { timeout: 60000 }).then(() => true, () => false);
 
@@ -158,6 +179,25 @@ try {
   // O7
   check('O7 no request reached the server while offline', offlineHits.length === 0, offlineHits.length ? offlineHits.slice(0, 5).join(', ') : '0 requests');
 
+
+  // ---------------- B1: failed update install with the SAME cache name must not delete the live cache ----------------
+  await goOnline(context);
+  const cacheBefore = (await swState(page)).counts[CACHE_V1];
+  failPaths.add('/docs/troubleshooting.md');
+  fs.writeFileSync(path.join(SITE, 'sw.js'), SW_SRC + '\n// B1 test: comment-only edit, same RELEASE and ASSET_DIGEST → same cache name\n');
+  const b1Outcome = await updateAndSettle(page);
+  failPaths.clear();
+  fs.writeFileSync(path.join(SITE, 'sw.js'), SW_SRC);   // byte-identical to the active worker again (update() becomes a no-op)
+  const sB1 = await swState(page);
+  await goOffline(context);
+  await page.reload();
+  const b1Reload = await appRendered(page);
+  const tabB = await context.newPage(); watch(tabB, 'tabB'); await tabB.goto(BASE + '/'); const b1Tab = await appRendered(tabB); await tabB.close();
+  await goOnline(context);
+  check('B1 update install with the same cache name and a failing precache (HTTP 500) → install fails, live cache kept; offline reload and new tab still work',
+    b1Outcome === 'redundant' && sB1.keys.length === 1 && sB1.keys[0] === CACHE_V1 && sB1.counts[CACHE_V1] === cacheBefore && sB1.active === 'activated' && b1Reload && b1Tab,
+    `install outcome ${b1Outcome}; cache ${CACHE_V1} ${cacheBefore} → ${sB1.counts[CACHE_V1]} entries; offline reload ${b1Reload}, new tab ${b1Tab}`);
+
   // ---------------- update flow ----------------
   await goOnline(context);
   const RELEASE2 = RELEASE.replace(/(\d+)$/, (d) => String(+d + 1));
@@ -175,6 +215,8 @@ try {
   check('U1 sw.js changed on the server → new worker installed and WAITING; old cache still serves; update banner shown',
     u1.waiting && banner && cachesWhileWaiting.includes(CACHE_V1) && cachesWhileWaiting.includes(CACHE_V2), `caches ${cachesWhileWaiting.join(', ')}; banner ${banner}`);
 
+  const tabS = await context.newPage(); watch(tabS, 'tabS'); await tabS.goto(BASE + '/'); await appRendered(tabS);
+  await tabS.evaluate(async () => { window.__cc = []; await (await import('/js/sw-register.js')).registerServiceWorker({ onControllerChange: (d) => window.__cc.push(d) }); });
   const nav = page.waitForEvent('load', { timeout: 30000 });
   let via;
   if (banner) { via = 'banner "Reload" button (js/ui/offline.js)'; await page.click('[data-testid="update-banner"] .update-banner__action'); }
@@ -186,6 +228,28 @@ try {
   check('U2 skipWaiting from the page → controllerchange → reload; new cache active, old cache deleted',
     s8.keys.length === 1 && s8.keys[0] === CACHE_V2 && s8.counts[CACHE_V2] >= PRECACHE_N && !s8.waiting && ver && ver.cache === CACHE_V2,
     `via ${via}; caches ${JSON.stringify(s8.counts)}; controller reports ${ver && ver.appVersion}`);
+  const cc = await tabS.waitForFunction(() => window.__cc && window.__cc.length > 0, null, { timeout: 15000 }).then(() => tabS.evaluate(() => window.__cc), () => tabS.evaluate(() => window.__cc));
+  check('S1 another open tab gets onControllerChange({initiatedHere:false}) when the update activates (so the UI can prompt a reload)',
+    cc.length === 1 && cc[0].initiatedHere === false && /\/sw\.js$/.test(cc[0].scriptURL || ''), JSON.stringify(cc));
+  await tabS.close();
+
+  // ---------------- B1c negative control: PRE-FIX install logic (delete the cache even if it already existed) ----------------
+  const V2_SRC = fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8');
+  const buggy = V2_SRC.replace('if (!existed) await caches.delete(CACHE);', 'await caches.delete(CACHE);') + '\n// B1c: pre-fix logic, same cache name\n';
+  const injected = buggy !== V2_SRC + '\n// B1c: pre-fix logic, same cache name\n';
+  failPaths.add('/docs/troubleshooting.md');
+  fs.writeFileSync(path.join(SITE, 'sw.js'), buggy);
+  const cOutcome = await updateAndSettle(page);
+  failPaths.clear();
+  const sC = await swState(page);
+  await goOffline(context);
+  await page.reload().catch(() => {});
+  const cReload = await appRendered(page);
+  const cTitle = await page.title().catch(() => '');
+  await goOnline(context);
+  check('B1c negative control: the pre-fix install logic in the same scenario deletes the live cache and offline reopen FAILS (the B1 check can fail)',
+    injected && cOutcome === 'redundant' && sC.keys.length === 0 && !cReload,
+    `install outcome ${cOutcome}; msrl caches after ${JSON.stringify(sC.counts)}; offline reload rendered app ${cReload} (title "${cTitle}")`);
 } catch (e) {
   check('test harness', false, e && e.stack || String(e));
 } finally {

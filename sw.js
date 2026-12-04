@@ -2,7 +2,8 @@
  * contract docs/architecture.md §7.4.
  *
  *   install   → precache every file the app needs offline (PRECACHE) into the versioned cache CACHE. Atomic: if one file
- *               fails, the new cache is deleted and the install fails (the old version keeps serving).
+ *               fails, the install fails and the cache is deleted ONLY if this install created it (Iris review B1: when the
+ *               active worker already uses a cache of the same name, deleting it would break offline reopen).
  *   activate  → delete every other 'msrl-*' cache, then clients.claim().
  *   fetch     → same-origin GET only: cache first, then network (successful basic responses are added to CACHE).
  *               Navigations: cached document (search ignored) → network → cached index.html (offline fallback).
@@ -12,7 +13,8 @@
  * swaps code under a running analysis.
  *
  * VERSION RULE (enforced by `node tools/check-sw.mjs`, which fails otherwise):
- *   ASSET_DIGEST = first 16 hex of SHA-256 over every PRECACHE path and the SHA-256 of its bytes (sw.js itself excluded).
+ *   ASSET_DIGEST = first 16 hex of SHA-256 over every PRECACHE path and the SHA-256 of its bytes, plus this file's own source
+ *   with the ASSET_DIGEST value blanked (B1: any change to sw.js logic also changes the cache name).
  *   Any change to any precached file changes the digest → check-sw FAILS until `node tools/check-sw.mjs --fix` rewrites
  *   ASSET_DIGEST and the PRECACHE block below. Because this file's bytes then change, browsers detect the update.
  *   RELEASE is the human app version; bump it (semver) for every public release. CACHE = 'msrl-' + RELEASE + '+' + digest.
@@ -125,6 +127,7 @@ function cacheable(res) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
+    const existed = await caches.has(CACHE);   // B1: a cache of this name may be the ACTIVE worker's live cache
     const cache = await caches.open(CACHE);
     try {
       await Promise.all(PRECACHE.map(async (u) => {
@@ -141,7 +144,7 @@ self.addEventListener('install', (event) => {
         await cache.put(url, await clean(res));
       }));
     } catch (e) {
-      await caches.delete(CACHE);   // never leave a half-filled cache behind; the previous version keeps control
+      if (!existed) await caches.delete(CACHE);   // never leave a half-filled NEW cache; never delete one that was already there
       throw e;
     }
   })());

@@ -163,7 +163,7 @@ export class StatusController {
     if (reason === 'too-large' || (err && err.code === 'too-large')) { const m = /(?:is|=)\s*(\d+)\s*MB/.exec(message); return ['too-large', { ...extra, message, estimateMB: m ? Number(m[1]) : null }]; }
     if (/memory|alloc|bad_alloc|out of wasm/i.test(message)) return ['oom', { ...extra, message, stage: (err && err.stage) || extra.stage }];
     if (reason === 'init-timeout' || reason === 'init-failed' || reason === 'spawn') return ['init-failed', { message }];
-    if (reason === 'crash' || reason === 'worker' || reason === 'protocol' || reason === 'post') return ['worker', { ...extra, message, stage: err && err.stage }];
+    if (reason === 'crash' || reason === 'fatal' || reason === 'worker' || reason === 'protocol' || reason === 'post') return ['worker', { ...extra, message, stage: err && err.stage }];
     if (name === 'QuotaExceededError') return ['quota', { message }];
     if (name === 'DecodeError') return ['decode', { name: extra.name }];
     if (name === 'UnsupportedImageError') return ['unsupported', { name: extra.name, what: err.what }];

@@ -10,7 +10,9 @@
 // would make the whole install fail); a precached path is not served 200 by tools/serve.mjs; ASSET_DIGEST differs from the
 // digest of the current files (the version rule: any change to a precached file must change sw.js so browsers update).
 // WARN when PRECACHE lists something the crawl did not reach and EXTRA does not name (allowed, but probably dead).
-// Digest = first 16 hex of SHA-256 over lines "<path>\0<sha256 of file bytes>\n" in PRECACHE order ('./' = index.html).
+// Digest = first 16 hex of SHA-256 over lines "<path>\0<sha256 of file bytes>\n" in PRECACHE order ('./' = index.html), then
+// "sw.js\0<sha256 of sw.js source with the ASSET_DIGEST value blanked>\n" (Iris review B1: any change to sw.js logic changes the
+// cache name too, so an update never installs into the active worker's cache).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,9 +45,13 @@ export function readPrecache(src) {
   return JSON.parse(arr[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
 }
 
-export function digestOf(list) {
+/** sw.js source with the digest value blanked (the only part of sw.js that cannot hash itself). */
+export function swSelfSource(src) { return src.replace(/const ASSET_DIGEST = '[0-9a-f]*';/, "const ASSET_DIGEST = '';"); }
+
+export function digestOf(list, swSrc) {
   const h = crypto.createHash('sha256');
   for (const rel of list) h.update(`${rel}\0${sha(fs.readFileSync(fileOf(rel)))}\n`);
+  h.update(`sw.js\0${sha(swSelfSource(swSrc ?? fs.readFileSync(SW, 'utf8')))}\n`);
   return h.digest('hex').slice(0, 16);
 }
 
@@ -68,9 +74,10 @@ async function main() {
       src = src.replace(/(\/\/ PRECACHE:BEGIN[^\n]*\n)[\s\S]*?(\/\/ PRECACHE:END)/, `$1${body}$2`);
       const missingNow = required.filter((r) => !fs.existsSync(fileOf(r)));
       if (missingNow.length) throw new Error(`cannot --fix: missing files ${missingNow.join(', ')}`);
-      src = src.replace(/const ASSET_DIGEST = '[0-9a-f]*';/, `const ASSET_DIGEST = '${digestOf(required)}';`);
+      const dg = digestOf(required, src);   // PRECACHE block already written into src; the digest value itself is blanked
+      src = src.replace(/const ASSET_DIGEST = '[0-9a-f]*';/, `const ASSET_DIGEST = '${dg}';`);
       fs.writeFileSync(SW, src);
-      console.log(`sw.js rewritten: ${required.length} PRECACHE entries, ASSET_DIGEST ${digestOf(required)}`);
+      console.log(`sw.js rewritten: ${required.length} PRECACHE entries, ASSET_DIGEST ${dg}`);
     }
 
     const precache = readPrecache(src);
@@ -98,9 +105,9 @@ async function main() {
     const declared = (/const ASSET_DIGEST = '([0-9a-f]*)';/.exec(src) || [])[1];
     const release = (/const RELEASE = '([^']*)';/.exec(src) || [])[1];
     if (!release || !/^\d+\.\d+\.\d+$/.test(release)) fail(`RELEASE '${release}' is not semver x.y.z`);
-    const actual = precache.every((r) => fs.existsSync(fileOf(r))) ? digestOf(precache) : null;
+    const actual = precache.every((r) => fs.existsSync(fileOf(r))) ? digestOf(precache, src) : null;
     if (actual && declared === actual) pass(`ASSET_DIGEST ${declared} matches the precached files → CACHE 'msrl-${release}+${declared}'`);
-    else fail(`ASSET_DIGEST ${declared} != ${actual} (a precached file changed): run node tools/check-sw.mjs --fix so browsers receive the update`);
+    else fail(`ASSET_DIGEST ${declared} != ${actual} (a precached file or sw.js itself changed): run node tools/check-sw.mjs --fix so browsers receive the update`);
 
     const swRes = await fetch(started.base + '/sw.js');
     await swRes.arrayBuffer();

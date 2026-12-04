@@ -456,7 +456,8 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     paint(stepEls[1].canvas, steps.cvtColor || steps.gray || steps.grey, 'Step 2, cv.cvtColor: grayscale');
     paint(stepEls[2].canvas, steps.blur || steps.blurred || steps.gaussianBlur, 'Step 3, cv.GaussianBlur: blurred');
     if (steps.imread) paint(stepEls[0].canvas, steps.imread, `Step 1, cv.imread: input image ${name}`);   // the engine's own thumbnails (Lumen NB5)
-    paint(stepEls[3].canvas, steps.canny || edgesCanvas, 'Step 4, cv.Canny: edge mask (thin edges thickened for display)');
+    paint(stepEls[3].canvas, steps.canny || edgesCanvas, steps.canny && steps.canny.reduce === 'max' ? 'Step 4, cv.Canny: edge mask, edges thickened for display' : 'Step 4, cv.Canny: edge mask');
+    stepEls[3].li.querySelector('.pipe__desc').textContent = steps.canny && steps.canny.reduce === 'max' ? 'edges thickened for display' : STEPS[3].desc;
     paint(stepEls[4].canvas, main, 'Step 5, cv.imshow: canvas preview');
     for (const k of ['read', 'cvtColor', 'blur', 'canny', 'show']) { const e = stepEls[order(k)]; setStep(e, 'done', msText(t[k])); }
     total.textContent = msText(t.total);
@@ -465,7 +466,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     const sum = ['read', 'cvtColor', 'blur', 'canny', 'show'].reduce((a, k) => a + (finite(t[k]) ? t[k] : 0), 0);
     extraMs.textContent = `Also counted in Total: ${EXTRA_TIMINGS.filter(([k]) => finite(t[k])).map(([k, l]) => `${l.toLowerCase()} ${msText(t[k])}`).join(' · ') || 'nothing else'}. The five steps add up to ${msText(sum)}.`;
     cur = { edges: res.edges, width: w, height: hh, scale: res.scale, maxSide: MAX_SIDE, inputWidth: res.inputWidth, inputHeight: res.inputHeight, edgeFraction: res.edgeFraction, timings: { ...t }, thresholds, fromSaved: null, transferMs: res.transferMs };
-    if (res.preview !== main) closeIf(res.preview); else closeIf(res.preview);
+    closeIf(res.preview);   // the bitmap was drawn above and is not used again: Save encodes cur.edges (the 0/255 mask), never the preview
     // [R] plateau hint (rule of thumb, not a statistical test): compare with the previous run at the same blurKsize (only blur is
     // checked, not the low:high ratio); the 15 % "still falling" cut-off is per slider move, so it depends on the step size
     const fr = res.edgeFraction;
@@ -482,7 +483,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
     if (res.dominantChannel && !noteList.some(n => /channel/i.test(n))) noteList.push(`Most signal is in the ${res.dominantChannel} channel; grey conversion weights it low, so edges may be missing.`);
     noteBox.replaceChildren(h('span', { class: 'callout__icon', 'aria-hidden': 'true' }), h('span', { class: 'callout__body', text: `Note: ${noteList.join(' ')}` })); noteBox.hidden = !noteList.length;
     runState.textContent = `Done: ${pctText(res.edgeFraction)} of pixels are edge pixels · ${msText(t.total)} compute${finite(res.transferMs) ? ` · ${msText(res.transferMs)} transfer` : ''}.`;
-    if (st.error && st.error.vars && st.error.vars.name === 'Edge Lab') st.clearError();   // a later success clears the recovered error (Wren B1)
+    if (st.error && ['worker', 'timeout', 'oom', 'init-failed', 'too-large'].includes(st.error.code)) st.clearError();   // an engine error is recovered once a job has succeeded (storage / integrity errors stay)   // a later success clears the recovered error (Wren B1)
     if (!dirty) { st.announce(`${announcePrefix}Edges computed: ${pctText(res.edgeFraction)} edge pixels.${noteList.length ? ` Note: ${noteList[0]}` : ''}`); announcePrefix = ''; }   // one announcement per run (Wren N1)
     runState.dataset.run = 'done'; updateSaveGate();
   }
