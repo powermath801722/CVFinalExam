@@ -722,10 +722,60 @@ await scenario('D26: three experiments on one large image grow the export by far
   await route(`#/edges/${iid}`); await edgeReady();
 });
 
+await scenario('How it works: nav before Learn, 3 technique cards, score numbers from summary.json, both failure cases load, no horizontal scroll at 390x844 and 320 px', async () => {
+  const summary = JSON.parse(fs.readFileSync(path.join(ROOT, 'samples', 'how-it-works', 'summary.json'), 'utf8'));
+  const navTexts = await page.locator('#main-nav .nav__link .nav__text').allInnerTexts();
+  const iHow = navTexts.findIndex(t => t.startsWith('How it works')), iLearn = navTexts.findIndex(t => t.startsWith('Learn'));
+  assert(iHow >= 0 && iHow < iLearn, `nav lists How it works before Learn (${navTexts.join(' | ')})`);
+  // keyboard: the link is a real focusable anchor and Enter opens the route
+  await route('#/'); await page.locator('#main-nav a[data-nav="howitworks"]').focus(); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash === '#/how-it-works');
+  await page.waitForSelector('[data-testid="score-objf1"], [data-testid="score-missing"]', { timeout: 15000 });
+  assert((await h1Text()) === 'How it works', 'h1 is How it works');
+  assert((await page.locator('[data-testid="technique-card"]').count()) === 3, 'three technique cards');
+  const cards = await page.locator('[data-testid="technique-card"]').allInnerTexts();
+  for (const [i, k] of [['Thresholding', 'thresholdStage'], ['Filtering', 'edgeDetect'], ['Contours', 'contourShape']].entries()) assert(cards[i].includes(k[0]) && cards[i].includes(k[1]) && cards[i].includes('js/vision/pipeline.js'), `card ${i + 1} content`);
+  assert((await page.locator('[data-testid="score-missing"]').count()) === 0, 'summary.json loaded');
+  const m = { objF1: summary.metrics.objF1.mean, exactCountImages: summary.metrics.exactCountImages };
+  const shown = id => page.locator(`[data-testid="${id}"] .metric__value`).innerText();
+  assert((await shown('score-objf1')) === m.objF1.toFixed(3), `object F1 shown ${await shown('score-objf1')} vs ${m.objF1}`);
+  assert((await shown('score-exact')).startsWith(`${m.exactCountImages} of`), 'exact-count images shown');
+  assert((await shown('score-counterror')).length > 0, 'count error shown');
+  const body = await page.locator('#view').innerText();
+  assert(/synthetic test set/i.test(body), 'synthetic caveat shown');
+  for (const n of [summary.confusion.tp, summary.confusion.fp, summary.confusion.fn]) assert(body.includes(String(n)), `confusion value ${n} shown`);
+  assert((await page.locator('[data-testid="failure-case"]').count()) === 2, 'two failure cases');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="failure-img"]')].every(i => i.complete), null, { timeout: 15000 });
+  const imgs = await page.locator('[data-testid="failure-img"]').evaluateAll(l => l.map(i => ({ w: i.naturalWidth, alt: i.alt, src: i.getAttribute('src') })));
+  assert(imgs.length === 4 && imgs.every(i => i.w > 0 && i.alt.length > 10), `4 failure images load with alt text: ${JSON.stringify(imgs)}`);
+  for (const f of summary.failures.slice(0, 2)) assert(body.includes(f.why.slice(0, 40)) && body.includes(`found ${f.found}`), 'why text and counts shown');
+  assert((await page.locator('#view a[href="#/edges"]').count()) >= 1 && (await page.locator('#view a[href="#/"]').count()) >= 1, 'try-it links');
+  for (const [w, hgt] of [[390, 844], [320, 700]]) {
+    await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(250);
+    const d = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert(d.sw <= d.cw, `no horizontal scroll at ${w} px (${d.sw} > ${d.cw})`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+await scenario('own photo: "Take a photo" inputs use accept=image/* capture=environment; a JPEG still imports through the project and Edge Lab', async () => {
+  await route(`#/project/${projectId}`);
+  assert((await page.getByRole('button', { name: 'Take a photo' }).count()) === 1, 'project view has Take a photo');
+  assert((await page.locator('[data-testid="photo-input"]').getAttribute('capture')) === 'environment' && (await page.locator('[data-testid="photo-input"]').getAttribute('accept')) === 'image/*', 'project photo input attributes');
+  const jpg = path.join(ROOT, 'samples', 'synthetic', 'jpeg-artifact_s1.jpg');
+  await page.locator('[data-testid="photo-input"]').setInputFiles(jpg);
+  await page.getByText(/Imported \d+ of 1 images?/).waitFor({ timeout: 20000 });
+  await route('#/edges');
+  assert((await page.getByRole('button', { name: 'Take a photo' }).count()) === 1, 'Edge Lab has Take a photo');
+  assert((await page.locator('[data-testid="edge-photo"]').getAttribute('capture')) === 'environment', 'edge photo input capture');
+  await page.locator('[data-testid="edge-photo"]').setInputFiles(jpg);
+  await page.waitForFunction(() => /^#\/edges\/.+/.test(location.hash), null, { timeout: 20000 });
+});
+
 await scenario('reflow at 320 px: no horizontal page scroll on any route (incl. Quantify with results)', async () => {
   const img = await imageByName('baseline_s1.png');
   await page.setViewportSize({ width: 320, height: 700 });
-  const routes = ['#/', `#/project/${projectId}`, `#/analyze/${img.id}`, `#/compare/${img.id}`, '#/edges', `#/edges/${img.id}`, `#/morphometry/${img.id}`, `#/validate/${img.id}`, `#/qc/${projectId}`, `#/quant/${projectId}`, '#/archive', '#/learn/statistics', '#/resources', '#/troubleshooting'];
+  const routes = ['#/', `#/project/${projectId}`, `#/analyze/${img.id}`, `#/compare/${img.id}`, '#/edges', `#/edges/${img.id}`, `#/morphometry/${img.id}`, `#/validate/${img.id}`, `#/qc/${projectId}`, `#/quant/${projectId}`, '#/archive', '#/how-it-works', '#/learn/statistics', '#/resources', '#/troubleshooting'];
   const bad = [];
   for (const r of routes) {
     await route('#/learn/about'); await route(r);

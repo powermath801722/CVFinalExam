@@ -135,15 +135,20 @@ export async function quickPick(ctx, file, onNote = () => {}) {
 function quickPickControl(ctx, { onNote }) {
   const input = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/png,image/jpeg', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'edge-quickpick' });
   const btn = actionButton('Quick-pick a file…', () => input.click(), 'btn');
-  input.addEventListener('change', async () => {
-    const f = input.files[0]; input.value = '';
+  const useFile = async (src, button) => {
+    const f = src.files[0]; src.value = '';
     if (!f) return;
-    btn.setAttribute('aria-busy', 'true');
+    button.setAttribute('aria-busy', 'true');
     try { const rec = await quickPick(ctx, f, onNote); onNote(`Added to the project “${EDGE_PROJECT}”. Opening…`); ctx.navigate(`#/edges/${encodeURIComponent(rec.id)}`); }
     catch (e) { onNote(`Could not use this file: ${e && e.message ? e.message : e}`); ctx.status.announce('Could not use this file.'); }
-    finally { btn.removeAttribute('aria-busy'); }
-  });
-  return { input, btn };
+    finally { button.removeAttribute('aria-busy'); }
+  };
+  input.addEventListener('change', () => useFile(input, btn));
+  // Own-photo input (camera on phones; a file chooser elsewhere). Same PNG/JPEG checks via quickPick -> importFiles.
+  const photoInput = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/*', capture: 'environment', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'edge-photo' });
+  const photoBtn = actionButton('Take a photo', () => photoInput.click(), 'btn', { 'data-testid': 'edge-take-photo' });
+  photoInput.addEventListener('change', () => useFile(photoInput, photoBtn));
+  return { input, btn, photoInput, photoBtn };
 }
 
 // ------------------------------------------------------------------------------------------------------------ saved experiments + compare
@@ -279,8 +284,8 @@ async function mountHome(ctx, root, unknownId) {
   const disposers = [], title = 'Edge Lab';
   const note = h('p', { class: 'text-small', role: 'status', 'data-testid': 'edge-note' });
   const qp = quickPickControl(ctx, { onNote: t => { note.textContent = t; } });
-  const ph = pageHeader('Edge Lab', { subtitle: 'Five OpenCV.js steps on your own image, computed in this browser: read, grayscale, blur, Canny, show. Nothing is uploaded.', actions: [qp.btn] });
-  root.append(ph.el, qp.input);
+  const ph = pageHeader('Edge Lab', { subtitle: 'Five OpenCV.js steps on your own image, computed in this browser: read, grayscale, blur, Canny, show. Nothing is uploaded.', actions: [qp.btn, qp.photoBtn] });
+  root.append(ph.el, qp.input, qp.photoInput);
   if (unknownId) root.append(h('p', { class: 'callout callout--warning', role: 'status' }, h('span', { class: 'callout__icon', 'aria-hidden': 'true' }), h('span', { class: 'callout__body', text: 'That image is not in this browser’s archive. It may have been deleted, or the link came from another browser.' })));
   root.append(note, checklistCallout());
   const pickHost = h('section', { class: 'card', 'aria-labelledby': 'edge-pick-h' }), picker = h('div', { class: 'card__body stack stack--sm' });
@@ -323,7 +328,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   // ---- header + notes
   const note = h('p', { class: 'text-small', role: 'status', 'data-testid': 'edge-note' });
   const qp = quickPickControl(ctx, { onNote: t => { note.textContent = t; } });
-  const ph = pageHeader(`Edge Lab — ${image.name}`, { subtitle: 'cv.imread, cv.cvtColor, cv.GaussianBlur, cv.Canny, cv.imshow: five OpenCV.js steps in a Web Worker. Nothing is uploaded.', badges: [isSynthetic(image) ? syntheticBadge() : null, h('span', { class: 'badge badge--px', text: 'px – uncalibrated' })], actions: [linkButton('Choose another image', '#/edges'), qp.btn] });
+  const ph = pageHeader(`Edge Lab — ${image.name}`, { subtitle: 'cv.imread, cv.cvtColor, cv.GaussianBlur, cv.Canny, cv.imshow: five OpenCV.js steps in a Web Worker. Nothing is uploaded.', badges: [isSynthetic(image) ? syntheticBadge() : null, h('span', { class: 'badge badge--px', text: 'px – uncalibrated' })], actions: [linkButton('Choose another image', '#/edges'), qp.btn, qp.photoBtn] });
   ph.h1.setAttribute('dir', 'auto');
 
   // ---- pipeline strip
@@ -393,7 +398,7 @@ async function mountLab(ctx, root, image, { detached, experiment }) {
   const exps = experimentsPanel(ctx, { imageId: detached ? null : image.id, onOpen: e => (e.imageId === image.id ? applySaved(e) : openElsewhere(ctx, e)), onDeleted: () => clearSaved(), disposers });
   const how = computePanel(ctx); disposers.push(() => how.dispose());
 
-  root.append(ph.el, qp.input, note, h('section', { class: 'edge-lab' },
+  root.append(ph.el, qp.input, qp.photoInput, note, h('section', { class: 'edge-lab' },
     // Source order = reading order on a phone: result, then the controls that change it, then the explanations (Wren N6).
     h('div', { class: 'edge-lab__main stack' }, runState, figure, noteBox, plateau, controls, actions, saveHint, saveWhy, pipeline, extraMs, checklistCallout()),
     h('div', { class: 'edge-lab__side stack' }, exps.el)), exps.compareEl, how.el);

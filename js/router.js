@@ -11,6 +11,7 @@ export const ROUTES = [
   { name: 'quant', pattern: /^\/quant(?:\/([^/]*))?$/ },
   { name: 'validate', pattern: /^\/validate(?:\/([^/]*))?$/ },
   { name: 'archive', pattern: /^\/archive$/ },
+  { name: 'howitworks', pattern: /^\/how-it-works$/ },
   { name: 'learn', pattern: /^\/learn(?:\/([^/]*))?$/ },
   { name: 'resources', pattern: /^\/resources$/ },
   { name: 'troubleshooting', pattern: /^\/troubleshooting$/ },

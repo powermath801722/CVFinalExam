@@ -28,7 +28,10 @@ export async function mount(ctx, route, root) {
   const dispose = [];
 
   const fileInput = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/png,image/jpeg', multiple: true, tabindex: '-1', 'aria-hidden': 'true' });
+  // Own-photo input: phone cameras deliver JPEG; the same importFiles() checks (PNG/JPEG, size, SHA-256) apply.
+  const photoInput = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/*', capture: 'environment', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'photo-input' });
   const importBtn = actionButton('Import images…', () => fileInput.click(), 'btn btn--primary');
+  const photoBtn = actionButton('Take a photo', () => photoInput.click(), 'btn', { 'data-testid': 'take-photo' });
   const sampleBtn = actionButton('Add samples', addSamplesHandler);
   const exportBtn = actionButton('Export project…', () => exportDialog(ctx, project, exportBtn));
   const blindId = uid('blind');
@@ -39,7 +42,7 @@ export async function mount(ctx, route, root) {
   ] });
   const ph = pageHeader(project.name, {
     subtitle: project.description || null,
-    actions: [importBtn, sampleBtn, exportBtn, linkButton('Quantify', `#/quant/${encodeURIComponent(project.id)}`), linkButton('Quality', `#/qc/${encodeURIComponent(project.id)}`),
+    actions: [importBtn, photoBtn, sampleBtn, exportBtn, linkButton('Quantify', `#/quant/${encodeURIComponent(project.id)}`), linkButton('Quality', `#/qc/${encodeURIComponent(project.id)}`),
       h('span', { class: 'switch-field cluster' }, h('label', { class: 'field__label', for: blindId, text: 'Blind mode' }), blindSw), more.el],
   });
   ph.h1.setAttribute('dir', 'auto');
@@ -59,6 +62,7 @@ export async function mount(ctx, route, root) {
   drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
   drop.addEventListener('drop', ev => { ev.preventDefault(); drop.classList.remove('is-dragover'); runImport([...ev.dataTransfer.files]); });
   fileInput.addEventListener('change', () => { const f = [...fileInput.files]; fileInput.value = ''; runImport(f); });
+  photoInput.addEventListener('change', () => { const f = [...photoInput.files]; photoInput.value = ''; runImport(f); });
 
   async function runImport(files) {
     if (!files.length) return;
@@ -278,7 +282,7 @@ export async function mount(ctx, route, root) {
     return fields;
   }
 
-  root.append(ph.el, fileInput, undoHost,
+  root.append(ph.el, fileInput, photoInput, undoHost,
     h('div', { class: 'grid grid--sidebar project-layout' },
       h('div', { class: 'stack' }, drop, queue, summary, h('div', { class: 'card' }, h('div', { class: 'card__header' }, listHeading), h('div', { class: 'card__body stack' }, toolbar, listHost))),
       inspector));

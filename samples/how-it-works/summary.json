@@ -1,0 +1,440 @@
+{
+ "schema": "msrl-how-it-works/1",
+ "synthetic": true,
+ "evidence": "[measured, synthetic] Simplified SIMCEP-style images with exact masks; results do not transfer to real microscopy. Research/education tool, not a diagnostic device.",
+ "generatedBy": "node benchmarks/how-it-works-figures.mjs",
+ "source": {
+  "results": "benchmarks/results/validation-1.2.0.json",
+  "resultsSha256": "2c42c82f5ce7c1c16abd5e471e01557559fe34b239ab42062f371f6abe67e21b",
+  "pipelineVersion": "1.2.0",
+  "opencv": "4.12.0",
+  "report": "docs/validation-report.md"
+ },
+ "pipeline": {
+  "id": "otsu+dtws",
+  "label": "Default: Otsu threshold + distance-transform watershed",
+  "configSha256": "b8387d6d7cbf504b86419e4afbd3b9df275db889f8bedb4955be5b25ac3d1dfd",
+  "frozen": "benchmarks/configs.json (frozen 2026-12-03, before any test image was generated)"
+ },
+ "testSet": {
+  "images": 39,
+  "conditions": 13,
+  "seedsPerCondition": 3,
+  "seeds": [
+   11,
+   12,
+   13
+  ],
+  "conditionNames": [
+   "baseline",
+   "blurred",
+   "blurred-mild",
+   "brightfield-like",
+   "dense",
+   "jpeg-artifact",
+   "noisy",
+   "sparse",
+   "touching",
+   "touching-mild",
+   "uneven-illumination",
+   "uneven-illumination-mild",
+   "very-noisy"
+  ],
+  "source": "synthetic, tests/fixtures/generate.py --validation",
+  "groundTruth": "exact instance masks"
+ },
+ "matching": "A found object counts as correct (TP) when it overlaps one true nucleus with IoU > 0.5 (strict); unmatched found objects are FP, unmatched true nuclei are FN.",
+ "scoring": "brightfield-like images scored with Invert on (pre-declared in benchmarks/configs.json), as in docs/validation-report.md",
+ "metrics": {
+  "objF1": {
+   "mean": 0.9848,
+   "sd": 0.0504
+  },
+  "dice": {
+   "mean": 0.9849
+  },
+  "countError": {
+   "mean": -0.7436,
+   "sd": 2.1851,
+   "meanAbs": 0.7436
+  },
+  "absRelCountError": {
+   "mean": 0.0186
+  },
+  "exactCountImages": 33,
+  "merges": 22,
+  "splits": 0
+ },
+ "confusion": {
+  "tp": 1599,
+  "fp": 7,
+  "fn": 36,
+  "objectsInTruth": 1635,
+  "objectsFound": 1606,
+  "microF1": 0.9867
+ },
+ "brightfieldAsIs": {
+  "note": "Same 39 images, but the 3 brightfield-like images analysed as-is (Invert off).",
+  "metrics": {
+   "objF1": {
+    "mean": 0.9078,
+    "sd": 0.2702
+   },
+   "dice": {
+    "mean": 0.9095
+   },
+   "countError": {
+    "mean": -1.8974,
+    "sd": 4.6836,
+    "meanAbs": 1.8974
+   },
+   "absRelCountError": {
+    "mean": 0.0474
+   },
+   "exactCountImages": 30,
+   "merges": 22,
+   "splits": 0
+  },
+  "confusion": {
+   "tp": 1479,
+   "fp": 82,
+   "fn": 156,
+   "objectsInTruth": 1635,
+   "objectsFound": 1561,
+   "microF1": 0.9255
+  }
+ },
+ "perCondition": [
+  {
+   "condition": "baseline",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "blurred",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "blurred-mild",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "brightfield-like",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3,
+   "scoredWith": "Invert on (pre-declared +inv variant)",
+   "asIs": {
+    "objF1": 0,
+    "countErrorMean": -15,
+    "found": [
+     33,
+     21,
+     21
+    ]
+   }
+  },
+  {
+   "condition": "dense",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    90,
+    90,
+    90
+   ],
+   "expected": [
+    90,
+    90,
+    90
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "jpeg-artifact",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "noisy",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "sparse",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    15,
+    15,
+    15
+   ],
+   "expected": [
+    15,
+    15,
+    15
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "touching",
+   "objF1": 0.864,
+   "countErrorMean": -5.6667,
+   "found": [
+    29,
+    39,
+    35
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 0
+  },
+  {
+   "condition": "touching-mild",
+   "objF1": 0.9379,
+   "countErrorMean": -4,
+   "found": [
+    38,
+    36,
+    34
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 0
+  },
+  {
+   "condition": "uneven-illumination",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "uneven-illumination-mild",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  },
+  {
+   "condition": "very-noisy",
+   "objF1": 1,
+   "countErrorMean": 0,
+   "found": [
+    40,
+    40,
+    40
+   ],
+   "expected": [
+    40,
+    40,
+    40
+   ],
+   "exactCountImages": 3
+  }
+ ],
+ "failures": [
+  {
+   "id": "touching",
+   "sourceImage": "benchmarks/data/synthetic/touching_s11.png",
+   "sourceSha256": "16afa6b9b63ca2e1b7b378ff446989e8214fa3b183c8d84a7df19e0f158c017c",
+   "condition": "touching",
+   "seed": 11,
+   "image": "samples/how-it-works/failure-touching.png",
+   "truth": "samples/how-it-works/failure-touching-truth.png",
+   "found": 29,
+   "expected": 40,
+   "matched": 25,
+   "objF1": 0.7246,
+   "dice": 0.984,
+   "merges": 7,
+   "splits": 0,
+   "fp": 4,
+   "fn": 15,
+   "predLabelSha256": "04f8ea293567671fda70aece79fcbcd32b660c5829a14ac6a3b6575dc89286f7",
+   "title": "Touching nuclei get merged",
+   "why": "In this image 35 of the 40 nuclei press against a neighbour (generator setting). After thresholding, touching nuclei become one joined white region. The watershed step plants one seed per \"core\": pixels whose distance to the background is at least alpha (0.4) times the largest such distance in the image. Where two nuclei touch along a broad edge, the waist between them is so wide that their cores join into one seed, so the pair stays one object. Result: 7 merged objects, 29 found instead of 40 (25 matched correctly). The pixel mask is still good (Dice 0.984): the problem is counting, not finding nuclear area.",
+   "fix": "Treat counts in crowded fields as likely undercounts and check the overlay. In an exploratory sweep of the watershed split setting alpha (not used to choose the frozen default, alpha 0.4), alpha 0.5 raised mean object F1 on the 3 touching images from 0.864 to 0.9523; it was not adopted because changing settings after seeing test results would bias the score.",
+   "files": [
+    {
+     "path": "samples/how-it-works/failure-touching.png",
+     "bytes": 120426,
+     "sha256": "ae2e3f26328f63015b17ea112a0fd6527b1f153282811c2503d9bbb335f31166"
+    },
+    {
+     "path": "samples/how-it-works/failure-touching-truth.png",
+     "bytes": 120671,
+     "sha256": "40078ea46ed4bfc5f086a84df3cad92bff52ba0835b1084e0b37b058cd4e10af"
+    }
+   ],
+   "caption": "Left: coloured outlines = objects the app found (one colour per object). Right: outlines of the true nuclei (exact synthetic mask). SYNTHETIC image."
+  },
+  {
+   "id": "brightfield",
+   "sourceImage": "benchmarks/data/synthetic/brightfield-like_s11.png",
+   "sourceSha256": "b96e2a5f572c38b3c5a74c08dea8e3c42bae3ffdbb474dddf0ddbf419d971c9a",
+   "condition": "brightfield-like",
+   "seed": 11,
+   "image": "samples/how-it-works/failure-brightfield.png",
+   "truth": "samples/how-it-works/failure-brightfield-truth.png",
+   "found": 33,
+   "expected": 40,
+   "matched": 0,
+   "objF1": 0,
+   "dice": 0.0086,
+   "merges": 0,
+   "splits": 0,
+   "fp": 33,
+   "fn": 40,
+   "predLabelSha256": "a82ca4167e67cd49e9695b23d05ed5d75705d21cd63f9ddcc395a2e124015bb7",
+   "title": "Dark nuclei on a bright background (Invert off)",
+   "why": "This brightfield-like image has dark nuclei on a bright background. The default pipeline assumes fluorescence: bright objects on a dark background. So Otsu thresholding marks the bright background as \"object\", and the 33 objects found are pieces of background between the nuclei; 0 of the 40 true nuclei are matched (object F1 0, Dice 0.0086). The app cannot know the polarity of an image by itself.",
+   "fix": "Switch on Invert (dark objects on a bright background). With Invert on, the same image gives 40 of 40 found, object F1 1.",
+   "withInvert": {
+    "found": 40,
+    "expected": 40,
+    "objF1": 1,
+    "dice": 0.9871
+   },
+   "files": [
+    {
+     "path": "samples/how-it-works/failure-brightfield.png",
+     "bytes": 161464,
+     "sha256": "a1776fc02d81461beb66f68e65813d2d8fb4ff75df8f8523e9198043b8b5ff76"
+    },
+    {
+     "path": "samples/how-it-works/failure-brightfield-truth.png",
+     "bytes": 160409,
+     "sha256": "05f9279546135e5a653fcfc53af33e537fa7841da886bed43b91d39985411140"
+    }
+   ],
+   "caption": "Left: coloured outlines = objects the app found (one colour per object). Right: outlines of the true nuclei (exact synthetic mask). SYNTHETIC image."
+  }
+ ],
+ "success": [
+  {
+   "id": "baseline",
+   "sourceImage": "benchmarks/data/synthetic/baseline_s11.png",
+   "sourceSha256": "315d4aa628287a5c796ad03b5e80627e8069738d44b1f9d36c55e5c88ea1a7ac",
+   "condition": "baseline",
+   "seed": 11,
+   "image": "samples/how-it-works/success-baseline.png",
+   "truth": "samples/how-it-works/success-baseline-truth.png",
+   "found": 40,
+   "expected": 40,
+   "matched": 40,
+   "objF1": 1,
+   "dice": 0.9894,
+   "merges": 0,
+   "splits": 0,
+   "fp": 0,
+   "fn": 0,
+   "predLabelSha256": "0d1f6657afecce1f3621e95ef72083307610ce67b6266d64de75cd90c9f98526",
+   "title": "Well-separated nuclei: counted exactly",
+   "files": [
+    {
+     "path": "samples/how-it-works/success-baseline.png",
+     "bytes": 121915,
+     "sha256": "0a2fba35711637a69cc15defc8d3f658dee98fb655898487c248c2a2f682373e"
+    },
+    {
+     "path": "samples/how-it-works/success-baseline-truth.png",
+     "bytes": 121974,
+     "sha256": "45b63b1c543e5f545b2ffd4937ed15d850d63d5f07d30bc00c605cd8c06ee353"
+    }
+   ],
+   "caption": "Left: coloured outlines = objects the app found (one colour per object). Right: outlines of the true nuclei (exact synthetic mask). SYNTHETIC image."
+  }
+ ]
+}

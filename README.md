@@ -12,6 +12,55 @@ Credit: the original guide this project builds on is at <https://cvfinal-doc-sca
 
 ---
 
+## What it does and who it is for
+
+**Who it is for.** A student or research assistant who counts stained nuclei in fluorescence microscope images by hand,
+one image at a time. The app gives a first count, an outline of every object it found, and a shape table, all on the
+device, so you can check each result against the image before you use it.
+
+**What you do, step by step.**
+
+1. Create a project and upload a PNG or JPEG image. No sign-in is needed. The original file is stored unchanged on your
+   device with a SHA-256 hash.
+2. Check the polarity. Say whether the nuclei are bright on a dark background or dark on a bright one. Bright-on-dark
+   images need **Invert** before analysis.
+3. Run **Analyze**. The app corrects uneven background, smooths noise, chooses an Otsu threshold, removes specks under
+   20 pixels, and separates touching nuclei with a distance-transform watershed. It shows the outline of each object and
+   the count.
+4. Check the overlay and the quality warnings against the image. If you have a reference mask (a PNG), run **Validate**
+   to get Dice and object F1.
+5. Read the per-object measurements (area, perimeter, circularity, solidity, axes) and export the project package. The
+   package can contain metadata, so check it before you share it.
+6. Use **Quantify** to compare groups of biological replicates. Compare replicates, not individual cells.
+
+**Where it runs.** Live app: <https://cvfinal-microscope.netlify.app>. Source code: <https://github.com/powermath801722/CVFinalExam>.
+Your images never leave the device. Processing runs in your browser (OpenCV.js 4.12.0 in one Web Worker), results are stored
+in IndexedDB on the same device, and the app makes no uploads, no analytics and no third-party requests.
+
+**How it works page.** An in-app **How it works** page (`#/how-it-works`) is being added. It will list the techniques below,
+the test scores and two failure cases. Until it is live, the numbers are in
+[docs/validation-report.md](docs/validation-report.md) (synthetic test set; see its limitations section).
+
+**Research and education only.** This is not a diagnostic device, and the counts are image-processing results, not
+biological measurements.
+
+### Computer vision techniques and where they live
+
+Course groups follow the technique menu in the CAI 2840 final assignment (group A: image fundamentals; group B: shapes and
+geometry). All three techniques are classical methods running in OpenCV.js. The app uses no machine-learning model.
+
+| Technique | Course group / lab | What it does here | File and function |
+|---|---|---|---|
+| Thresholding and masks (Otsu, global, triangle, adaptive) | A: Labs 01–02 | Picks a cut-off that splits nuclei from background into a binary mask, then opens the mask, fills holes and drops objects under 20 px. | `js/vision/pipeline.js`: `thresholdStage()` (`cv.threshold`, `cv.adaptiveThreshold`), `morphologyStage()` and `fillHoles()` (`cv.morphologyEx`, `cv.floodFill`) |
+| Filtering and edge detection (top-hat background, Gaussian blur, Canny) | A: Lab 08 | Removes uneven background with an octagonal white top-hat and smooths with a Gaussian (σ = 1) before thresholding. Canny edges appear only in the Edge Lab; they do not feed the counts. | `js/vision/pipeline.js`: `preprocess()` and `tophatOctagon()` (`cv.GaussianBlur`, `cv.erode`, `cv.dilate`); `edgeDetect()` for the Edge Lab (`cv.Canny`) |
+| Contours, counting and shape measurement | B: Lab 05 | Counts objects as connected components, separates touching nuclei with a distance-transform watershed, and measures each object's perimeter, circularity, solidity and axes. | `js/vision/pipeline.js`: `morphologyStage()` (`cv.connectedComponentsWithStats`), `watershedStage()` (`cv.distanceTransform`, marker flood), `measure()` and `contourShape()` (`cv.findContours`, `cv.arcLength`, `cv.convexHull`). `analyze()` runs them in order. |
+
+Why not a deep-learning model: the classical route runs offline in the browser with no model download, and each step can be
+read and changed. Deep models generalise better across imaging modalities, but they need a model, a runtime and a larger
+validation burden (Caicedo et al. 2019, see [docs/19](docs/19-literature-review.md)).
+
+---
+
 ## Status
 
 Each feature is labelled with one word, following [docs/01 status words](knowledge/docs-writer/docs/01-writing-for-scientific-software.md):

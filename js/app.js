@@ -27,12 +27,13 @@ const VIEWS = {
   quant: () => import('./ui/view-quant.js').then(m => m.mount),
   validate: () => import('./ui/view-validate.js').then(m => m.mount),
   archive: () => import('./ui/view-archive.js').then(m => m.mount),
+  howitworks: () => import('./ui/view-how.js').then(m => m.mount),
   learn: () => import('./ui/view-learn.js').then(m => m.mountLearn),
   resources: () => import('./ui/view-learn.js').then(m => m.mountResources),
   troubleshooting: () => import('./ui/view-learn.js').then(m => m.mountTroubleshooting),
   notfound: () => import('./ui/view-learn.js').then(m => m.mountNotFound),
 };
-const NAV_OF = { projects: 'projects', project: 'projects', analyze: 'analyze', compare: 'compare', edges: 'edges', morphometry: 'morphometry', qc: 'qc', quant: 'quant', validate: 'validate', archive: 'archive', learn: 'learn', resources: 'resources', troubleshooting: 'resources' };
+const NAV_OF = { projects: 'projects', project: 'projects', analyze: 'analyze', compare: 'compare', edges: 'edges', morphometry: 'morphometry', qc: 'qc', quant: 'quant', validate: 'validate', archive: 'archive', howitworks: 'howitworks', learn: 'learn', resources: 'resources', troubleshooting: 'resources' };
 const SCIENCE_OF = { analyze: 'segmentation', compare: 'segmentation', edges: 'edges', morphometry: 'morphometry', qc: 'microscopy', quant: 'statistics', validate: 'validation', archive: 'reproducibility' };
 
 // ------------------------------------------------------------------------------------------------ context shared with views
@@ -141,7 +142,7 @@ function updateNav() {
   set('analyze', imgHref('analyze'), img && img.name); set('compare', imgHref('compare'), img && img.name); set('edges', imgHref('edges'), img && img.name);
   set('morphometry', imgHref('morphometry'), img && img.name); set('validate', imgHref('validate'), img && img.name);
   set('qc', projHref('qc'), null); set('quant', projHref('quant'), null);
-  set('archive', '#/archive', null); set('learn', '#/learn/about', null); set('resources', '#/resources', null);
+  set('archive', '#/archive', null); set('howitworks', '#/how-it-works', null); set('learn', '#/learn/about', null); set('resources', '#/resources', null);
   const jobOwner = status.job ? NAV_OF[(lastRoute || {}).name] : null;
   for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('is-busy', a.dataset.nav === jobOwner);
   const slug = SCIENCE_OF[route.name];
