@@ -741,7 +741,7 @@ await scenario('How it works: nav before Learn, 3 technique cards, score numbers
   assert((await shown('score-objf1')) === m.objF1.toFixed(3), `object F1 shown ${await shown('score-objf1')} vs ${m.objF1}`);
   assert((await shown('score-exact')).startsWith(`${m.exactCountImages} of`), 'exact-count images shown');
   assert((await shown('score-counterror')).length > 0, 'count error shown');
-  const body = await page.locator('#view').innerText();
+  const body = (await page.locator('#view').innerText()).replace(/(\d),(?=\d{3}\b)/g, '$1');
   assert(/synthetic test set/i.test(body), 'synthetic caveat shown');
   for (const n of [summary.confusion.tp, summary.confusion.fp, summary.confusion.fn]) assert(body.includes(String(n)), `confusion value ${n} shown`);
   assert((await page.locator('[data-testid="failure-case"]').count()) === 2, 'two failure cases');
@@ -762,13 +762,24 @@ await scenario('own photo: "Take a photo" inputs use accept=image/* capture=envi
   await route(`#/project/${projectId}`);
   assert((await page.getByRole('button', { name: 'Take a photo' }).count()) === 1, 'project view has Take a photo');
   assert((await page.locator('[data-testid="photo-input"]').getAttribute('capture')) === 'environment' && (await page.locator('[data-testid="photo-input"]').getAttribute('accept')) === 'image/*', 'project photo input attributes');
-  const jpg = path.join(ROOT, 'samples', 'synthetic', 'jpeg-artifact_s1.jpg');
+  // A fresh JPEG (phone cameras deliver JPEG): SYNTHETIC discs drawn on a canvas, so it is never a duplicate of an earlier import.
+  const mkJpg = async (name, seed) => {
+    const b64 = await page.evaluate(async sd => {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+      g.fillStyle = '#101010'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#e0e0e0';
+      for (let i = 0; i < 12; i++) { g.beginPath(); g.arc(30 + ((i * 53 + sd * 17) % 200), 30 + ((i * 97 + sd * 31) % 200), 12, 0, 6.2832); g.fill(); }
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+      return btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+    }, seed);
+    const f = path.join(TMP, name); fs.writeFileSync(f, Buffer.from(b64, 'base64')); return f;
+  };
+  const jpg = await mkJpg('photo-a.jpg', 1), jpg2 = await mkJpg('photo-b.jpg', 2);
   await page.locator('[data-testid="photo-input"]').setInputFiles(jpg);
-  await page.getByText(/Imported \d+ of 1 images?/).waitFor({ timeout: 20000 });
+  await page.locator('#view').getByText('Imported 1 of 1 images.').waitFor({ timeout: 20000 });
   await route('#/edges');
   assert((await page.getByRole('button', { name: 'Take a photo' }).count()) === 1, 'Edge Lab has Take a photo');
   assert((await page.locator('[data-testid="edge-photo"]').getAttribute('capture')) === 'environment', 'edge photo input capture');
-  await page.locator('[data-testid="edge-photo"]').setInputFiles(jpg);
+  await page.locator('[data-testid="edge-photo"]').setInputFiles(jpg2);
   await page.waitForFunction(() => /^#\/edges\/.+/.test(location.hash), null, { timeout: 20000 });
 });
 

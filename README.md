@@ -40,6 +40,10 @@ in IndexedDB on the same device, and the app makes no uploads, no analytics and 
 **How it works page.** An in-app **How it works** page (`#/how-it-works`) is being added. It will list the techniques below,
 the test scores and two failure cases. Until it is live, the numbers are in
 [docs/validation-report.md](docs/validation-report.md) (synthetic test set; see its limitations section).
+Headline result, default pipeline on the 39 synthetic test images ([measured, synthetic], from `samples/how-it-works/summary.json`):
+object F1 0.985 ± 0.050, Dice 0.985, count error −0.74 ± 2.19 objects per image, exact count on 33 of 39 images. Two failure
+cases: touching nuclei merge (touching_s11: 29 of 40 found, 7 merges), and dark-on-bright images analysed without Invert
+(brightfield-like_s11: 0 of 40 matched; 40 of 40 with Invert).
 
 **Research and education only.** This is not a diagnostic device, and the counts are image-processing results, not
 biological measurements.
