@@ -25,7 +25,7 @@
 'use strict';
 
 const RELEASE = '1.1.0';
-const ASSET_DIGEST = '5ed86520679106df';
+const ASSET_DIGEST = '01f72c4494518839';
 const APP_VERSION = RELEASE + '+' + ASSET_DIGEST;
 const CACHE_PREFIX = 'msrl-';
 const CACHE = CACHE_PREFIX + APP_VERSION;
@@ -71,6 +71,7 @@ const PRECACHE = [
   'js/ui/view-archive.js',
   'js/ui/view-compare.js',
   'js/ui/view-edges.js',
+  'js/ui/view-how.js',
   'js/ui/view-learn.js',
   'js/ui/view-morphometry.js',
   'js/ui/view-project.js',
@@ -83,6 +84,13 @@ const PRECACHE = [
   'js/vision/pipeline.js',
   'js/worker-client.js',
   'samples/MANIFEST.json',
+  'samples/how-it-works/failure-brightfield-truth.png',
+  'samples/how-it-works/failure-brightfield.png',
+  'samples/how-it-works/failure-touching-truth.png',
+  'samples/how-it-works/failure-touching.png',
+  'samples/how-it-works/success-baseline-truth.png',
+  'samples/how-it-works/success-baseline.png',
+  'samples/how-it-works/summary.json',
   'samples/synthetic/baseline_s1.png',
   'samples/synthetic/baseline_s1_labels.png',
   'samples/synthetic/blurred_s1.png',

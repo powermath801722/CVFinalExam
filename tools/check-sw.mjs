@@ -26,7 +26,7 @@ const FIX = process.argv.includes('--fix');
 
 // Needed offline but not reachable by the static crawl: the site root document and the in-app troubleshooting link.
 // A favicon file is added automatically once index.html links one (<link rel="icon" href="...">); today it is a data: URL.
-const EXTRA = ['./', 'docs/troubleshooting.md'];
+const EXTRA = ['./', 'docs/troubleshooting.md', 'samples/how-it-works/failure-brightfield-truth.png','samples/how-it-works/failure-brightfield.png','samples/how-it-works/failure-touching-truth.png','samples/how-it-works/failure-touching.png','samples/how-it-works/success-baseline-truth.png','samples/how-it-works/success-baseline.png','samples/how-it-works/summary.json']; // how-it-works data is fetched dynamically, so the crawl cannot see it
 
 let fails = 0, warns = 0;
 const pass = (m) => console.log(`PASS  ${m}`);

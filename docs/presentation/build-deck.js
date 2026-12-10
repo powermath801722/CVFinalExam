@@ -88,6 +88,7 @@ let s = pres.addSlide({ masterName: 'TITLE_DARK', sectionTitle: 'Opening' });
 s.addText('MicroScope Research Lab', { placeholder: 'title' });
 s.addText([
   { text: 'A quantitative cell-imaging laboratory that runs entirely in one browser tab', options: { breakLine: true } },
+  { text: 'Jacob Ignatius Lain · December 12, 2026', options: { fontSize: 16, bold: true, color: C.background1, breakLine: true } },
   { text: 'CAI 2840 · Introduction to Computer Vision · final project', options: { fontSize: 14, color: C.background2, breakLine: true } },
   { text: 'cvfinal-microscope.netlify.app', options: { fontSize: 14, color: C.accent3 } },
 ], { placeholder: 'body' });
@@ -98,7 +99,7 @@ s.addNotes('Opening. The image is the app itself: 35 nuclei found on a synthetic
 // ---------- 2. Question ----------
 s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Opening' });
 s.addText('Can a browser tab be a trustworthy cell-imaging lab?', { placeholder: 'title' });
-s.addText('The original final project asked for a document scanner. We replaced it with a harder question: count and measure cell nuclei, compare methods, validate against ground truth and keep every analysis reproducible, with no server at all.', { x: 0.6, y: 1.55, w: 8.2, h: 2.2, fontSize: 20, color: C.text1, margin: 0, valign: 'top', isTextBox: true, objectName: 'question-lede' });
+s.addText('The original final project asked for a document scanner. I replaced it with a harder question: count and measure cell nuclei, compare methods, validate against ground truth and keep every analysis reproducible, with no server at all.', { x: 0.6, y: 1.55, w: 8.2, h: 2.2, fontSize: 20, color: C.text1, margin: 0, valign: 'top', isTextBox: true, objectName: 'question-lede' });
 card(s, 0.6, 4.35, 3.85, 2.35, 'Local', 'Pixels never leave the device. No upload, no analytics, no API keys. Works offline after one visit.', { dot: C.accent1 });
 card(s, 4.72, 4.35, 3.85, 2.35, 'Measured', 'Every claim carries a number from a script in the repository, labelled synthetic where it is.', { dot: C.accent3 });
 card(s, 8.85, 4.35, 3.85, 2.35, 'Honest', 'Morphology is not biology. Statistics refuse to run without biological replicates. Not a diagnostic tool.', { dot: C.accent2 });
@@ -228,6 +229,18 @@ fails.forEach(([big, t], i) => {
 source(s, 'docs/validation-report.md §5; docs/known-issues.md K9, K14; docs/reviews/lumen-edge-lab.md NB1 — all synthetic');
 s.addNotes('Failures are reported with the same precision as successes; each has a documented cause and either a fix or a stated limit.');
 
+// ---------- 8b. First-time user ----------
+s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Evidence' });
+s.addText('Built for someone who has never coded', { placeholder: 'title' });
+[
+  ['How it works page', 'Plain-language page: the three course techniques, the function that runs each one, the score on 39 synthetic images and both failure cases with pictures.'],
+  ['Take a photo', 'On a phone, “Take a photo” opens the rear camera, so an image goes straight from the bench into a project. Nothing is uploaded.'],
+  ['Edge Lab', 'Runs imread → cvtColor → GaussianBlur → Canny → imshow step by step, and explains why counting does not use edges.'],
+].forEach(([h, t], i) => card(s, 0.6 + i * 4.1, 1.6, 3.85, 3.0, h, t, { dot: [C.accent1, C.accent3, C.accent2][i] }));
+s.addText('The count is a first draft to check against the picture, not an answer. Research and education only.', { x: 0.6, y: 5.0, w: 12.1, h: 1.2, fontFace: 'Cambria', fontSize: 24, italic: true, color: C.accent5, margin: 0, valign: 'middle', isTextBox: true, objectName: 'first-draft' });
+source(s, 'js/ui/view-how.js (#/how-it-works); js/ui/view-project.js, js/ui/view-edges.js (capture="environment"); samples/how-it-works/summary.json — synthetic');
+s.addNotes('Camera capture was checked in Chromium automation only; test it on a real phone before the pitch.');
+
 // ---------- 9. Speed ----------
 s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Evidence' });
 s.addText('Measure the pipeline, not the slogan', { placeholder: 'title' });
@@ -311,7 +324,7 @@ catches.forEach(([big, t], i) => {
   s.addText(t, { x: 4.1, y, w: 4.6, h: 0.85, fontSize: 14, color: C.background1, margin: 0, valign: 'middle', isTextBox: true, objectName: id('catch-text') });
 });
 stat(s, 9.4, 1.5, 3.3, '16', 'expert agents with their own skills and source-linked knowledge', { bigColor: C.accent1, smallColor: C.background1 });
-stat(s, 9.4, 3.3, 3.3, '143', 'logged hand-offs through the orchestrator; 26 decisions', { bigColor: C.accent1, smallColor: C.background1 });
+stat(s, 9.4, 3.3, 3.3, '151', 'logged hand-offs through the orchestrator; 26 decisions', { bigColor: C.accent1, smallColor: C.background1 });
 s.addText('The agents are AI (Claude); every acceptance was re-run by the orchestrator, not taken on trust.', { x: 9.4, y: 5.2, w: 3.3, h: 1.3, fontSize: 12, italic: true, color: C.accent6, margin: 0, isTextBox: true, objectName: 'team-note' });
 source(s, 'docs/handoff-log.md rows 34, 61, 47, 73, 138; docs/decision-log.md D1–D26; docs/reviews/', true);
 s.addNotes('Peer review followed docs/responsibility-matrix.md; reviewers wrote measured findings, owners fixed them, the orchestrator re-ran tests before accepting.');
