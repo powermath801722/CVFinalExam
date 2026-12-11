@@ -329,23 +329,23 @@ notes(s);
 // ---------- 12. Team ----------
 pres.addSection({ title: 'How it was built' });
 s = pres.addSlide({ masterName: 'CONTENT_DARK', sectionTitle: 'How it was built' });
-s.addText('Independent reviews that changed the code', { placeholder: 'title' });
-const catches = [
-  ['0 of 1,467', 'nuclei found: typed-array views went stale when the Wasm heap grew'],
-  ['Dice 0.020', 'A regex read “Bright objects on dark” as dark-on-bright and inverted every fluorescence image'],
-  ['Tab crash', 'A 1 GiB allocation killed the renderer; pre-flight now refuses it before Wasm'],
-  ['2× too low', 'The memory estimate; recalibrated from measured peaks'],
-  ['3.6 MB per save', 'Experiments copied the original; now a bounded preview'],
+s.addText('How I built it: directing, then checking', { placeholder: 'title' });
+const decisions = [
+  ['Scope', 'Rejected the guide’s document scanner; rewrote the prompts for Steps 1 and 4–13, run one step at a time'],
+  ['Empty main branch', 'Agents committed only to a session branch; I required every commit on both'],
+  ['No early deploy', 'Netlify waited for a requirement-by-requirement compliance check'],
+  ['Partial ≠ done', 'Masterclass met only in part; rebuilt with offline use, Edge Lab, experiments store, start-up panel'],
+  ['Rubric check', 'Added a named user, camera input and the How it works page; deployed it myself'],
 ];
-catches.forEach(([big, t], i) => {
+decisions.forEach(([big, t], i) => {
   const y = 1.5 + i * 1.02;
-  s.addText(big, { x: 0.6, y, w: 3.4, h: 0.85, fontFace: 'Cambria', fontSize: 24, bold: true, color: C.accent3, margin: 0, valign: 'middle', isTextBox: true, objectName: id('catch-big') });
-  s.addText(t, { x: 4.1, y, w: 4.6, h: 0.85, fontSize: 14, color: C.background1, margin: 0, valign: 'middle', isTextBox: true, objectName: id('catch-text') });
+  s.addText(big, { x: 0.6, y, w: 3.1, h: 0.85, fontFace: 'Cambria', fontSize: 22, bold: true, color: C.accent3, margin: 0, valign: 'middle', isTextBox: true, objectName: id('catch-big') });
+  s.addText(t, { x: 3.8, y, w: 4.9, h: 0.85, fontSize: 14, color: C.background1, margin: 0, valign: 'middle', isTextBox: true, objectName: id('catch-text') });
 });
-stat(s, 9.4, 1.5, 3.3, '16', 'expert agents with their own skills and source-linked knowledge', { bigColor: C.accent1, smallColor: C.background1 });
-stat(s, 9.4, 3.3, 3.3, '152', 'logged hand-offs through the orchestrator; 26 recorded decisions', { bigColor: C.accent1, smallColor: C.background1 });
-s.addText('The agents are AI (Claude); every acceptance was re-run by the orchestrator, not taken on trust.', { x: 9.4, y: 5.2, w: 3.3, h: 1.3, fontSize: 12, italic: true, color: C.accent6, margin: 0, isTextBox: true, objectName: 'team-note' });
-source(s, 'docs/handoff-log.md; docs/decision-log.md; docs/reviews/', true);
+stat(s, 9.4, 1.5, 3.3, '16', 'role-specialised AI agents (Claude Code) under one orchestrator; the guide required 4', { bigColor: C.accent1, smallColor: C.background1 });
+stat(s, 9.4, 3.3, 3.3, '150+', 'logged hand-offs and 26 recorded decisions; every deliverable reviewed by a second agent', { bigColor: C.accent1, smallColor: C.background1 });
+s.addText('Agent reviews also caught real bugs: a run that found 0 of 1,467 nuclei (stale Wasm views) and a Dice of 0.020 (misread polarity).', { x: 9.4, y: 5.15, w: 3.3, h: 1.45, fontSize: 12, italic: true, color: C.accent6, margin: 0, isTextBox: true, objectName: 'team-note' });
+source(s, 'docs/handoff-log.md; docs/decision-log.md; docs/reviews/; paper §6', true);
 notes(s);
 
 // ---------- 13. Evidence ----------
@@ -422,13 +422,13 @@ const refs2 = [
 });
 
 function writeTranscript() {
-  const wpm = 140, SHORT = [1, 2, 3, 4, 5, 7, 8, 15, 16]; let t = 0;
+  const wpm = 140, SHORT = [1, 2, 5, 7, 8, 13, 16]; let t = 0;
   const rows = SCRIPT.map(([head, text], i) => { const sec = Math.round(text.split(/\s+/).length / wpm * 60); t += i < 16 ? sec : 0; return { i: i + 1, head, text, sec }; });
   const mmss = x => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
   const md = ['# MicroScope Research Lab: presentation transcript', '',
     'Jacob Ignatius Lain · CAI 2840 Introduction to Computer Vision · presented December 12, 2026', '',
     `Full talk: about ${mmss(t)} for slides 1–16 at ${wpm} words per minute, then questions on the references slide. The same text is in each slide's speaker notes (generated from \`docs/presentation/script.json\` by \`build-deck.js\`).`, '',
-    `**7-minute version:** present slides ${SHORT.join(', ')} (about ${mmss(rows.filter(r => SHORT.includes(r.i)).reduce((a, r) => a + r.sec, 0))}), and skip the others; they stay in the deck for questions. Use the remaining time for a short live demo after slide 8: load a sample, run Analyze, show the overlay and the How it works page.`, '',
+    `**7-minute version:** present slides ${SHORT.join(', ')} (about ${mmss(rows.filter(r => SHORT.includes(r.i)).reduce((a, r) => a + r.sec, 0))}), and skip the others; they stay in the deck for questions. Slide 7 already carries the synthetic-data caveat. Use the remaining time (about 30 seconds) for a live demo after slide 8: load a sample, run Analyze, show the overlay and the How it works page.`, '',
     '**Delivery notes:** pause after each headline number; point at the chart or image you are describing; say "synthetic" every time you quote a score.', '',
     ...rows.flatMap(r => [`## Slide ${r.i}: ${r.head}  (~${mmss(r.sec)})`, '', r.text, '']),
   ];
