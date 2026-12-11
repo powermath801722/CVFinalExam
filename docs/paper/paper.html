@@ -3,150 +3,167 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MicroScope Research Lab: counting stained nuclei in the browser</title>
+<title>MicroScope Research Lab: validated classical nucleus segmentation in a serverless browser workbench</title>
 <style>
   @page { size: Letter; margin: 1in; }
-  :root { --ink: #111; --muted: #444; --todo: #fff1a8; }
-  html, body { background: #fff; color: var(--ink); }
+  html, body { background: #fff; color: #111; }
   body {
     font-family: "Times New Roman", "Liberation Serif", Times, serif;
-    font-size: 11pt; line-height: 1.0; margin: 0; text-align: left;
-    hyphens: auto;
+    font-size: 11pt; line-height: 1.02; margin: 0;
+    text-align: justify; hyphens: auto; -webkit-hyphens: auto;
   }
   .sheet { max-width: 6.5in; margin: 0 auto; }
-  h1 { font-size: 15pt; margin: 4pt 0 2pt; }
-  h2 { font-size: 11.5pt; margin: 6pt 0 2pt; break-after: avoid; }
-  p { margin: 0 0 4pt; }
-  ul, ol { margin: 0 0 4pt; padding-left: 16pt; }
-  li { margin: 0 0 1pt; }
-  .byline { margin: 0 0 2pt; }
-  .links { font-size: 11pt; margin: 0 0 4pt; color: var(--muted); }
-  .todo { background: var(--todo); padding: 0 2pt; }
-  table { border-collapse: collapse; width: 100%; font-size: 11pt; margin: 3pt 0 4pt; }
-  th, td { border-bottom: 0.5pt solid #888; padding: 1pt 4pt; text-align: left; vertical-align: top; }
-  th { font-weight: bold; }
-  td.n, th.n { text-align: right; white-space: nowrap; }
-  .caption { font-size: 11pt; color: var(--muted); margin: 0 0 4pt; }
-  figure { margin: 3pt 0 4pt; }
-  figure img { height: 0.95in; margin-right: 6pt; border: 0.5pt solid #999; }
-  .fig-row { display: flex; align-items: flex-start; }
+  h1 { font-size: 14pt; line-height: 1.15; text-align: center; margin: 0 0 3pt; font-weight: bold; }
+  .author { text-align: center; margin: 0; }
+  .meta { text-align: center; margin: 0; font-size: 11pt; }
+  .links { text-align: center; margin: 1pt 0 5pt; font-size: 11pt; }
+  .abstract { margin: 0 0.3in 4pt; font-size: 11pt; }
+  .abstract b { font-variant: small-caps; }
+  h2 { font-size: 11pt; font-weight: bold; margin: 5pt 0 1pt; break-after: avoid; }
+  p { margin: 0; text-indent: 0.25in; }
+  h2 + p, .noindent { text-indent: 0; }
+  code { font-family: "Courier New", "Liberation Mono", monospace; font-size: 10pt; }
+  .float { margin: 4pt 0 3pt; break-inside: avoid; }
+  .cap { font-size: 11pt; text-align: justify; margin: 2pt 0 0; text-indent: 0; }
+  .cap b { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 11pt; border-top: 1pt solid #000; border-bottom: 1pt solid #000; }
+  th { border-bottom: 0.5pt solid #000; font-weight: bold; text-align: left; padding: 1pt 4pt; }
+  td { padding: 0.5pt 4pt; text-align: left; vertical-align: top; }
+  td.n, th.n { text-align: right; }
+  .panels { display: flex; justify-content: center; gap: 0.18in; }
+  .panel { width: 1.3in; text-align: center; font-size: 11pt; }
+  .panel img { width: 1.3in; height: 1.3in; display: block; border: 0.5pt solid #777; }
   .page-break { break-before: page; }
-  .refs { font-size: 11pt; }
-  .refs li { margin-bottom: 2pt; }
-  @media print { .todo { background: var(--todo); } }
+  .refs { font-size: 11pt; padding-left: 0; list-style: none; text-align: left; }
+  .refs li { margin: 0 0 3pt; padding-left: 0.3in; text-indent: -0.3in; }
 </style>
 </head>
 <body>
 <div class="sheet">
 
-<p class="byline">Jacob Ignatius Lain (solo) · CAI 2840 Introduction to Computer Vision · presented December 12, 2026</p>
-<h1>MicroScope Research Lab</h1>
-<p class="links">Live app: https://cvfinal-microscope.netlify.app &nbsp;|&nbsp; Code: https://github.com/powermath801722/CVFinalExam</p>
+<h1>MicroScope Research Lab: Validated Classical Nucleus Segmentation<br>in a Serverless Browser Workbench</h1>
+<p class="author">Jacob Ignatius Lain</p>
+<p class="meta">CAI 2840 Introduction to Computer Vision &middot; Final project, presented December 12, 2026</p>
+<p class="links">Live application: https://cvfinal-microscope.netlify.app<br>Source code: https://github.com/powermath801722/CVFinalExam</p>
 
-<h2>The problem</h2>
-<p>Students and research assistants often count stained cell nuclei by hand in fluorescence microscope images. One image can hold
-dozens of nuclei, some of them touching, and a hand count is slow and hard to repeat.
-By my own estimate, not a measurement, one image takes several minutes.
-The person I built this for has a microscope image, no programming background and no budget for commercial software. They need
-a first count they can check against the picture, without signing in or sending the image to a server.</p>
-(Otsu 1979; Vincent and Soille 1991; Caicedo et al. 2019).</p>
+<h2>1&ensp;The problem</h2>
+<p>Counting nuclei in fluorescence micrographs underlies routine estimates of cell density and proliferation, yet in teaching
+laboratories and small groups it is still often done by hand [1]. A single field of view can contain dozens of nuclei,
+many of them in contact, so manual counts are slow, vary between operators and leave no record of how each object was decided; by my
+own estimate, which I have not measured, a careful count of one such image takes several minutes. The intended user is a student or
+research assistant with a microscope image, no programming experience, no licence for commercial software and no permission to send
+unpublished images to an external server, who needs a first count that can be checked against the image, with the parameters that
+produced it, and without installing anything. Deep-learning segmenters generalise well across modalities [2] but need a model download
+and a runtime, and their decisions are harder to inspect; a transparent classical pipeline is the more defensible starting point,
+provided its accuracy and failure modes are measured rather than assumed.</p>
 
-<h2>What the app does</h2>
-<ol>
-  <li>Create a project and upload a PNG or JPEG image. The original file is stored unchanged in the browser, with a SHA-256 hash.</li>
-  <li>Check the polarity. Bright nuclei on a dark background need no change. Dark nuclei on a bright background need <i>Invert</i>.</li>
-  <li>Run <i>Analyze</i>. The app corrects uneven background, smooths noise, applies an Otsu threshold, removes specks, and separates
-  touching nuclei with a watershed. It draws an outline on each object and shows the count.</li>
-  <li>Check the overlay and the quality warnings against the image. With a reference mask, <i>Validate</i> reports Dice and object F1.</li>
-  <li>Read the per-object table (area, perimeter, circularity, solidity, axes). <i>Quantify</i> compares groups of biological replicates.</li>
-</ol>
+<h2>2&ensp;What the app does</h2>
+<p>MicroScope Research Lab is a static web application that, once cached by a service worker, also works offline. The user adds a PNG
+or JPEG image to a project, from disk or, on a phone, from the camera; the original is stored unchanged in the browser&rsquo;s IndexedDB
+with its SHA-256 hash, so every result can be traced to the exact input bytes. The user confirms the image polarity (bright nuclei on a dark background, or
+dark nuclei on a bright background, which requires inversion) and runs the analysis in a Web Worker, which keeps the interface responsive. The output is an overlay with one outline per
+nucleus, the count, quality warnings and a per-object table of area, perimeter, circularity, solidity and axis lengths, in pixels unless
+calibrated. With a reference mask, a validation view reports pixel Dice and object F1; a quantification view compares groups by
+biological replicate rather than by cell [3]. A plain-language &ldquo;How it works&rdquo; page reports the techniques, the score and
+the failures.</p>
 
-<h2>The computer vision behind it</h2>
-<p><b>Thresholding and masks</b> (course Labs 01&ndash;02). Otsu's method picks the cut-off that maximises the between-class variance
-of the grey-level histogram (Otsu 1979). The app calls <code>cv.threshold</code> with <code>THRESH_OTSU</code> in
-<code>thresholdStage()</code>, then opens the mask, fills holes and drops objects under 20 pixels in <code>morphologyStage()</code>.</p>
-<p><b>Filtering and edge detection</b> (Lab 08). An octagonal white top-hat of radius 25 pixels (<code>tophatOctagon()</code>) removes
-uneven background, and a Gaussian blur with &sigma; = 1 pixel (<code>preprocess()</code>) suppresses noise before thresholding.
-Canny edges (Canny 1986) are shown in the Edge Lab only. They are not used for counting. On 40 synthetic touching nuclei, Canny closed
-only 16 outlines, because touching nuclei often share no dark gap to follow (measured, synthetic; <code>docs/edge-lab-science.md</code>).</p>
-<p><b>Contours, counting and shape</b> (Lab 05). Connected components count the objects. A distance-transform watershed
-(Vincent and Soille 1991; Meyer 1994) separates touching nuclei; seeds lie where the distance to background is at least 0.4 times the
-maximum (<code>watershedStage()</code>). <code>findContours</code>, <code>arcLength</code> and <code>convexHull</code> give perimeter and
-solidity in <code>contourShape()</code>; <code>measure()</code> adds circularity and axes. <code>analyze()</code> runs the stages in order.</p>
-<p>I chose classical methods over a deep-learning model: they run offline in the browser with no model download, and every step
-can be read and changed. Deep models generalise better across imaging types but need a runtime and more validation (Caicedo et al. 2019). On the synthetic test set, the watershed raised mean object
-F1 from 0.931 (threshold and connected components) to 0.985 (threshold and watershed) (measured, synthetic).</p>
+<h2>3&ensp;The computer vision behind it</h2>
+<p>The pipeline (<code>analyze()</code> in <code>js/vision/pipeline.js</code>, OpenCV.js 4.12.0) combines three families of technique
+from the course. <i>Filtering:</i> uneven illumination is removed by a white top-hat whose structuring element is an octagon of radius
+25 pixels (<code>tophatOctagon()</code>), which approximates a disk at one-fourteenth of the cost (396 against 5,518 ms at
+2048&sup2; pixels) with a mean area change of 0.11% [4]. A Gaussian blur with &sigma;&nbsp;=&nbsp;1 pixel
+(<code>preprocess()</code>) then suppresses shot noise. <i>Thresholding and masks:</i> Otsu&rsquo;s method selects the grey level that
+maximises the between-class variance of the histogram [5] (<code>cv.threshold</code> with <code>THRESH_OTSU</code> in
+<code>thresholdStage()</code>); the mask is opened, its holes are filled and objects smaller than 20 pixels are removed
+(<code>morphologyStage()</code>). <i>Contours, counting and shape:</i> touching nuclei are separated by a marker-controlled watershed on the
+distance transform [6,&thinsp;7] (<code>watershedStage()</code>), with markers placed where the distance to background exceeds 0.4 of the
+component maximum; <code>cv.findContours</code>, <code>cv.arcLength</code> and <code>cv.convexHull</code> then give perimeter and
+solidity, and image moments give the axis lengths (<code>contourShape()</code>, <code>measure()</code>). Canny edges [8] appear only in
+a separate Edge Lab (<code>imread</code>, <code>cvtColor</code>, <code>GaussianBlur</code>, <code>Canny</code>, <code>imshow</code>);
+they are excluded from counting because on 40 synthetic touching nuclei Canny closed only 16 outlines, touching nuclei often having no
+dark gap between them.</p>
 
-<h2>How well it works</h2>
-<p>The test set is 39 synthetic 512 &times; 512 grey images: 13 conditions (for example baseline, touching, blurred, very noisy and
-brightfield-like) with three seeds each (11&ndash;13). Each image has exact nucleus masks from the generator, which follows the
-SIMCEP-style simulation of Lehmussola et al. (2007).
-An object counts as found when it overlaps a true nucleus with IoU &gt; 0.5, matched one-to-one. The default pipeline is Otsu with
-watershed. Brightfield-like images are scored with Invert on, as pre-declared. All values are measured on synthetic images.</p>
+<h2>4&ensp;How well it works</h2>
+<p>I evaluated the default pipeline on 39 synthetic 512&thinsp;&times;&thinsp;512 images from a simplified SIMCEP-style simulator
+with exact instance masks [9]: 13 conditions (among them dense, touching, blurred, very noisy, JPEG-compressed, unevenly illuminated and
+brightfield-like), three seeds each. All parameters were frozen on separate
+tuning seeds before any test image was generated, and inversion of the brightfield-like images was declared in advance. A detected object
+counted as correct when it overlapped one reference nucleus with intersection-over-union above 0.5 under one-to-one matching, following
+recommendations to report object-level agreement [10] (Table&nbsp;1). Pixel overlap
+alone would have been misleading: on the touching condition, plain connected components and the watershed both reach a Dice coefficient of
+0.987, yet their object F1 is 0.413 and 0.864 respectively, and across all conditions the watershed raises mean object F1 from 0.931 to
+0.985. A re-run of all 420 validation runs was byte-identical.</p>
+
+<div class="float">
+<p class="cap"><b>Table 1.</b> Default pipeline on 39 synthetic test images: mean &plusmn; SD over images; bootstrap 95% CI.</p>
 <table>
-  <tr><th>Default pipeline, 39 synthetic images</th><th class="n">Result (mean &plusmn; SD)</th></tr>
+  <tr><th>Metric</th><th class="n">Result</th></tr>
   <tr><td>Object F1 (IoU &gt; 0.5)</td><td class="n">0.985 &plusmn; 0.050 (95% CI 0.967&ndash;0.998)</td></tr>
-  <tr><td>Dice (pixels)</td><td class="n">0.985 &plusmn; 0.010</td></tr>
-  <tr><td>Count error (objects per image)</td><td class="n">&minus;0.74 &plusmn; 2.19; exact count on 33 of 39 images</td></tr>
-  <tr><td>Pooled matches, false and missed objects</td><td class="n">1,599 matched, 7 extra, 36 missed (of 1,635 true)</td></tr>
+  <tr><td>Pixel Dice</td><td class="n">0.985 &plusmn; 0.010</td></tr>
+  <tr><td>Count error, objects per image</td><td class="n">&minus;0.74 &plusmn; 2.19; exact on 33 of 39 images</td></tr>
+  <tr><td>Matched / spurious / missed nuclei (pooled)</td><td class="n">1,599 / 7 / 36 of 1,635</td></tr>
 </table>
-<p class="caption">Source: <code>samples/how-it-works/summary.json</code>, from <code>benchmarks/results/validation-1.2.0.json</code>. CI: bootstrap, images exchangeable. Pixel Dice hides counting errors: on touching images, connected components and watershed both reach Dice 0.987, but object F1 is 0.413 and 0.864.</p>
-<p><b>Failure 1: touching nuclei merge.</b> On touching_s11 the app found 29 of 40 nuclei and produced 7 merges. Where two nuclei touch
-along a broad edge, their distance cores join into one seed, so the pair stays one object. The pixel mask is still good (Dice 0.984),
-so the error is in counting. Treat counts in crowded fields as likely undercounts and check the overlay.</p>
-<p><b>Failure 2: bright background counted as nuclei.</b> On brightfield-like_s11, dark nuclei on a bright background, the app
-analysed the image without Invert. It found 33 objects, all pieces of background, and matched none of the 40 nuclei (object F1 0).
-With Invert on, the same image gives 40 of 40. The app cannot tell polarity by itself, so the user must check it.</p>
-<figure>
-  <div class="fig-row">
-    <img src="../../samples/how-it-works/failure-touching.png" alt="Synthetic touching image with the app's outlines; several merged objects">
-    <img src="../../samples/how-it-works/failure-touching-truth.png" alt="Exact synthetic nucleus outlines for the same touching image">
-  </div>
-  <p class="caption">Figure. Failure 1, synthetic touching_s11. Left: objects found. Right: exact outlines. SYNTHETIC.</p>
-</figure>
+</div>
 
-<h2>Limits and responsible use</h2>
-<ul>
-  <li><b>Synthetic validation only.</b> No real annotated microscope image was scored. The numbers describe the simulator's images, and
-  the boundary scores are probably optimistic, because the simulated labels sit on the intensity edge. A real-image protocol is documented
-  in the repository, but I did not run it.</li>
-  <li><b>Not a diagnostic tool.</b> It is for research and education. Counts describe an image-processing result, not biology, and they
-  say nothing about cell health or treatment.</li>
-  <li><b>No personal images.</b> I processed only synthetic images. No faces, patient images or personal photos were used. The app
-  uploads nothing; projects stay in IndexedDB on the device, which the browser can evict, so export your data to keep it.</li>
-  <li><b>Bias.</b> Defaults were chosen on separate synthetic tuning seeds (21&ndash;23). The illumination warning was calibrated only on
-  synthetic shading. Images are 8-bit, and areas are in pixels unless you enter a calibration.</li>
-  <li><b>Statistics and browser.</b> Quantify uses biological replicates, not cells, and excludes segmentation uncertainty. Testing was in Chromium only.</li>
-</ul>
+<p>Two failure modes account for most of the remaining error (Figure&nbsp;1). First, broadly touching nuclei merge. On the image
+<i>touching_s11</i> the pipeline found 29 of 40 nuclei and produced seven merges, because the distance-transform cores of two nuclei
+that meet along a wide boundary fuse into a single marker. The pixel mask remains accurate (Dice 0.984), so the error lies entirely in
+counting, and counts from crowded fields should be read as lower bounds. Second, polarity. When the brightfield-like image
+<i>brightfield-like_s11</i> is analysed without inversion, the pipeline segments 33 fragments of background and matches none of the
+40 nuclei (object F1 = 0); with inversion it recovers all 40. Because the application cannot infer polarity reliably, it asks the user.</p>
 
-<h2>How I built it</h2>
-<p>I built it alone, using Claude Code. I used Claude Code with a team of 16
-project agents, defined in the repository, coordinated by one orchestrator agent. I asked the team to specify the techniques and their
-validation protocol, implement the pipeline in OpenCV.js 4.12.0 inside a Web Worker, generate the synthetic test set and compute the
-metrics, and check the interface for accessibility and correctness. Each deliverable was reviewed by a second agent, and every hand-off
-is recorded in <code>docs/handoff-log.md</code>. A team check on 2026-12-04 ran the acceptance suite against the live site (48 of 48
-checks) and the end-to-end suite (32 of 32), recorded in <code>docs/live-verification.md</code>.</p>
-<p><span class="todo">[Owner: replace with your own experience. Draft from the log: a UX review found that a polarity check matched the
-label "Bright objects on dark" and inverted bright-on-dark images in Validate, Compare, Morphometry and QC. A correct image scored Dice
-0.020 and object F1 0. The fix (handoff rows 61 and 67) was made in the code.]</span> <span class="todo">[Owner: confirm: I can explain every part of the pipeline and the
-validation, and I can change any of them.]</span> <span class="todo">[Owner: state one sentence on what you personally checked.]</span> AI use: Claude Code wrote most of the code and documents under my direction; I checked the claims, numbers and references against the repository.</p>
+<div class="float">
+<div class="panels">
+  <div class="panel"><img src="../../samples/how-it-works/failure-touching.png" alt="Detected outlines on the synthetic touching image">(a)</div>
+  <div class="panel"><img src="../../samples/how-it-works/failure-touching-truth.png" alt="Reference outlines on the synthetic touching image">(b)</div>
+  <div class="panel"><img src="../../samples/how-it-works/failure-brightfield.png" alt="Detected outlines on the brightfield-like image analysed without inversion">(c)</div>
+  <div class="panel"><img src="../../samples/how-it-works/failure-brightfield-truth.png" alt="Reference outlines on the brightfield-like image">(d)</div>
+</div>
+<p class="cap"><b>Figure 1.</b> The two dominant failure modes, on synthetic images. (a) Detected objects on <i>touching_s11</i>; merged
+pairs share one outline. (c) <i>brightfield-like_s11</i> without inversion; outlines enclose background. (b, d) Reference outlines.</p>
+</div>
+
+<h2>5&ensp;Limits and responsible use</h2>
+<p>The central limitation is that every number here comes from synthetic images whose labels coincide with the intensity edge, so
+boundary agreement is probably optimistic and nothing follows for real micrographs; a protocol for real annotated data is documented but
+has not been run. The application is intended for research and education and is not a diagnostic
+device: a count or shape descriptor describes an image-processing result, not cell health, and the statistics do not propagate
+segmentation uncertainty. Analysis is restricted to 8-bit, two-dimensional images, and lengths and
+areas are in pixels unless the user supplies a calibration [11]. Defaults tuned on the same simulator may be biased toward it. No patient data, faces or personal photographs were used. Images never leave the device, but the browser may
+evict IndexedDB storage, so users must export work they wish to keep. All testing was carried out in Chromium.</p>
+
+<h2>6&ensp;How I built it</h2>
+<p>I developed the application alone, using Claude Code [12] as an AI coding agent under my direction. I wrote the project
+specification myself, replacing the course&rsquo;s default document-scanner project with this research workbench, and I instructed
+Claude Code to work as a team of 16 role-specialised agents defined in the repository under one orchestrating agent, and asked it to justify each method from the literature, implement it,
+build the test set, compute the metrics and review each agent&rsquo;s work; hand-offs and the 26 design decisions are logged in
+<code>docs/handoff-log.md</code> and <code>docs/decision-log.md</code>. The most consequential change I made myself concerned scope. Comparing
+the first complete build with the course masterclass &ldquo;The Browser Is the Computer&rdquo; [13], I found it met the slides only in part: it did
+not work offline, did not expose the <code>imread</code>&ndash;<code>Canny</code>&ndash;<code>imshow</code> pipeline, and neither stored
+experiments nor measured its own start-up cost. I rejected partial alignment and required a rework, which added the
+service worker, the Edge Lab, the experiments store and the start-up panel; I then deployed the site to Netlify myself. Claude Code wrote
+most of the code and text. Every number here comes from a result file in the repository, so another student can reproduce
+it: the command <code>node&nbsp;benchmarks/run-validation.mjs</code> regenerates the validation results, the command
+<code>node&nbsp;tests/run.mjs&nbsp;--e2e</code> runs all nine test groups (all pass), and 48 of 48 acceptance checks passed on the live site.</p>
 
 <div class="page-break"></div>
 <h2>References</h2>
 <ol class="refs">
-  <li>Otsu N. A threshold selection method from gray-level histograms. <i>IEEE Trans Syst Man Cybern.</i> 1979;9(1):62&ndash;66. doi:10.1109/TSMC.1979.4310076</li>
-  <li>Canny J. A computational approach to edge detection. <i>IEEE Trans Pattern Anal Mach Intell.</i> 1986;PAMI-8(6):679&ndash;698. doi:10.1109/TPAMI.1986.4767851</li>
-  <li>Vincent L, Soille P. Watersheds in digital spaces: an efficient algorithm based on immersion simulations. <i>IEEE Trans Pattern Anal Mach Intell.</i> 1991;13(6):583&ndash;598. doi:10.1109/34.87344</li>
-  <li>Meyer F. Topographic distance and watershed lines. <i>Signal Processing.</i> 1994;38(1):113&ndash;125. doi:10.1016/0165-1684(94)90060-4</li>
-  <li>Caicedo JC, Goodman A, Karhohs KW, et al. Nucleus segmentation across imaging experiments: the 2018 Data Science Bowl. <i>Nat Methods.</i> 2019;16(12):1247&ndash;1253. doi:10.1038/s41592-019-0612-7</li>
-  <li>Maier-Hein L, Reinke A, Godau P, et al. Metrics reloaded: recommendations for image analysis validation. <i>Nat Methods.</i> 2024;21(2):195&ndash;212. doi:10.1038/s41592-023-02151-z</li>
-  <li>Lehmussola A, Ruusuvuori P, Selinummi J, Huttunen H, Yli-Harja O. Computational framework for simulating fluorescence microscope images with cell populations. <i>IEEE Trans Med Imaging.</i> 2007;26(7):1010&ndash;1016. doi:10.1109/TMI.2007.896925</li>
-  <li>Lord SJ, Velle KB, Mullins RD, Fritz-Laylin LK. SuperPlots: communicating reproducibility and variability in cell biology. <i>J Cell Biol.</i> 2020;219(6):e202001064. doi:10.1083/jcb.202001064 (cited for the replicate-level summaries in Quantify)</li>
-  <li>OpenCV 4.12.0 documentation, Image Processing tutorials (OpenCV.js). https://docs.opencv.org/4.x/d2/df0/tutorial_js_table_of_contents_imgproc.html</li>
-  <li>OpenCV: Canny Edge Detector tutorial. https://docs.opencv.org/4.x/da/d5c/tutorial_canny_detector.html</li>
-  <li>CAI 2840 course materials, "The Browser Is the Computer" masterclass slides (repository file <code>docs/notes/masterclass-slides.md</code>).</li>
-  <li>Synthetic test data: generated by <code>tests/fixtures/generate.py</code> (v1.0.0, written for this project; validation seeds 11&ndash;13 and tuning seeds 21&ndash;23). The 10 bundled samples are synthetic, seed 1, with exact masks.</li>
-  <li>Anthropic. Claude Code (AI coding agent). Cloud sessions, December 2–10, 2026. https://claude.ai/code</li>
+  <li>[1]&ensp;E. Meijering, &ldquo;Cell segmentation: 50 years down the road,&rdquo; <i>IEEE Signal Processing Magazine</i>, vol. 29, no. 5, pp. 140&ndash;145, 2012. doi:10.1109/MSP.2012.2204190</li>
+  <li>[2]&ensp;J. C. Caicedo <i>et al.</i>, &ldquo;Nucleus segmentation across imaging experiments: the 2018 Data Science Bowl,&rdquo; <i>Nature Methods</i>, vol. 16, no. 12, pp. 1247&ndash;1253, 2019. doi:10.1038/s41592-019-0612-7</li>
+  <li>[3]&ensp;S. J. Lord, K. B. Velle, R. D. Mullins and L. K. Fritz-Laylin, &ldquo;SuperPlots: communicating reproducibility and variability in cell biology,&rdquo; <i>Journal of Cell Biology</i>, vol. 219, no. 6, e202001064, 2020. doi:10.1083/jcb.202001064</li>
+  <li>[4]&ensp;R. C. Gonzalez and R. E. Woods, <i>Digital Image Processing</i>, 4th ed. Pearson, 2018. ISBN 978-0-13-335672-4</li>
+  <li>[5]&ensp;N. Otsu, &ldquo;A threshold selection method from gray-level histograms,&rdquo; <i>IEEE Transactions on Systems, Man, and Cybernetics</i>, vol. 9, no. 1, pp. 62&ndash;66, 1979. doi:10.1109/TSMC.1979.4310076</li>
+  <li>[6]&ensp;L. Vincent and P. Soille, &ldquo;Watersheds in digital spaces: an efficient algorithm based on immersion simulations,&rdquo; <i>IEEE Transactions on Pattern Analysis and Machine Intelligence</i>, vol. 13, no. 6, pp. 583&ndash;598, 1991. doi:10.1109/34.87344</li>
+  <li>[7]&ensp;F. Meyer, &ldquo;Topographic distance and watershed lines,&rdquo; <i>Signal Processing</i>, vol. 38, no. 1, pp. 113&ndash;125, 1994. doi:10.1016/0165-1684(94)90060-4</li>
+  <li>[8]&ensp;J. Canny, &ldquo;A computational approach to edge detection,&rdquo; <i>IEEE Transactions on Pattern Analysis and Machine Intelligence</i>, vol. PAMI-8, no. 6, pp. 679&ndash;698, 1986. doi:10.1109/TPAMI.1986.4767851</li>
+  <li>[9]&ensp;A. Lehmussola, P. Ruusuvuori, J. Selinummi, H. Huttunen and O. Yli-Harja, &ldquo;Computational framework for simulating fluorescence microscope images with cell populations,&rdquo; <i>IEEE Transactions on Medical Imaging</i>, vol. 26, no. 7, pp. 1010&ndash;1016, 2007. doi:10.1109/TMI.2007.896925</li>
+  <li>[10]&ensp;L. Maier-Hein <i>et al.</i>, &ldquo;Metrics reloaded: recommendations for image analysis validation,&rdquo; <i>Nature Methods</i>, vol. 21, no. 2, pp. 195&ndash;212, 2024. doi:10.1038/s41592-023-02151-z</li>
+  <li>[11]&ensp;J. C. Waters, &ldquo;Accuracy and precision in quantitative fluorescence microscopy,&rdquo; <i>Journal of Cell Biology</i>, vol. 185, no. 7, pp. 1135&ndash;1148, 2009. doi:10.1083/jcb.200903097</li>
+  <li>[12]&ensp;Anthropic, <i>Claude Code</i> (AI coding agent), cloud sessions, December 2&ndash;12, 2026. https://claude.ai/code</li>
+  <li>[13]&ensp;E. Lee, &ldquo;The Browser Is the Computer: WebAssembly, IndexedDB, OpenCV.js,&rdquo; CAI 2840 masterclass slides, course material.</li>
+  <li>[14]&ensp;OpenCV team, <i>OpenCV 4.12.0 documentation: OpenCV.js image-processing and Canny edge-detector tutorials</i>. https://docs.opencv.org/4.x/</li>
+  <li>[15]&ensp;Synthetic data: images and exact masks generated for this project by <code>tests/fixtures/generate.py</code> v1.0.0 (test seeds 11&ndash;13, tuning seeds 21&ndash;23); results in <code>benchmarks/results/validation-1.2.0.json</code>. No external dataset was used.</li>
 </ol>
 
 </div>
