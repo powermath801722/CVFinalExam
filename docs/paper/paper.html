@@ -64,8 +64,7 @@ with its SHA-256 hash, so every result can be traced to the exact input bytes. T
 dark nuclei on a bright background, which requires inversion) and runs the analysis in a Web Worker, which keeps the interface responsive. The output is an overlay with one outline per
 nucleus, the count, quality warnings and a per-object table of area, perimeter, circularity, solidity and axis lengths, in pixels unless
 calibrated. With a reference mask, a validation view reports pixel Dice and object F1; a quantification view compares groups by
-biological replicate rather than by cell [3]. A plain-language &ldquo;How it works&rdquo; page reports the techniques, the score and
-the failures.</p>
+biological replicate rather than by cell [3].</p>
 
 <h2>3&ensp;The computer vision behind it</h2>
 <p>The pipeline (<code>analyze()</code> in <code>js/vision/pipeline.js</code>, OpenCV.js 4.12.0) combines three families of technique
@@ -79,8 +78,7 @@ maximises the between-class variance of the histogram [5] (<code>cv.threshold</c
 distance transform [6,&thinsp;7] (<code>watershedStage()</code>), with markers placed where the distance to background exceeds 0.4 of the
 component maximum; <code>cv.findContours</code>, <code>cv.arcLength</code> and <code>cv.convexHull</code> then give perimeter and
 solidity, and image moments give the axis lengths (<code>contourShape()</code>, <code>measure()</code>). Canny edges [8] appear only in
-a separate Edge Lab (<code>imread</code>, <code>cvtColor</code>, <code>GaussianBlur</code>, <code>Canny</code>, <code>imshow</code>);
-they are excluded from counting because on 40 synthetic touching nuclei Canny closed only 16 outlines, touching nuclei often having no
+a separate Edge Lab; they are excluded from counting because on 40 synthetic touching nuclei Canny closed only 16 outlines, touching nuclei often having no
 dark gap between them.</p>
 
 <h2>4&ensp;How well it works</h2>
@@ -129,22 +127,19 @@ boundary agreement is probably optimistic and nothing follows for real micrograp
 has not been run. The application is intended for research and education and is not a diagnostic
 device: a count or shape descriptor describes an image-processing result, not cell health, and the statistics do not propagate
 segmentation uncertainty. Analysis is restricted to 8-bit, two-dimensional images, and lengths and
-areas are in pixels unless the user supplies a calibration [11]. Defaults tuned on the same simulator may be biased toward it. No patient data, faces or personal photographs were used. Images never leave the device, but the browser may
-evict IndexedDB storage, so users must export work they wish to keep. All testing was carried out in Chromium.</p>
+areas are in pixels unless the user supplies a calibration [11]. Defaults tuned on the same simulator may be biased toward it. No patient data, faces or personal photographs were used. Images never leave the device; because browsers may evict IndexedDB, users should export their work. All testing was carried out in Chromium.</p>
 
 <h2>6&ensp;How I built it</h2>
-<p>I developed the application alone, using Claude Code [12] as an AI coding agent under my direction. I wrote the project
-specification myself, replacing the course&rsquo;s default document-scanner project with this research workbench, and I instructed
-Claude Code to work as a team of 16 role-specialised agents defined in the repository under one orchestrating agent, and asked it to justify each method from the literature, implement it,
-build the test set, compute the metrics and review each agent&rsquo;s work; hand-offs and the 26 design decisions are logged in
-<code>docs/handoff-log.md</code> and <code>docs/decision-log.md</code>. The most consequential change I made myself concerned scope. Comparing
-the first complete build with the course masterclass &ldquo;The Browser Is the Computer&rdquo; [13], I found it met the slides only in part: it did
-not work offline, did not expose the <code>imread</code>&ndash;<code>Canny</code>&ndash;<code>imshow</code> pipeline, and neither stored
-experiments nor measured its own start-up cost. I rejected partial alignment and required a rework, which added the
-service worker, the Edge Lab, the experiments store and the start-up panel; I then deployed the site to Netlify myself. Claude Code wrote
-most of the code and text. Every number here comes from a result file in the repository, so another student can reproduce
-it: the command <code>node&nbsp;benchmarks/run-validation.mjs</code> regenerates the validation results, the command
-<code>node&nbsp;tests/run.mjs&nbsp;--e2e</code> runs all nine test groups (all pass), and 48 of 48 acceptance checks passed on the live site.</p>
+<p>I built the application alone; Claude Code [12] wrote most of its code and text under my direction. The course guide&rsquo;s worked
+example was a document scanner, whose pipeline (find four corners, warp, threshold) I judged too narrow, so I rewrote the guide&rsquo;s copy-and-paste prompts for Steps 1 and 4&ndash;13 around a microscopy workbench and had Claude Code execute
+them one step at a time rather than all at once. They asked for research before code, a team of 16 role-specialised agents under one
+orchestrator (the guide required four), a source for every method, and a second agent&rsquo;s review of every deliverable; over 150 hand-offs
+and 26 decisions are logged in <code>docs/</code>. Directing the work meant checking it. Early on I
+found nothing on <code>main</code>, because the agents committed only to a session branch, so I required every commit on both. I also withheld deployment until a requirement-by-requirement compliance check was done. The change that mattered most came when I compared the finished build with the course masterclass &ldquo;The Browser Is the
+Computer&rdquo; [13]. It met the slides only in part: it did not work offline, did not show the <code>imread</code>&ndash;<code>Canny</code>&ndash;<code>imshow</code>
+pipeline, and neither stored experiments nor measured its own start-up cost. I refused partial alignment and had it rebuilt, which
+produced the service worker, the Edge Lab, the experiments store and the start-up panel. A last check against the final-project rubric added a named user, camera input and a &ldquo;How it works&rdquo; page; I then deployed the site to Netlify myself. Every number here can be regenerated from the repository (<code>node&nbsp;benchmarks/run-validation.mjs</code>;
+<code>node&nbsp;tests/run.mjs&nbsp;--e2e</code>, nine of nine test groups passing), and 48 of 48 acceptance checks passed on the live site.</p>
 
 <div class="page-break"></div>
 <h2>References</h2>
