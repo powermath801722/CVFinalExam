@@ -1,5 +1,6 @@
 // MicroScope Research Lab — final presentation (structured deck, pptxgenjs)
 // Rebuild: NODE_PATH=<dir containing pptxgenjs> node docs/presentation/build-deck.js (applyTheme comes from the pptx skill used to make this deck; any equivalent theme step works). Images in ./assets are app screenshots of SYNTHETIC samples.
+// Pitch (10 slides): python3 docs/presentation/build-pitch.py after this script (writes MicroScope-Pitch.pptx/.pdf, pitch-transcript.md).
 const pptxgen = require('pptxgenjs');
 const fs = require('fs');
 const path = require('path');
