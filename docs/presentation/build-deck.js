@@ -272,7 +272,7 @@ beats.forEach(([t, txt], k) => {
   s.addText(txt, { x: 10.3, y, w: 2.45, h: 0.75, fontSize: 12.5, color: C.text1, margin: 0, valign: 'top', isTextBox: true, objectName: id('beat-text') });
 });
 s.addText('On a phone, “Take a photo” opens the camera; nothing is uploaded.', { x: 9.5, y: 6.45, w: 3.25, h: 0.45, fontSize: 11, italic: true, color: C.accent5, margin: 0, valign: 'top', isTextBox: true, objectName: 'photo-note' });
-source(s, 'Recorded on cvfinal-microscope.netlify.app (macOS), December 11, 2026; samples/synthetic/touching_s1.png; js/ui/view-how.js');
+source(s, 'Recorded on cvfinal-microscope.netlify.app (Chromium-based browser, macOS), December 11, 2026; samples/synthetic/touching_s1.png; js/ui/view-how.js');
 notes(s);
 
 // ---------- 9. Speed ----------
