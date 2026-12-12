@@ -2,9 +2,9 @@
 
 Jacob Ignatius Lain · CAI 2840 Introduction to Computer Vision · presented December 12, 2026
 
-Full talk: about 12:40 for slides 1–16 at 140 words per minute, then questions on the references slide. The same text is in each slide's speaker notes (generated from `docs/presentation/script.json` by `build-deck.js`).
+Full talk: about 12:47 for slides 1–16 at 140 words per minute, then questions on the references slide. The same text is in each slide's speaker notes (generated from `docs/presentation/script.json` by `build-deck.js`).
 
-**7-minute version:** present slides 1, 2, 5, 7, 8, 13, 16 (about 6:36), and skip the others; they stay in the deck for questions. Slide 7 already carries the synthetic-data caveat. Use the remaining time (about 30 seconds) for a live demo after slide 8: load a sample, run Analyze, show the overlay and the How it works page.
+**7-minute version:** use the 10-slide pitch deck (`MicroScope-Pitch.pdf` / `.pptx`) with `pitch-transcript.md`. Slide 9 of this deck plays the 44-second demo recording (`media/live-demo.mp4`); narrate over it as written below.
 
 **Delivery notes:** pause after each headline number; point at the chart or image you are describing; say "synthetic" every time you quote a score.
 
@@ -40,9 +40,9 @@ This is the central result. The test set is 39 synthetic images from a SIMCEP-st
 
 Two failure modes account for most of the remaining error. On the left, the touching image: the pipeline found 29 of 40 nuclei with seven merges, because the distance-transform cores of two nuclei that meet along a wide boundary fuse into a single marker. The pixel mask is still accurate, with a Dice of 0.984, so the error lies entirely in counting, and counts from crowded fields should be read as lower bounds. Next to it, the brightfield-like image analysed without inversion: the pipeline segmented 33 fragments of background and matched none of the forty nuclei; with inversion it recovers all forty. Because the application cannot infer polarity reliably, it asks the user. Two smaller findings: a pure-blue image loses most of its contrast in grey, which the app now warns about, and the smallest touching pairs never split at any marker threshold.
 
-## Slide 9: First-time user  (~0:39)
+## Slide 9: Live demo (video)  (~0:46)
 
-The intended user has never written code, so three features matter. A plain-language How it works page lists the techniques, the function that implements each one, the test-set score and both failure cases with images. On a phone, Take a photo opens the rear camera, so an image goes straight from the bench into a project without being uploaded anywhere. And the Edge Lab makes the classical pipeline visible step by step. The principle throughout is that the count is a first draft, to be checked against the picture, not an answer.
+This recording is the live site, start to finish. I open the synthetic sample project and choose the touching image. The app suggests Otsu plus watershed; I run the analysis, here in the browser, and it reports 35 objects, with a table of area, perimeter, circularity and solidity for each one. Next, the How it works page: who the app is for, the three course techniques and the file each one lives in, the score on 39 test images, and the two failure cases. Back on Analyze, running it again gives the same 35. On a phone, Take a photo opens the camera, and nothing is uploaded.
 
 ## Slide 10: Performance  (~0:42)
 

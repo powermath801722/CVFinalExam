@@ -249,16 +249,30 @@ fails.forEach(([big, t], i) => {
 source(s, 'samples/how-it-works/summary.json; docs/validation-report.md §5; docs/known-issues.md. All images synthetic');
 notes(s);
 
-// ---------- 8b. First-time user ----------
+// ---------- 8b. Live demo (screen recording of the live site) ----------
 s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Evidence' });
-s.addText('Designed for a first-time user', { placeholder: 'title' });
-[
-  ['How it works page', 'Plain-language page: the three course techniques, the function that runs each one, the score on 39 synthetic images and both failure cases with pictures.'],
-  ['Take a photo', 'On a phone, “Take a photo” opens the rear camera, so an image goes straight from the bench into a project. Nothing is uploaded.'],
-  ['Edge Lab', 'Runs imread → cvtColor → GaussianBlur → Canny → imshow step by step, and explains why counting does not use edges.'],
-].forEach(([h, t], i) => card(s, 0.6 + i * 4.1, 1.6, 3.85, 2.55, h, t, { dot: [C.accent1, C.accent3, C.accent2][i] }));
-s.addText('The count is a first draft to check against the picture, not an answer. Research and education only.', { x: 0.6, y: 4.55, w: 12.1, h: 1.2, fontFace: 'Cambria', fontSize: 26, italic: true, color: C.accent5, margin: 0, valign: 'middle', isTextBox: true, objectName: 'first-draft' });
-source(s, 'js/ui/view-how.js (#/how-it-works); js/ui/view-project.js, js/ui/view-edges.js (capture="environment"); samples/how-it-works/summary.json — synthetic');
+s.addText('Live demo: the touching sample, start to finish', { placeholder: 'title' });
+const VW = 8.55, VH = VW * 1102 / 1920;
+s.addMedia({ type: 'video', path: path.join(D, 'media/live-demo.mp4'), x: 0.6, y: 1.45, w: VW, h: VH, cover: 'image/png;base64,' + fs.readFileSync(path.join(D, 'media/live-demo-poster.png')).toString('base64'), objectName: 'live-demo-video' });
+s.addText([
+  { text: 'Screen recording of the live site, 44 s, no audio; synthetic image. ', options: {} },
+  { text: 'Watch: cvfinal-microscope.netlify.app/docs/presentation/media/live-demo.mp4', options: { hyperlink: { url: 'https://cvfinal-microscope.netlify.app/docs/presentation/media/live-demo.mp4' }, color: C.accent1 } },
+], { x: 0.6, y: 1.5 + VH, w: VW, h: 0.4, fontSize: 11, italic: true, color: C.accent5, margin: 0, valign: 'top', isTextBox: true, objectName: 'video-caption' });
+const beats = [
+  ['0:00', 'Open the synthetic sample project; choose touching_s1'],
+  ['0:06', 'Suggested preset: Otsu + watershed. Run analysis'],
+  ['0:10', '35 objects; area, perimeter, circularity, solidity per object'],
+  ['0:16', 'How it works: user, three techniques, the file for each'],
+  ['0:20', 'Score on 39 test images; both failure cases'],
+  ['0:32', 'Run again: the same 35, computed on this device'],
+];
+beats.forEach(([t, txt], k) => {
+  const y = 1.5 + k * 0.82;
+  s.addText(t, { x: 9.5, y, w: 0.75, h: 0.4, fontFace: 'Cambria', fontSize: 16, bold: true, color: C.accent1, margin: 0, valign: 'top', isTextBox: true, objectName: id('beat-time') });
+  s.addText(txt, { x: 10.3, y, w: 2.45, h: 0.75, fontSize: 12.5, color: C.text1, margin: 0, valign: 'top', isTextBox: true, objectName: id('beat-text') });
+});
+s.addText('On a phone, “Take a photo” opens the camera; nothing is uploaded.', { x: 9.5, y: 6.45, w: 3.25, h: 0.45, fontSize: 11, italic: true, color: C.accent5, margin: 0, valign: 'top', isTextBox: true, objectName: 'photo-note' });
+source(s, 'Recorded on cvfinal-microscope.netlify.app (macOS), December 11, 2026; samples/synthetic/touching_s1.png; js/ui/view-how.js');
 notes(s);
 
 // ---------- 9. Speed ----------
@@ -423,13 +437,13 @@ const refs2 = [
 });
 
 function writeTranscript() {
-  const wpm = 140, SHORT = [1, 2, 5, 7, 8, 13, 16]; let t = 0;
+  const wpm = 140; let t = 0;
   const rows = SCRIPT.map(([head, text], i) => { const sec = Math.round(text.split(/\s+/).length / wpm * 60); t += i < 16 ? sec : 0; return { i: i + 1, head, text, sec }; });
   const mmss = x => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
   const md = ['# MicroScope Research Lab: presentation transcript', '',
     'Jacob Ignatius Lain · CAI 2840 Introduction to Computer Vision · presented December 12, 2026', '',
     `Full talk: about ${mmss(t)} for slides 1–16 at ${wpm} words per minute, then questions on the references slide. The same text is in each slide's speaker notes (generated from \`docs/presentation/script.json\` by \`build-deck.js\`).`, '',
-    `**7-minute version:** present slides ${SHORT.join(', ')} (about ${mmss(rows.filter(r => SHORT.includes(r.i)).reduce((a, r) => a + r.sec, 0))}), and skip the others; they stay in the deck for questions. Slide 7 already carries the synthetic-data caveat. Use the remaining time (about 30 seconds) for a live demo after slide 8: load a sample, run Analyze, show the overlay and the How it works page.`, '',
+    '**7-minute version:** use the 10-slide pitch deck (`MicroScope-Pitch.pdf` / `.pptx`) with `pitch-transcript.md`. Slide 9 of this deck plays the 44-second demo recording (`media/live-demo.mp4`); narrate over it as written below.', '',
     '**Delivery notes:** pause after each headline number; point at the chart or image you are describing; say "synthetic" every time you quote a score.', '',
     ...rows.flatMap(r => [`## Slide ${r.i}: ${r.head}  (~${mmss(r.sec)})`, '', r.text, '']),
   ];

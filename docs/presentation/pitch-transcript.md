@@ -2,7 +2,7 @@
 
 Jacob Ignatius Lain · CAI 2840 Introduction to Computer Vision · presented December 12, 2026
 
-Spoken text: about 4:11 at 140 words per minute, leaving about 2:49 for the live demo on slide 6 within 7 minutes. Slides: `docs/presentation/MicroScope-Pitch.pdf` (the same text is in the speaker notes of `MicroScope-Pitch.pptx`).
+Spoken text: about 4:35 at 140 words per minute, including the narration over the 44-second demo video on slide 6, leaving about 2:25 of slack within 7 minutes. Slides: `docs/presentation/MicroScope-Pitch.pdf` (the same text is in the speaker notes of `MicroScope-Pitch.pptx`).
 
 ## Slide 1: MicroScope Research Lab  (~0:18)
 
@@ -24,9 +24,9 @@ I tested it on 39 synthetic images with exact masks: thirteen conditions, three 
 
 Two failures dominate. Touching nuclei that meet along a wide boundary merge: on this image the app found 29 of 40, so counts from crowded fields are lower bounds. And polarity: a brightfield-like image analysed without Invert outlines background and matches none of the forty nuclei; with Invert, it finds all forty. The app cannot infer polarity reliably, so it asks the user.
 
-## Slide 6: Live demo  (~0:14)
+## Slide 6: Live demo (video)  (~0:38)
 
-Let me show you. [Demo, about 45 seconds: open cvfinal-microscope.netlify.app, load the touching sample, run Analyze, point to the outlines and the count, then open How it works.] On a phone, Take a photo opens the camera, and nothing is uploaded. The How it works page states the techniques, the score and both failures in plain language.
+Here is the demo, recorded on the live site. I open the sample project and choose the touching image. The app suggests Otsu plus watershed; I run it, in the browser, and it reports 35 objects with a measurement table. The How it works page states the user, the three techniques and the file for each, the score on 39 test images, and the two failure cases. Running the analysis again gives the same 35. On a phone, Take a photo opens the camera, and nothing is uploaded.
 
 ## Slide 7: How I built it  (~0:47)
 

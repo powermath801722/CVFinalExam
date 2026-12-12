@@ -8,7 +8,7 @@ from pptx.util import Pt
 D = pathlib.Path(__file__).resolve().parent
 KEEP = [1, 2, 5, 7, 8, 9, 13, 15, 16, 17]            # full-deck slide numbers, in pitch order (17 becomes the single references slide)
 RENUM = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 8: 7, 9: 8, 10: 9, 14: 10}   # full-deck citation -> pitch citation
-TITLES = {9: 'Live demo: designed for a first-time user', 17: 'References'}
+TITLES = {17: 'References'}
 REFS = [
     '[1] Meijering E. Cell segmentation: 50 years down the road. IEEE Signal Process Mag. 2012;29(5):140–145. doi:10.1109/MSP.2012.2204190',
     '[2] Caicedo JC, et al. Nucleus segmentation across imaging experiments: the 2018 Data Science Bowl. Nat Methods. 2019;16(12):1247–1253. doi:10.1038/s41592-019-0612-7',
@@ -67,7 +67,7 @@ rows = [(i + 1, h, x, round(len(re.sub(r'\[Demo[^\]]*\]', '', x).split()) / wpm 
 total = sum(r[3] for r in rows[:9])
 md = ['# MicroScope Research Lab: 7-minute pitch transcript', '',
       'Jacob Ignatius Lain · CAI 2840 Introduction to Computer Vision · presented December 12, 2026', '',
-      f'Spoken text: about {total // 60}:{total % 60:02d} at {wpm} words per minute, leaving about {(420 - total) // 60}:{(420 - total) % 60:02d} for the live demo on slide 6 within 7 minutes. Slides: `docs/presentation/MicroScope-Pitch.pdf` (the same text is in the speaker notes of `MicroScope-Pitch.pptx`).', '']
+      f'Spoken text: about {total // 60}:{total % 60:02d} at {wpm} words per minute, including the narration over the 44-second demo video on slide 6, leaving about {(420 - total) // 60}:{(420 - total) % 60:02d} of slack within 7 minutes. Slides: `docs/presentation/MicroScope-Pitch.pdf` (the same text is in the speaker notes of `MicroScope-Pitch.pptx`).', '']
 for i, h, x, s in rows:
     md += [f'## Slide {i}: {h}  (~{s // 60}:{s % 60:02d})', '', x, '']
 (D / 'pitch-transcript.md').write_text('\n'.join(md))
